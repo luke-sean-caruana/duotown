@@ -851,25 +851,25 @@ export const V2_ORIGIN_BY_ID: Record<RodId, OriginDef> = {
   },
   gacha_angler: {
     rodId: 'gacha_angler',
-    anglerName: 'Nadia Pearl',
-    title: 'The Bell Diver',
-    backstory:
-      'Used to salvage oyster beds and sunken strongboxes for the Salt Choir until a cracked diving bell left her owing Marrow for a new lung and a new boat.',
-    startingDebt: 75,
-    startingDread: 5,
-    originFlag: 'origin_diver',
-    perkDesc: 'Starts with Pearl Diver, +20% Rare+ luck, and Choir-diver salvage options.',
-  },
-  deep_carbon: {
-    rodId: 'deep_carbon',
     anglerName: 'Caleb Vance',
     title: 'The Trench Surveyor',
     backstory:
-      'Charted the Hadal shelves for Harbormaster Vane until his sounding lead brought back something written in his own handwriting.',
+      'Charted the Hadal shelves and pearl beds for Harbormaster Vane until his sounding lead brought back something written in his own handwriting.',
+    startingDebt: 75,
+    startingDread: 5,
+    originFlag: 'origin_surveyor',
+    perkDesc: 'Starts with Pearl Diver, +20% Rare+ luck, and deep-chart surveyor insights.',
+  },
+  deep_carbon: {
+    rodId: 'deep_carbon',
+    anglerName: 'Nadia Pearl',
+    title: 'The Bell Diver',
+    backstory:
+      'Used to salvage sunken strongboxes for the Salt Choir until a cracked diving bell left her owing Marrow for a new lung and a new boat.',
     startingDebt: 80,
     startingDread: 10,
-    originFlag: 'origin_surveyor',
-    perkDesc: 'Starts with Heavy Lead, +7% sweet zone width, and deep-chart surveyor insights.',
+    originFlag: 'origin_diver',
+    perkDesc: 'Starts with Heavy Lead, +7% sweet zone width, and Choir-diver salvage options.',
   },
   high_roller: {
     rodId: 'high_roller',

@@ -2,7 +2,7 @@ import { brush, type Matrix } from '../../art/palette';
 import type { BaitId, BossRuleId, FishSpeciesId, LureId } from '../../types/game';
 import type { ChartNodeKind } from '../types/state';
 import type {
-  CrewId, CurseId, MiniBossId, RelicId, TackleModId, TideTagId, V2BaitId, V2BossRuleId,
+  CrewId, CurseId, MiniBossId, NpcId, RelicId, TackleModId, TideTagId, V2BaitId, V2BossRuleId,
   V2FishId, V2LureId,
 } from '../types/ids';
 import type { BossPortraitAnchor } from '../types/ui';
@@ -637,3 +637,13 @@ export const bossPortraitMatrices = {
   boss_last_light: portrait(cursed, 'c', 'hood', true),
   boss_abyssal_angler: portrait(abyss, 's', 'hood', true),
 } satisfies Record<NewBossPortraitId, Matrix>;
+
+export type NpcSpriteId = `npc_${NpcId}`;
+export const npcPortraitMatrices = {
+  npc_vane: portrait(brass, 'a', 'tricorne'),
+  npc_marrow: portrait(venom, 'd', 'cap', true),
+  npc_oona: portrait(ghost, 'p', 'hood'),
+  npc_finch: portrait(storm, 'h', 'tricorne'),
+  npc_mags: portrait(silver, 'd', 'hood'),
+  npc_the_ink: icon('chart', cursed),
+} satisfies Record<NpcSpriteId, Matrix>;

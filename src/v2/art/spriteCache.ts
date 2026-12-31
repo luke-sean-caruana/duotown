@@ -5,13 +5,14 @@ import { getSpriteCanvas, getSpriteDataUrl, hasSprite } from '../../art/spriteRe
 import { getExpansionSpriteCanvas, getExpansionSpriteDataUrl, hasExpansionSprite } from '../../expansion/expansionSprites';
 import {
   baitMatrices, bossChampions, bossPortraitMatrices, crewMatrices, curseMatrices,
-  fishMatrices, lureMatrices, relicMatrices, tackleModMatrices, tideChartMatrices,
+  fishMatrices, lureMatrices, npcPortraitMatrices, relicMatrices, tackleModMatrices, tideChartMatrices,
   type ChampionId, type SpriteFrames,
 } from './fishMatrices';
 
 const matrices = {
   ...fishMatrices, ...lureMatrices, ...baitMatrices, ...crewMatrices, ...tackleModMatrices,
   ...relicMatrices, ...curseMatrices, ...tideChartMatrices, ...bossPortraitMatrices,
+  ...npcPortraitMatrices,
 };
 const legacyMatrices = { ...fishSprites, ...itemSprites };
 
