@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RunState } from '../types/game';
 import { FISH_BY_ID, RARITY_COLORS } from '../data/fish';
+import { GACHA_PULL_COST_1 } from '../game/gacha';
 import { PixelSprite } from './PixelSprite';
 
 const HAIRLINE = '1px solid rgba(52, 78, 105, 0.45)';
@@ -10,7 +11,9 @@ export interface RunEndScreenProps {
   run: RunState;
   seedCode: string;
   defeatedBossCount: number;
+  bankedPearls: number;
   onEnterEndless?: () => void;
+  onOpenGacha?: () => void;
   onNewRun: () => void;
   onBackToTitle: () => void;
 }
@@ -20,7 +23,9 @@ export function RunEndScreen({
   run,
   seedCode,
   defeatedBossCount,
+  bankedPearls,
   onEnterEndless,
+  onOpenGacha,
   onNewRun,
   onBackToTitle,
 }: RunEndScreenProps) {
@@ -66,6 +71,8 @@ export function RunEndScreen({
   const stats = [
     { label: 'Fish caught', value: run.totalFishCaught.toLocaleString() },
     { label: 'Cash earned', value: `$${run.totalMoneyEarned.toLocaleString()}` },
+    { label: 'Pearls earned', value: `+${run.pearls.toLocaleString()}` },
+    { label: 'Pearl bank', value: bankedPearls.toLocaleString() },
     // The count comes from the saved profile, so it spans every run
     { label: 'All-time bosses', value: defeatedBossCount.toLocaleString() },
   ];
@@ -80,7 +87,7 @@ export function RunEndScreen({
       <div
         className="pixel-panel pixel-scroll anim-banner-in"
         style={{
-          width: 'min(28rem, 94vw)',
+          width: 'min(32rem, 94vw)',
           maxHeight: '90vh',
           padding: '1.25rem 1.5rem',
           display: 'flex',
@@ -251,15 +258,37 @@ export function RunEndScreen({
             type="button"
             className={`pixel-btn${canEnterEndless ? '' : ' pixel-btn-primary'}`}
             onClick={onNewRun}
-            style={{ flex: '1 1 0', fontSize: '0.875rem' }}
+            style={{ flex: '1 1 0', fontSize: '0.875rem', whiteSpace: 'nowrap' }}
           >
             New Run
           </button>
+          {onOpenGacha && (
+            <button
+              type="button"
+              className="pixel-btn"
+              onClick={onOpenGacha}
+              style={{
+                flex: '1 1 0',
+                fontSize: '0.875rem',
+                whiteSpace: 'nowrap',
+                color:
+                  bankedPearls >= GACHA_PULL_COST_1
+                    ? 'var(--gold)'
+                    : 'var(--text-main)',
+                boxShadow:
+                  bankedPearls >= GACHA_PULL_COST_1
+                    ? 'inset 0 0 0 2px var(--gold), inset 0 -4px 0 0 rgba(0, 0, 0, 0.45), 0 4px 0 0 rgba(0, 0, 0, 0.5)'
+                    : undefined,
+              }}
+            >
+              Gacha
+            </button>
+          )}
           <button
             type="button"
             className="pixel-btn"
             onClick={onBackToTitle}
-            style={{ flex: '1 1 0', fontSize: '0.875rem' }}
+            style={{ flex: '1 1 0', fontSize: '0.875rem', whiteSpace: 'nowrap' }}
           >
             Main Menu
           </button>

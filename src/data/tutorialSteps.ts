@@ -38,7 +38,7 @@ export const TUTORIAL_STEPS: TutorialStepDef[] = [
     id: 'hud',
     target: 'hud-sidebar',
     title: 'Goal and Score × Mult',
-    body: 'Every catch multiplies Score (blue) by Mult (red) toward your Tide goal. Track Casts, Chum, Cash (earns interest when cleared), and Pearls here.',
+    body: 'Every catch multiplies Score (blue) by Mult (red) toward your Tide goal. Track Casts, Chum, Cash (earns interest when cleared), and banked Gacha Pearls here.',
     preferredSide: 'right',
   },
   {
@@ -84,8 +84,8 @@ export const TUTORIAL_STEPS: TutorialStepDef[] = [
   {
     id: 'shop',
     target: 'harbor-shop',
-    title: 'Market, Tackle Shop and Capsules',
-    body: 'Sell catches for cash (watch In demand), Release Rare+ fish for Pearls, or Gut fish for next-water Chum. Buy Lures, Baits, and Tide Charts, and pull Pearls in the Capsule Machine to stock your Aquarium for permanent auras.',
+    title: 'Market and Tackle Shop',
+    body: 'Sell catches for cash (watch In demand), Release Rare+ fish for banked Gacha Pearls, or Gut fish for next-water Chum. Buy Lures, Baits, and Tide Charts here. Spend banked Pearls in Harbor Gacha between runs for permanent unlocks.',
     actionLabel: 'Finish Tutorial',
     preferredSide: 'top',
   },

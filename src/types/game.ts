@@ -310,6 +310,33 @@ export interface ComboResult {
   shortDesc: string;
 }
 
+export type CharmId =
+  | 'dock_ledger'
+  | 'brass_swivel'
+  | 'lucky_charm'
+  | 'prism_polish'
+  | 'anglers_bankroll'
+  | 'astral_compass';
+
+export interface CharmDef {
+  id: CharmId;
+  name: string;
+  rarity: Rarity;
+  spriteId: ArtSpriteId;
+  maxRank: number;
+  shortDesc: string;
+  activeDesc: (rank: number) => string;
+}
+
+export interface MetaCharmBonuses {
+  startingMoney: number;
+  sweetZoneBonus: number;
+  rarityLuck: number;
+  editionChance: number;
+  interestCapBonus: number;
+  multX: number;
+}
+
 export interface ScoringStep {
   sourceType:
     | 'fish'
@@ -320,6 +347,7 @@ export interface ScoringStep {
     | 'combo'
     | 'lure'
     | 'aquarium'
+    | 'charm'
     | 'boss';
   sourceId: string;
   label: string;
@@ -344,12 +372,14 @@ export interface ScoringBreakdown {
 }
 
 export interface GachaPullResult {
-  kind: 'lure' | 'specimen' | 'bait';
+  kind: 'specimen' | 'charm';
   rarity: Rarity;
   itemId: string;
-  edition?: Edition;
+  spriteId: ArtSpriteId;
   isNew?: boolean;
   newStarRank?: number;
+  newCharmRank?: number;
+  pearlRebate?: number;
   title: string;
   subtitle: string;
 }
@@ -366,6 +396,10 @@ export interface CollectionEntry {
 export interface MetaProfile {
   collection: Partial<Record<FishSpeciesId, CollectionEntry>>;
   aquariumSlots: (FishSpeciesId | null)[]; // length 6
+  pearls: number;
+  goldenTickets: number;
+  charms: Partial<Record<CharmId, number>>;
+  claimedDailyDate?: string;
   epicPity: number; // 0..5 (guaranteed epic+ on 5th)
   goldPity: number; // 0..12 (guaranteed legendary/mythic on 12th)
   totalCatches: number;
@@ -407,7 +441,6 @@ export interface ShopState {
   rerollCost: number;
   rerollsUsed: number;
   freeRerolls: number;
-  nextCapsuleEdition: Edition | null; // set by poly_next tide tag
 }
 
 export type RunPhase =
@@ -476,6 +509,7 @@ export interface RunState {
 
   activeBuffs: ActiveBuffs;
   pondFish: PondFishEntity[];
+  caughtPondSpecies?: FishSpeciesId[];
   shop: ShopState | null;
   lastClearSummary: BlindClearSummary | null;
 

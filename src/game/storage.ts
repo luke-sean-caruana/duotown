@@ -4,8 +4,9 @@ import { BAIT_BY_ID, BOSS_RULE_BY_ID, ROD_BY_ID } from '../data/catalog';
 import { HAT_BY_ID, RELIC_ROD_BY_ID } from '../expansion/bossUnlocks';
 import { LOCATION_BY_ID } from '../expansion/locations';
 import type { HatId, LocationId, MarketFishOffer, PendingBossReward, RelicRodId } from '../expansion/types';
+import { CHARM_BY_ID, CHARM_MAX_RANK } from './gacha';
 import type { HarborEventId } from '../systems/types';
-import type { FishSpeciesId, MetaProfile, RunState } from '../types/game';
+import type { CharmId, FishSpeciesId, MetaProfile, RunState } from '../types/game';
 
 const META_KEY = 'baitro_meta_v1';
 const RUN_KEY = 'baitro_run_v1';
@@ -28,6 +29,9 @@ export function createDefaultMeta(): MetaProfile {
   return {
     collection: {},
     aquariumSlots: Array<FishSpeciesId | null>(AQUARIUM_SIZE).fill(null),
+    pearls: 0,
+    goldenTickets: 0,
+    charms: {},
     epicPity: 0,
     goldPity: 0,
     totalCatches: 0,
@@ -52,12 +56,24 @@ export function loadMeta(): MetaProfile {
     const collection = isRecord(saved.collection)
       ? Object.fromEntries(Object.entries(saved.collection).filter(([id, e]) => id in FISH_BY_ID && isRecord(e)))
       : {};
-    return {
+    const charms: Partial<Record<CharmId, number>> = {};
+    if (isRecord(saved.charms)) {
+      for (const [id, val] of Object.entries(saved.charms)) {
+        if (id in CHARM_BY_ID && typeof val === 'number' && Number.isFinite(val)) {
+          const rank = Math.min(CHARM_MAX_RANK, Math.max(0, Math.floor(val)));
+          if (rank > 0) charms[id as CharmId] = rank;
+        }
+      }
+    }
+    const meta: MetaProfile = {
       collection: collection as MetaProfile['collection'],
       aquariumSlots: defaults.aquariumSlots.map((_, i) => {
         const id = slots[i];
         return typeof id === 'string' && id in collection ? (id as FishSpeciesId) : null;
       }),
+      pearls: Math.max(0, Math.floor(num('pearls'))),
+      goldenTickets: Math.max(0, Math.floor(num('goldenTickets'))),
+      charms,
       epicPity: num('epicPity'),
       goldPity: num('goldPity'),
       totalCatches: num('totalCatches'),
@@ -66,6 +82,10 @@ export function loadMeta(): MetaProfile {
       runsPlayed: num('runsPlayed'),
       runsWon: num('runsWon'),
     };
+    if (typeof saved.claimedDailyDate === 'string') {
+      meta.claimedDailyDate = saved.claimedDailyDate;
+    }
+    return meta;
   });
 }
 
@@ -86,6 +106,9 @@ function isRunState(v: unknown): v is RunState {
     Array.isArray(v.baits) && v.baits.every((b) => String(b) in BAIT_BY_ID) &&
     Array.isArray(v.livewell) &&
     Array.isArray(v.pondFish) &&
+    (v.caughtPondSpecies === undefined ||
+      (Array.isArray(v.caughtPondSpecies) &&
+        v.caughtPondSpecies.every((id) => typeof id === 'string' && Object.hasOwn(FISH_BY_ID, id)))) &&
     Array.isArray(v.pendingTags) &&
     isRecord(v.familyLevels) &&
     isRecord(v.activeBuffs)

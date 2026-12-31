@@ -31,7 +31,7 @@ export const ACHIEVEMENT_LIST: AchievementDef[] = [
   { id: 'four_bosses', name: 'Rival Hunter', desc: 'Defeat 4 different bosses', rewardPearls: 4, spriteId: 'abyssal_bell' },
   { id: 'all_bosses', name: 'Harbor Legend', desc: 'Defeat all 8 bosses', rewardPearls: 6, spriteId: 'prismatic_kraken' },
   { id: 'full_aquarium', name: 'Full Tank', desc: 'Fill all 6 Aquarium slots', rewardPearls: 3, spriteId: 'aquarium_whisperer' },
-  { id: 'gacha_mythic', name: 'Mythic Pull', desc: 'Pull a Mythic from a capsule', rewardPearls: 4, spriteId: 'ui_capsule_mythic' },
+  { id: 'gacha_mythic', name: 'Mythic Pull', desc: 'Pull a Mythic from Gacha', rewardPearls: 4, spriteId: 'ui_capsule_mythic' },
   { id: 'tide_4', name: 'Rising Tide', desc: 'Reach Tide 4', rewardPearls: 2, spriteId: 'ui_bobber' },
   { id: 'tide_8_win', name: 'Tide Turner', desc: 'Win a run by clearing Tide 8', rewardPearls: 5, spriteId: 'ui_rod_gold' },
   { id: 'endless_10', name: 'Endless Angler', desc: 'Reach Tide 10 in Endless', rewardPearls: 6, spriteId: 'void_whale' },

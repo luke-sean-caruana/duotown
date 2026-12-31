@@ -1,17 +1,17 @@
-import { BAIT_LIST } from '../data/catalog';
 import { FISH_BY_ID, FISH_LIST, RARITY_ORDER } from '../data/fish';
-import { LURE_BY_ID, LURE_LIST } from '../data/lures';
+import { LURE_BY_ID } from '../data/lures';
 import type {
   AquariumAuraSummary,
+  CharmDef,
+  CharmId,
   Edition,
   FishSpecies,
   GachaPullResult,
-  LureDef,
   LureId,
+  MetaCharmBonuses,
   MetaProfile,
   OwnedLure,
   Rarity,
-  RunState,
 } from '../types/game';
 import { countActiveLures } from './scoring';
 
@@ -19,6 +19,69 @@ export const GACHA_PULL_COST_1 = 3;
 export const GACHA_PULL_COST_3 = 8;
 export const EPIC_PITY_LIMIT = 5;
 export const GOLD_PITY_LIMIT = 12;
+export const CHARM_MAX_RANK = 3;
+
+export const CHARM_LIST: CharmDef[] = [
+  {
+    id: 'dock_ledger',
+    name: 'Dock Ledger',
+    rarity: 'common',
+    spriteId: 'ui_coin',
+    maxRank: CHARM_MAX_RANK,
+    shortDesc: '+$1 starting cash per rank',
+    activeDesc: (rank) => `+$${rank} starting cash`,
+  },
+  {
+    id: 'brass_swivel',
+    name: 'Brass Swivel',
+    rarity: 'uncommon',
+    spriteId: 'power_reel',
+    maxRank: CHARM_MAX_RANK,
+    shortDesc: '+1% reel power per rank',
+    activeDesc: (rank) => `+${rank}% reel power`,
+  },
+  {
+    id: 'lucky_charm',
+    name: 'Lucky Charm',
+    rarity: 'rare',
+    spriteId: 'lucky_clover',
+    maxRank: CHARM_MAX_RANK,
+    shortDesc: '+5% Rare+ luck per rank',
+    activeDesc: (rank) => `+${rank * 5}% Rare+ luck`,
+  },
+  {
+    id: 'prism_polish',
+    name: 'Prism Polish',
+    rarity: 'epic',
+    spriteId: 'prism_scale',
+    maxRank: CHARM_MAX_RANK,
+    shortDesc: '+3% edition chance per rank',
+    activeDesc: (rank) => `+${rank * 3}% edition chance`,
+  },
+  {
+    id: 'anglers_bankroll',
+    name: "Angler's Bankroll",
+    rarity: 'legendary',
+    spriteId: 'golden_hook',
+    maxRank: CHARM_MAX_RANK,
+    shortDesc: '+$1 interest cap per rank',
+    activeDesc: (rank) => `+$${rank} interest cap`,
+  },
+  {
+    id: 'astral_compass',
+    name: 'Astral Compass',
+    rarity: 'mythic',
+    spriteId: 'ui_star',
+    maxRank: CHARM_MAX_RANK,
+    shortDesc: '+0.05× catch Mult per rank',
+    activeDesc: (rank) => `×${(1 + rank * 0.05).toFixed(2)} catch Mult`,
+  },
+];
+
+export const CHARM_BY_ID = Object.fromEntries(CHARM_LIST.map((c) => [c.id, c])) as Record<
+  CharmId,
+  CharmDef
+>;
 
 const GACHA_RATES: Record<Rarity, number> = {
   common: 45,
@@ -34,14 +97,14 @@ export const GACHA_RATES_TEXT: { rarity: Rarity; pct: string }[] = RARITY_ORDER.
   pct: `${GACHA_RATES[rarity]}%`,
 }));
 
-/** Cash for pulling a specimen that is already at 5 stars. */
-const MAX_STAR_DUPE_CASH: Record<Rarity, number> = {
-  common: 5,
-  uncommon: 6,
-  rare: 8,
-  epic: 12,
-  legendary: 18,
-  mythic: 25,
+/** Pearl rebate for pulling a specimen that is already at 5 stars. */
+const MAX_STAR_DUPE_PEARLS: Record<Rarity, number> = {
+  common: 1,
+  uncommon: 1,
+  rare: 2,
+  epic: 2,
+  legendary: 3,
+  mythic: 3,
 };
 
 /** Most xMult a full Aquarium can give, however many Mythics are displayed. */
@@ -75,8 +138,31 @@ export function rollEdition(rng: () => number, bonusChance = 0): Edition {
   return roll < 0.85 ? 'holo' : 'polychrome';
 }
 
-export const editionBonusChance = (lures: OwnedLure[]): number =>
-  0.15 * countActiveLures(lures, 'lucky_clover');
+function clampCharmRank(rank: number | undefined): number {
+  if (typeof rank !== 'number' || !Number.isFinite(rank)) return 0;
+  return Math.min(CHARM_MAX_RANK, Math.max(0, Math.floor(rank)));
+}
+
+export function computeMetaCharmBonuses(meta: MetaProfile): MetaCharmBonuses {
+  const charms = meta.charms ?? {};
+  const ledger = clampCharmRank(charms.dock_ledger);
+  const swivel = clampCharmRank(charms.brass_swivel);
+  const lucky = clampCharmRank(charms.lucky_charm);
+  const prism = clampCharmRank(charms.prism_polish);
+  const bankroll = clampCharmRank(charms.anglers_bankroll);
+  const compass = clampCharmRank(charms.astral_compass);
+  return {
+    startingMoney: ledger,
+    sweetZoneBonus: swivel * 0.01,
+    rarityLuck: lucky * 0.05,
+    editionChance: prism * 0.03,
+    interestCapBonus: bankroll,
+    multX: Math.round((1 + compass * 0.05) * 100) / 100,
+  };
+}
+
+export const editionBonusChance = (lures: OwnedLure[], meta?: MetaProfile): number =>
+  0.15 * countActiveLures(lures, 'lucky_clover') + (meta ? computeMetaCharmBonuses(meta).editionChance : 0);
 
 export const EDITION_PRICE: Record<Edition, number> = { standard: 0, foil: 2, holo: 3, polychrome: 5 };
 
@@ -165,46 +251,39 @@ function rollPullRarity(rng: () => number, floor: Rarity): Rarity {
   return pickWeighted(pool, (r) => GACHA_RATES[r], rng);
 }
 
-export function pullGacha(
+export function pullMetaGacha(
   meta: MetaProfile,
-  run: RunState,
   count: 1 | 3,
   rng: () => number = Math.random,
-): { results: GachaPullResult[]; nextMeta: MetaProfile; nextRun: RunState } | null {
+): { results: GachaPullResult[]; nextMeta: MetaProfile } | null {
   const cost = count === 3 ? GACHA_PULL_COST_3 : GACHA_PULL_COST_1;
-  if (run.pearls < cost) return null;
+  if (meta.pearls < cost) return null;
 
-  const nextRun: RunState = {
-    ...run,
-    pearls: run.pearls - cost,
-    lures: [...run.lures],
-    baits: [...run.baits],
-    pendingTags: [...run.pendingTags],
-    shop: run.shop && { ...run.shop },
+  const nextMeta: MetaProfile = {
+    ...meta,
+    pearls: meta.pearls - cost,
+    collection: { ...meta.collection },
+    charms: { ...(meta.charms ?? {}) },
   };
-  const nextMeta: MetaProfile = { ...meta, collection: { ...meta.collection } };
   const results: GachaPullResult[] = [];
 
-  const earn = (amount: number): void => {
-    nextRun.money += amount;
-    nextRun.totalMoneyEarned += amount;
-  };
-
-  const awardLure = (def: LureDef): GachaPullResult => {
-    let edition = rollEdition(rng, editionBonusChance(nextRun.lures));
-    if (nextRun.shop?.nextCapsuleEdition) {
-      edition = nextRun.shop.nextCapsuleEdition;
-      nextRun.shop.nextCapsuleEdition = null;
-    }
-    const result = { kind: 'lure', rarity: def.rarity, itemId: def.id, edition, title: def.name } as const;
-    if (nextRun.lures.length < nextRun.lureSlots) {
-      const isNew = !nextRun.lures.some((l) => l.id === def.id);
-      nextRun.lures.push(createOwnedLure(def.id, edition));
-      return { ...result, isNew, subtitle: def.shortDesc };
-    }
-    const value = lureSellValue(def.id, edition);
-    earn(value);
-    return { ...result, isNew: false, subtitle: `Lure slots full. Sold for $${value}` };
+  const awardCharm = (charm: CharmDef): GachaPullResult => {
+    const oldRank = clampCharmRank(nextMeta.charms[charm.id]);
+    const nextRank = Math.min(charm.maxRank, oldRank + 1);
+    nextMeta.charms[charm.id] = nextRank;
+    return {
+      kind: 'charm',
+      rarity: charm.rarity,
+      itemId: charm.id,
+      spriteId: charm.spriteId,
+      isNew: oldRank === 0,
+      ...(oldRank > 0 ? { newCharmRank: nextRank } : {}),
+      title: charm.name,
+      subtitle:
+        oldRank === 0
+          ? charm.activeDesc(1)
+          : `Rank ${nextRank}/${charm.maxRank}, ${charm.activeDesc(nextRank)}`,
+    };
   };
 
   const awardSpecimen = (species: FishSpecies): GachaPullResult => {
@@ -218,59 +297,56 @@ export function pullGacha(
           speciesId: species.id,
           caughtCount,
           starRank,
-          // A capsule fish is a minimum-weight juvenile, so a real catch still sets a record.
+          // A gacha fish is a minimum-weight juvenile, so a real catch still sets a record.
           bestWeightKg: species.baseWeightMinKg,
           bestScore: 0,
           firstCaughtAt: Date.now(),
         };
 
-    let subtitle = 'New species! Ready for your Aquarium';
+    let subtitle = 'New species. Ready for your Aquarium';
+    let pearlRebate: number | undefined;
     if (oldRank === 5) {
-      const cash = MAX_STAR_DUPE_CASH[species.rarity];
-      earn(cash);
-      subtitle = `Already at 5 stars. +$${cash}`;
+      pearlRebate = MAX_STAR_DUPE_PEARLS[species.rarity];
+      nextMeta.pearls += pearlRebate;
+      subtitle = `Already at 5 stars. +${pearlRebate} ${pearlRebate === 1 ? 'Pearl' : 'Pearls'}`;
     } else if (existing) {
-      subtitle = starRank > oldRank ? `Star Rank up! Now ${starRank}★` : `Duplicate ${caughtCount}, on the way to ${starRank + 1}★`;
+      subtitle =
+        starRank > oldRank
+          ? `Star Rank up to ${starRank}`
+          : `Duplicate ${caughtCount}, toward star ${starRank + 1}`;
     }
     return {
-      kind: 'specimen', rarity: species.rarity, itemId: species.id,
-      isNew: !existing, title: species.name, subtitle,
-      // Only a real rank up, never a new species or an unchanged duplicate.
+      kind: 'specimen',
+      rarity: species.rarity,
+      itemId: species.id,
+      spriteId: species.id,
+      isNew: !existing,
       ...(oldRank > 0 && starRank > oldRank ? { newStarRank: starRank } : {}),
+      ...(pearlRebate !== undefined ? { pearlRebate } : {}),
+      title: species.name,
+      subtitle,
     };
   };
 
   const awardOne = (rarity: Rarity): GachaPullResult => {
-    const ownedIds = new Set(nextRun.lures.map((l) => l.id));
-    const allLures = LURE_LIST.filter((l) => l.rarity === rarity);
-    const freshLures = allLures.filter((l) => !ownedIds.has(l.id));
-    const lures = freshLures.length > 0 ? freshLures : allLures;
-    const baits = BAIT_LIST.filter((b) => b.rarity === rarity);
+    const charm = CHARM_LIST.find(
+      (c) => c.rarity === rarity && clampCharmRank(nextMeta.charms[c.id]) < c.maxRank,
+    );
     const species = FISH_LIST.filter((f) => f.rarity === rarity);
-    const pickFrom = <T,>(pool: T[]): T => pickWeighted(pool, () => 1, rng);
+    const pickSpecies = () => pickWeighted(species, () => 1, rng);
 
-    const kind = pickWeighted(
-      [
-        { kind: 'lure', weight: lures.length ? 45 : 0 },
-        { kind: 'bait', weight: baits.length ? 20 : 0 },
-        { kind: 'specimen', weight: 35 },
-      ] as const,
-      (k) => k.weight,
-      rng,
-    ).kind;
-
-    if (kind === 'lure') return awardLure(pickFrom(lures));
-    if (kind === 'specimen') return awardSpecimen(pickFrom(species));
-
-    const bait = pickFrom(baits);
-    const result = { kind: 'bait', rarity, itemId: bait.id, title: bait.name } as const;
-    if (nextRun.baits.length < nextRun.baitSlots) {
-      nextRun.baits.push(bait.id);
-      return { ...result, subtitle: bait.shortDesc };
+    if (charm) {
+      const kind = pickWeighted(
+        [
+          { kind: 'specimen', weight: 70 },
+          { kind: 'charm', weight: 30 },
+        ] as const,
+        (k) => k.weight,
+        rng,
+      ).kind;
+      if (kind === 'charm') return awardCharm(charm);
     }
-    const value = Math.ceil(bait.price / 2);
-    earn(value);
-    return { ...result, subtitle: `Bait slots full. Sold for $${value}` };
+    return awardSpecimen(pickSpecies());
   };
 
   for (let i = 0; i < count; i++) {
@@ -281,19 +357,18 @@ export function pullGacha(
     const hasRarePlus = results.some((r) => RARITY_ORDER.indexOf(r.rarity) >= RARITY_ORDER.indexOf('rare'));
     if (count === 3 && i === 2 && !hasRarePlus) floor = 'rare';
     if (nextMeta.epicPity >= EPIC_PITY_LIMIT) floor = 'epic';
-    // A pull that pity already guarantees keeps the tag for the next one.
+    // A pull that pity already guarantees keeps the Golden Ticket for the next one.
     const goldPityDue = nextMeta.goldPity >= GOLD_PITY_LIMIT;
-    const tagIndex = nextRun.pendingTags.indexOf('mythic_capsule');
-    const hasMythicTag = !goldPityDue && tagIndex >= 0;
-    if (goldPityDue || hasMythicTag) floor = 'legendary';
-    if (hasMythicTag) nextRun.pendingTags.splice(tagIndex, 1);
+    const useTicket = !goldPityDue && nextMeta.goldenTickets > 0;
+    if (goldPityDue || useTicket) floor = 'legendary';
+    if (useTicket) nextMeta.goldenTickets -= 1;
 
     const rarity = rollPullRarity(rng, floor);
     if (RARITY_ORDER.indexOf(rarity) >= RARITY_ORDER.indexOf('epic')) nextMeta.epicPity = 0;
-    // The tag's Legendary is a bonus, so it does not cost the player their pity.
-    if (!hasMythicTag && RARITY_ORDER.indexOf(rarity) >= RARITY_ORDER.indexOf('legendary')) nextMeta.goldPity = 0;
+    // The ticket's Legendary is a bonus, so it does not cost the player their pity.
+    if (!useTicket && RARITY_ORDER.indexOf(rarity) >= RARITY_ORDER.indexOf('legendary')) nextMeta.goldPity = 0;
     results.push(awardOne(rarity));
   }
 
-  return { results, nextMeta, nextRun };
+  return { results, nextMeta };
 }
