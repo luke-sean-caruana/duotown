@@ -9,26 +9,34 @@ const density: Record<LocationId, number> = {
 };
 
 // Stable phases keep the field continuous across redraws and resizes.
-const seeds = Array.from({ length: 180 }, () => ({
+const seeds = Array.from({ length: 260 }, () => ({
   u: Math.random(), v: Math.random(), speed: 0.65 + Math.random() * 0.7,
   phase: Math.random() * Math.PI * 2,
 }));
 const wrap = (x: number, span: number) => x - Math.floor(x / span) * span;
 
 export function drawWeather(
-  ctx: CanvasRenderingContext2D, location: LocationId, boss: boolean, seconds: number,
+  ctx: CanvasRenderingContext2D,
+  location: LocationId,
+  boss: boolean,
+  seconds: number,
+  reduced = false,
 ) {
   const { width: w, height: h } = ctx.canvas;
   const theme = BIOME_THEMES[location];
   const count = Math.min(seeds.length, Math.ceil(density[location] *
-    Math.min(1.5, w * h / (420 * 236)) * (boss ? 1.18 : 1)));
+    Math.min(2.2, w / 420) * (boss ? 1.18 : 1) * (reduced ? 0.45 : 1)));
 
-  if (location === 'storm_shoals') {
+  if (location === 'storm_shoals' && !reduced) {
     const flash = (seconds % 13) - 8;
     if (flash > 0 && flash < 0.45) {
-      ctx.globalAlpha = 0.085 * Math.sin(Math.PI * flash / 0.45);
+      const glow = 0.11 * Math.sin(Math.PI * flash / 0.45);
       ctx.fillStyle = theme.waveHighlight;
-      ctx.fillRect(0, 0, w, h);
+      const band = Math.ceil(h * 0.28 / 12);
+      for (let j = 0; j < 12; j++) {
+        ctx.globalAlpha = glow * (1 - j / 12) ** 2;
+        ctx.fillRect(0, j * band, w, band);
+      }
     }
   }
 
@@ -51,79 +59,138 @@ export function drawWeather(
     switch (location) {
       case 'freshwater_creek': {
         const fall = Math.floor(wrap(v * h + t * 4 + wave * 3, h));
-        ctx.fillStyle = i % 5 ? '#fff2a2' : theme.accent;
-        ctx.fillRect(drift, fall, i % 5 ? 1 : 3, 1);
-        if (!(i % 5)) ctx.fillRect(drift + 1, fall + Math.sign(wave), 2, 1);
+        if (i % 5) {
+          ctx.fillStyle = '#fff2a2';
+          ctx.fillRect(drift, fall, 1, 1);
+          if (light > 0.75) {
+            ctx.globalAlpha = (light - 0.75) * 0.45;
+            ctx.fillRect(drift - 1, fall - 1, 3, 3);
+          }
+        } else {
+          const tilt = Math.round(wave);
+          const x = drift + Math.round(wave * 5);
+          const span = Math.round(2 * Math.cos(t * 1.3 + phase));
+          ctx.fillStyle = theme.accent;
+          ctx.fillRect(x - span, fall - tilt, 2, 1);
+          ctx.fillRect(x, fall, 2, 1);
+          ctx.fillStyle = '#d5ef83';
+          ctx.fillRect(x + span, fall + tilt, 1, 1);
+        }
         break;
       }
       case 'coral_atoll': {
+        const sea = Math.floor((0.28 + v * 0.7) * h);
         if (i % 3 === 0) {
-          ctx.fillStyle = theme.skyBottom;
-          ctx.fillRect(drift, y, 2, 1);
+          const spray = wrap(t * 0.85 + phase, 1);
+          const x = Math.floor(u * w + spray * 7);
+          const top = sea - Math.round(32 * spray * (1 - spray));
+          ctx.fillStyle = theme.waveHighlight;
+          ctx.globalAlpha = 0.85 * Math.sin(Math.PI * spray);
+          ctx.fillRect(x, top, 1, 1);
+          if (spray < 0.4) ctx.fillRect(x - 2, top + 3, 1, 1);
           break;
         }
-        const x = Math.floor(u * w + wave * 2);
-        const sea = Math.floor((0.28 + v * 0.7) * h);
-        ctx.globalAlpha = light ** 3;
-        ctx.fillStyle = theme.waterTop;
-        ctx.fillRect(x - 3, sea, 7, 1);
+        const x = Math.floor(u * w + wave * 4);
+        const span = 4 + Math.round(3 * light);
+        ctx.globalAlpha = 0.36 * light ** 2;
+        ctx.fillStyle = '#56ffeb';
+        ctx.fillRect(x - span, sea, 2 * span, 1);
+        ctx.fillRect(x + span, sea - 1, 4, 1);
+        ctx.fillRect(x - span - 3, sea + 1, 3, 1);
+        ctx.globalAlpha = light ** 4;
         ctx.fillStyle = theme.waveHighlight;
         ctx.fillRect(x - 1, sea, 3, 1);
-        if (light > 0.85) ctx.fillRect(x, sea - 2, 1, 5);
+        if (light > 0.95) ctx.fillRect(x, sea - 1, 1, 3);
         break;
       }
       case 'misty_bayou': {
         if (i % 4 === 0) {
-          const x = Math.floor(wrap(u * (w + 54) + t * 5, w + 54)) - 54;
+          const x = Math.floor(wrap(u * (w + 54) + t * 3, w + 54)) - 54;
           const low = Math.floor(h * (0.6 + v * 0.35) + wave * 2);
           ctx.fillStyle = theme.waveHighlight;
-          ctx.globalAlpha = 0.045 + light * 0.05;
-          ctx.fillRect(x, low, 52, 2);
-          ctx.fillRect(x + 12, low - 2, 29, 2);
-          ctx.fillRect(x + 25, low + 2, 17, 1);
+          ctx.globalAlpha = 0.035 + light * 0.045;
+          for (let j = 0; j < 9; j++) {
+            const lift = Math.round(2 * Math.sin(t * 0.5 + j * 0.6 + phase));
+            ctx.fillRect(x + j * 6, low + lift, 6, 1 + Math.min(j, 8 - j));
+          }
           break;
         }
         const x = Math.round(drift + wave * 4);
         ctx.fillStyle = theme.lanternGlow;
-        ctx.globalAlpha = light * 0.16;
-        ctx.fillRect(x - 2, y - 2, 5, 5);
-        ctx.globalAlpha = light;
+        ctx.globalAlpha = light * 0.12;
+        ctx.fillRect(x - 3, y - 1, 7, 3);
+        ctx.fillRect(x - 1, y - 3, 3, 7);
+        ctx.globalAlpha = light * 0.46;
         ctx.fillRect(x - 1, y - 1, 3, 3);
+        ctx.globalAlpha = light;
         ctx.fillStyle = '#fff7ae';
         ctx.fillRect(x, y, 1, 1);
         break;
       }
       case 'midnight_trench': {
         const x = Math.floor(u * w + wave * 5);
-        ctx.fillStyle = i % 3 ? theme.waveHighlight : theme.vortexC;
+        ctx.fillStyle = i % 3 ? theme.waveHighlight : '#be9bff';
         if (i % 4 === 0) {
-          ctx.globalAlpha = 0.16 * light;
-          ctx.fillRect(x - 1, rise - 1, 4, 4);
-          ctx.globalAlpha = 0.5 + light * 0.5;
+          ctx.globalAlpha = 0.14 * light;
+          ctx.fillRect(x - 2, rise - 1, 5, 3);
+          for (let j = 1; j <= 5; j++) {
+            ctx.globalAlpha = (6 - j) * 0.026 * light;
+            const curl = Math.round(2 * Math.sin(t + phase + j * 0.7));
+            ctx.fillRect(x + curl, rise + j * 2, 2, 2);
+          }
+          ctx.globalAlpha = 0.3 + light * 0.55;
           ctx.fillRect(x, rise, 2, 2);
-        } else ctx.fillRect(x, rise, 1, 1);
+        } else {
+          ctx.fillRect(x, rise, 1, 1);
+          if (light > 0.93) {
+            ctx.globalAlpha = 0.28;
+            ctx.fillRect(x - 1, rise, 3, 1);
+            ctx.fillRect(x, rise - 1, 1, 3);
+          }
+        }
         break;
       }
       case 'gilded_wharf': {
         if (i % 3) {
           ctx.fillStyle = i % 2 ? theme.accent : theme.lanternGlow;
-          ctx.fillRect(drift, rise, 1, 2);
+          const x = drift + Math.round(wave * 4);
+          ctx.fillRect(x, rise, 1, 2);
+          ctx.globalAlpha = light * 0.18;
+          ctx.fillRect(x - 1, rise + 2, 1, 2);
         } else {
           const arc = wrap(t + phase, 1);
           ctx.globalAlpha = Math.sin(arc * Math.PI) * 0.75;
-          ctx.fillStyle = '#d9faff';
-          ctx.fillRect(Math.floor(u * w + arc * 11),
-            Math.floor(h * (0.4 + v * 0.6) - 36 * arc * (1 - arc)), 2, 1);
+          ctx.fillStyle = '#ffe4a1';
+          const x = Math.floor(u * w + arc * 11);
+          const top = Math.floor(h * (0.4 + v * 0.6) - 36 * arc * (1 - arc));
+          ctx.fillRect(x - 1, top, 3, 1);
+          if (arc > 0.4 && arc < 0.6) ctx.fillRect(x, top - 1, 1, 3);
         }
         break;
       }
       case 'storm_shoals': {
-        const x = Math.floor(wrap(u * w - t * 66, w));
-        const top = Math.floor(wrap(v * (h + 10) + t * 198, h + 10)) - 10;
-        ctx.fillStyle = i % 3 ? '#a4ceff' : theme.waveHighlight;
-        ctx.globalAlpha = 0.25 + 0.3 * u;
-        for (let j = 0; j < (speed > 1 ? 3 : 2); j++)
-          ctx.fillRect(x - j, top + j * 3, 1, 3);
+        // Each streak ends at its own waterline, then expands into a ripple.
+        const water = Math.floor(h * (0.3 + v * 0.68));
+        const cycle = water / 198 + 0.22;
+        const age = wrap(t + phase, cycle);
+        const distance = water - age * 198;
+        const x = Math.floor(wrap(u * w + Math.max(0, distance) / 3, w));
+        if (distance > 0) {
+          ctx.fillStyle = i % 3 ? '#c5d9f2' : theme.waveHighlight;
+          ctx.globalAlpha = 0.25 + 0.3 * light;
+          const tip = Math.floor(age * 198);
+          for (let j = 0; j < (speed > 1 ? 3 : 2); j++)
+            ctx.fillRect(x + j, tip - j * 3 - 2, 1, 3);
+        } else {
+          const progress = (age - water / 198) / 0.22;
+          const radius = 1 + Math.floor(progress * 4);
+          ctx.globalAlpha = 0.46 * (1 - progress);
+          ctx.fillStyle = theme.waveHighlight;
+          ctx.fillRect(x - radius, water, 1, 1);
+          ctx.fillRect(x + radius, water, 1, 1);
+          ctx.fillRect(x - radius + 1, water - 1, 2 * radius - 1, 1);
+          ctx.fillRect(x - radius + 1, water + 1, 2 * radius - 1, 1);
+        }
         break;
       }
     }
@@ -180,7 +247,7 @@ export function drawBursts(ctx: CanvasRenderingContext2D, particles: Particle[],
     p.age += dt;
     if (p.age >= p.life || (reduced && !p.label)) continue;
     particles[live++] = p;
-    const t = reduced ? 0 : p.age;
+    const t = reduced && p.label ? p.age * 0.5 : p.age;
     const x = Math.round(p.x + p.vx * t);
     const y = Math.round(p.y + p.vy * t + p.gravity * t * t / 2);
     ctx.globalAlpha = Math.min(1, (p.life - p.age) * 5);

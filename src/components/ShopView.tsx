@@ -134,6 +134,8 @@ export function ShopView({
       style={{
         position: 'relative',
         width: '100%',
+        maxWidth: 1480,
+        margin: '0 auto',
         height: '100%',
         display: 'grid',
         gridTemplateColumns: '1.85fr 1fr',

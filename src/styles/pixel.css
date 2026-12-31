@@ -31,6 +31,8 @@
 
   --font-display: 'Silkscreen', 'Courier New', monospace;
   --font-body: 'VT323', 'Courier New', monospace;
+
+  --sidebar-w: clamp(276px, 17.5vw, 332px);
 }
 
 * {
@@ -119,9 +121,11 @@ img.pixel-sprite,
 }
 
 .pixel-btn:disabled {
-  opacity: 0.48;
+  background: #132130;
+  color: var(--text-dim);
+  opacity: 0.82;
   cursor: not-allowed;
-  filter: grayscale(0.5);
+  filter: none;
 }
 
 .pixel-btn-primary {
@@ -264,11 +268,33 @@ img.pixel-sprite,
 
 .game-layout {
   width: 100%;
+  max-width: min(2440px, 100vw);
+  margin: 0 auto;
   height: 100%;
   display: grid;
-  grid-template-columns: 276px 1fr;
+  grid-template-columns: var(--sidebar-w) 1fr;
   gap: 12px;
   padding: 12px;
+}
+
+@media (min-width: 1920px) and (min-aspect-ratio: 19/10) {
+  .game-layout {
+    gap: 16px;
+    padding: 16px 24px;
+  }
+  .game-main-col {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 1180px) {
+  :root {
+    --sidebar-w: 252px;
+  }
+  .game-layout {
+    gap: 8px;
+    padding: 8px;
+  }
 }
 
 .game-main-col {

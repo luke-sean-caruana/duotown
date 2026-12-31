@@ -8,8 +8,10 @@ export interface ExtendedBackgroundCanvasProps extends BackgroundCanvasProps {
   locationId?: LocationId;
 }
 
-const W = 240,
-  H = 135;
+const H = 150;
+// Center the 2×2 Bayer thresholds around each band boundary.
+const bayer = [-0.06, 0.02, 0.06, -0.02];
+
 function channels(hex: string) {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 }
@@ -39,19 +41,38 @@ export function BackgroundCanvas({
     params.current = { target: colors(tide, isBoss, locationId), intensity };
   }, [tide, isBoss, intensity, locationId]);
   useEffect(() => {
-    const ctx = ref.current!.getContext('2d', { alpha: false })!;
-    ctx.imageSmoothingEnabled = false;
-    const image = ctx.createImageData(W, H);
-    const phase = new Float32Array(W * H),
-      wave = new Float32Array(W * H);
-    for (let i = 0; i < phase.length; i++) {
-      const x = ((i % W) - W * 0.45) / H,
-        y = (Math.floor(i / W) - H * 0.49) / H;
-      const r = Math.hypot(x, y),
-        angle = Math.atan2(y, x);
-      phase[i] = 3 * angle + 13 * Math.sqrt(r) + 0.6 * Math.sin(6 * angle + 9 * r);
-      wave[i] = 7 * x - 4 * y + Math.sin(16 * r + 2 * angle) * 1.4;
-    }
+    const el = ref.current!;
+    const ctx = el.getContext('2d', { alpha: false })!;
+    let w = 0;
+    let image: ImageData;
+    let phase: Float32Array, wave: Float32Array, shade: Float32Array, dither: Float32Array;
+    const resize = () => {
+      const { clientWidth, clientHeight } = el;
+      const nextW = Math.max(200, Math.min(460, Math.round(H * clientWidth / Math.max(1, clientHeight))));
+      if (nextW === w) return;
+      el.width = w = nextW;
+      ctx.imageSmoothingEnabled = false;
+      image = ctx.createImageData(w, H);
+      phase = new Float32Array(w * H);
+      wave = new Float32Array(w * H);
+      shade = new Float32Array(w * H);
+      dither = new Float32Array(w * H);
+      for (let row = 0; row < H; row++) {
+        for (let col = 0; col < w; col++) {
+          const i = row * w + col;
+          const x = (col - w * 0.45) / H;
+          const y = (row - H * 0.49) / H;
+          const r = Math.hypot(x, y);
+          const angle = Math.atan2(y, x);
+          phase[i] = 3 * angle + 13 * Math.sqrt(r) + 0.6 * Math.sin(6 * angle + 9 * r);
+          wave[i] = 7 * x - 4 * y + Math.sin(16 * r + 2 * angle) * 1.4;
+          const edge = (col / w - 0.5) ** 2 + (row / H - 0.5) ** 2;
+          shade[i] = 1 - edge * edge;
+          dither[i] = bayer[(row & 1) * 2 + (col & 1)];
+        }
+      }
+      staticTarget = undefined;
+    };
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const rgb = params.current.target.slice();
     let raf = 0,
@@ -71,30 +92,38 @@ export function BackgroundCanvas({
       for (let i = 0; i < rgb.length; i++) rgb[i] += (target[i] - rgb[i]) * (motion.matches ? 1 : dt * 4);
       for (let i = 0; i < phase.length; i++) {
         const swirl = phase[i] + t + 1.25 * Math.sin(wave[i] - t * 0.8);
-        const f = Math.sin(swirl) + 0.24 * Math.sin(3 * swirl + wave[i] + t);
+        const f = Math.sin(swirl) + 0.24 * Math.sin(3 * swirl + wave[i] + t) + dither[i];
         const j = f < -0.54 ? 0 : f < 0.16 ? 3 : f < 0.74 ? 6 : f < 1.12 ? 9 : 12;
         const p = 4 * i;
-        image.data[p] = rgb[j];
-        image.data[p + 1] = rgb[j + 1];
-        image.data[p + 2] = rgb[j + 2];
+        image.data[p] = rgb[j] * shade[i];
+        image.data[p + 1] = rgb[j + 1] * shade[i];
+        image.data[p + 2] = rgb[j + 2] * shade[i];
         image.data[p + 3] = 255;
       }
       ctx.putImageData(image, 0, 0);
       raf = requestAnimationFrame(draw);
     }
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    resize();
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(raf);
+    };
   }, []);
   return (
     <canvas
       aria-hidden
       ref={ref}
       className={className}
-      width={W}
+      width={267}
       height={H}
       style={{
         width: '100%',
         height: '100%',
+        // Crop beyond the width limits so even 32:9 keeps square pixels.
+        objectFit: 'cover',
         imageRendering: 'pixelated',
         display: 'block',
         pointerEvents: 'none',

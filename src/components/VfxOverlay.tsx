@@ -3,6 +3,8 @@ import { drawBursts, drawWeather, spawnBurstParticles } from '../art/weatherEffe
 import type { LocationId } from '../expansion/types';
 import type { VfxBurstEvent } from '../systems/types';
 
+const H = 264;
+
 export interface VfxOverlayProps {
   locationId: LocationId;
   isBoss: boolean;
@@ -32,26 +34,26 @@ export function VfxOverlay({ locationId, isBoss, bursts, className }: VfxOverlay
     function draw(now: number) {
       frame = null;
       if (!ctx) return;
-      const dt = previous ? Math.min((now - previous) / 1000, 0.05) : 0;
+      const dt = previous ? Math.min((now - previous) / 1000, 0.05) : 0.016;
       previous = now;
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-      if (!motion.matches) {
-        elapsed += dt;
-        drawWeather(ctx, locationId, isBoss, elapsed);
-      }
+      elapsed += dt;
+      drawWeather(ctx, locationId, isBoss, elapsed, motion.matches);
       drawBursts(ctx, particles.current, dt, motion.matches);
-      if (!motion.matches || particles.current.length) requestDraw();
-      else previous = 0;
+      requestDraw();
     }
 
     const resize = () => {
       const { clientWidth, clientHeight } = el;
-      if (clientWidth && clientHeight) {
-        const height = Math.max(1, Math.round(420 * clientHeight / clientWidth));
-        if (height !== el.height) {
-          for (const p of particles.current) p.y *= height / el.height;
-          el.height = height;
+      const nextW = Math.max(360, Math.min(760, Math.round(H * clientWidth / Math.max(1, clientHeight))));
+      const { width: oldW, height: oldH } = el;
+      if (nextW !== oldW || H !== oldH) {
+        for (const p of particles.current) {
+          p.x *= nextW / oldW;
+          p.y *= H / oldH;
         }
+        el.width = nextW;
+        el.height = H;
       }
       ctx.imageSmoothingEnabled = false;
       requestDraw();
@@ -63,6 +65,8 @@ export function VfxOverlay({ locationId, isBoss, bursts, className }: VfxOverlay
     resize();
     return () => {
       wake.current = null;
+      particles.current = [];
+      previous = 0;
       observer.disconnect();
       motion.removeEventListener('change', requestDraw);
       if (frame !== null) cancelAnimationFrame(frame);
@@ -72,16 +76,36 @@ export function VfxOverlay({ locationId, isBoss, bursts, className }: VfxOverlay
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
+    if (bursts.length === 0) {
+      particles.current = [];
+      seen.current.clear();
+      return;
+    }
     for (const event of bursts) {
       if (seen.current.has(event.id)) continue;
       seen.current.add(event.id);
-      particles.current.push(...spawnBurstParticles(event, el.width, el.height));
+      const spawned = spawnBurstParticles(event, el.width, el.height);
+      for (const p of spawned) {
+        if (p.label) {
+          for (let tries = 0; tries < 6; tries++) {
+            const collides = particles.current.some(
+              (other) =>
+                Boolean(other.label) &&
+                Math.abs(other.x - p.x) < 180 &&
+                Math.abs(other.y - p.y) < 14,
+            );
+            if (!collides) break;
+            p.y = Math.max(22, p.y - 16);
+          }
+        }
+      }
+      particles.current.push(...spawned);
       wake.current?.();
     }
   }, [bursts]);
 
   return (
-    <canvas ref={canvas} className={className} aria-hidden="true" width={420} height={236}
+    <canvas ref={canvas} className={className} aria-hidden="true" width={420} height={H}
       style={{ position: 'absolute', inset: 0, width: '100%', height: '100%',
         pointerEvents: 'none', imageRendering: 'pixelated' }} />
   );

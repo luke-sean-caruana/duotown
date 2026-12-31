@@ -130,14 +130,25 @@ import { AchievementsModal } from './components/AchievementsModal';
 import { RunEndScreen } from './components/RunEndScreen';
 import { PixelSprite } from './components/PixelSprite';
 import { TutorialOverlay } from './components/TutorialOverlay';
+import { HotkeysPage } from './components/HotkeysPage';
 import { TUTORIAL_STEPS } from './data/tutorialSteps';
+import {
+  formatBindingPair,
+  formatKeyCode,
+  loadHotkeys,
+  matchesHotkey,
+  resetHotkeys,
+  saveHotkeys,
+  type HotkeyMap,
+} from './systems/hotkeys';
 
 type ActiveModal =
   | null
   | 'aquarium'
   | 'locker'
   | 'handbook'
-  | 'achievements';
+  | 'achievements'
+  | 'hotkeys';
 
 function getCastTierCost(tier: CastTier, rodId: RodId): number {
   if (tier === 1) return 0;
@@ -265,11 +276,15 @@ export default function App() {
 
   // Overlays & preferences
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [hotkeys, setHotkeys] = useState<HotkeyMap>(() => loadHotkeys());
+  const hotkeysRef = useRef<HotkeyMap>(hotkeys);
+  hotkeysRef.current = hotkeys;
   const [crtEnabled, setCrtEnabled] = useState(false);
   const [sfxMuted, setSfxMuted] = useState(() => synth.isMuted());
   const [bgmMuted, setBgmMuted] = useState(() => music.isMuted());
   const [bursts, setBursts] = useState<VfxBurstEvent[]>([]);
   const burstSeqRef = useRef(1);
+  const burstTimersRef = useRef<Set<number>>(new Set());
 
   const castRafRef = useRef<number | null>(null);
   const castPowerRef = useRef(0);
@@ -332,9 +347,22 @@ export default function App() {
     [],
   );
 
+  const clearBursts = useCallback(() => {
+    for (const timer of burstTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    burstTimersRef.current.clear();
+    setBursts([]);
+  }, []);
+
   const pushBurst = useCallback((burst: Omit<VfxBurstEvent, 'id'>) => {
     const id = burstSeqRef.current++;
-    setBursts((prev) => [...prev.slice(-18), { ...burst, id }]);
+    setBursts((prev) => [...prev.slice(-5), { ...burst, id }]);
+    const timer = window.setTimeout(() => {
+      burstTimersRef.current.delete(timer);
+      setBursts((prev) => prev.filter((item) => item.id !== id));
+    }, 1400);
+    burstTimersRef.current.add(timer);
   }, []);
 
   const expansionCtx: ExpansionContext = useMemo(
@@ -405,6 +433,9 @@ export default function App() {
   useEffect(() => {
     saveAchievements(achievements);
   }, [achievements]);
+  useEffect(() => {
+    saveHotkeys(hotkeys);
+  }, [hotkeys]);
 
   // Persist full active session whenever meaningful run state changes
   useEffect(() => {
@@ -453,10 +484,14 @@ export default function App() {
       music.unlock();
     };
     const onDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space') spaceHeldRef.current = true;
+      if (matchesHotkey(e.code, hotkeysRef.current.castHook)) {
+        spaceHeldRef.current = true;
+      }
     };
     const onUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') spaceHeldRef.current = false;
+      if (matchesHotkey(e.code, hotkeysRef.current.castHook)) {
+        spaceHeldRef.current = false;
+      }
     };
     const onBlur = () => {
       spaceHeldRef.current = false;
@@ -503,6 +538,10 @@ export default function App() {
   useEffect(() => {
     return () => {
       clearFishingTimers();
+      for (const timer of burstTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      burstTimersRef.current.clear();
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
       }
@@ -643,10 +682,12 @@ export default function App() {
       setLiveScore(0);
       setLiveMult(1);
       setNoticeBanner(null);
+      clearBursts();
       setRun(fresh);
     },
     [
       clearFishingTimers,
+      clearBursts,
       initTrackedRng,
       meta,
       expMeta.equippedStartHat,
@@ -716,6 +757,7 @@ export default function App() {
             }
           : savedSession.run;
       if (pendingTitlePearls > 0) setPendingTitlePearls(0);
+      clearBursts();
       setRun(restoredRun);
       return;
     }
@@ -726,6 +768,7 @@ export default function App() {
     setLocationPickedForTide(savedLegacyRun.tide);
     setEquippedHatId(expMeta.equippedStartHat);
     setSubPhase('idle');
+    clearBursts();
     setRun(savedLegacyRun);
   };
 
@@ -765,6 +808,7 @@ export default function App() {
     setLiveScore(0);
     setLiveMult(1);
     setNoticeBanner(null);
+    clearBursts();
     if (tutorialActive && tutorialStepIndex === 1) {
       setTutorialStepIndex(2);
       setTutorialVisible(true);
@@ -1243,6 +1287,7 @@ export default function App() {
       rodOverride: RelicRodId | null = activeRelicRodId,
     ) => {
       const shopRun = openShopAfterClear(sourceRun, meta, rngRef.current);
+      clearBursts();
       setRun(shopRun);
       setGearOffer(
         rollShopUnlockedGearOffer(
@@ -1254,7 +1299,7 @@ export default function App() {
       );
       setGearOfferSold(false);
     },
-    [meta, expMeta, equippedHatId, activeRelicRodId],
+    [meta, expMeta, equippedHatId, activeRelicRodId, clearBursts],
   );
 
   const maybeOpenEventOrShop = useCallback(
@@ -1647,7 +1692,7 @@ export default function App() {
   };
 
   const safeOpenModal = (modal: ActiveModal) => {
-    if (isActionLocked) return;
+    if (isActionLocked && modal !== 'hotkeys') return;
     setActiveModal(modal);
   };
 
@@ -1656,27 +1701,30 @@ export default function App() {
     if (!run || run.phase !== 'fishing' || activeModal || activeEvent || tutorialVisible) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === 'Space' && (subPhase === 'idle' || subPhase === 'bite')) {
+      if (
+        matchesHotkey(e.code, hotkeys.castHook) &&
+        (subPhase === 'idle' || subPhase === 'bite')
+      ) {
         e.preventDefault();
         handleBeginCast();
-      } else if (e.code === 'KeyC' && subPhase === 'idle') {
+      } else if (matchesHotkey(e.code, hotkeys.useChum) && subPhase === 'idle') {
         handleUseChum();
-      } else if (subPhase === 'idle' && e.code === 'Digit1') {
+      } else if (subPhase === 'idle' && matchesHotkey(e.code, hotkeys.bet1)) {
         setCastTier(1);
-      } else if (subPhase === 'idle' && e.code === 'Digit2') {
+      } else if (subPhase === 'idle' && matchesHotkey(e.code, hotkeys.bet2)) {
         if (run.money >= getCastTierCost(2, run.rodId)) setCastTier(2);
-      } else if (subPhase === 'idle' && e.code === 'Digit3') {
+      } else if (subPhase === 'idle' && matchesHotkey(e.code, hotkeys.bet3)) {
         if (run.money >= getCastTierCost(3, run.rodId)) setCastTier(3);
-      } else if (e.code === 'KeyA' && subPhase === 'idle') {
+      } else if (matchesHotkey(e.code, hotkeys.openAquarium) && subPhase === 'idle') {
         setActiveModal('aquarium');
-      } else if (e.code === 'KeyM') {
+      } else if (matchesHotkey(e.code, hotkeys.toggleMute)) {
         const next = !synth.isMuted();
         synth.setMuted(next);
         setSfxMuted(next);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && subPhase === 'casting') {
+      if (matchesHotkey(e.code, hotkeys.castHook) && subPhase === 'casting') {
         handleReleaseCast();
       }
     };
@@ -1692,6 +1740,7 @@ export default function App() {
     activeModal,
     activeEvent,
     tutorialVisible,
+    hotkeys,
     handleBeginCast,
     handleReleaseCast,
     handleUseChum,
@@ -1721,7 +1770,24 @@ export default function App() {
 
       {/* Main Content */}
       <div className="app-content-layer">
-        {!run || run.phase === 'title' ? (
+        {(!run || run.phase === 'title') && activeModal === 'hotkeys' ? (
+          <HotkeysPage
+            hotkeys={hotkeys}
+            inRun={false}
+            onChangeHotkeys={(next) => {
+              synth.playClick();
+              setHotkeys(next);
+            }}
+            onResetDefaults={() => {
+              synth.playClick();
+              setHotkeys(resetHotkeys());
+            }}
+            onBack={() => {
+              synth.playClick();
+              setActiveModal(null);
+            }}
+          />
+        ) : !run || run.phase === 'title' ? (
           <TitleScreen
             selectedRodId={selectedRodId}
             hasSavedRun={hasSavedRun}
@@ -1739,6 +1805,10 @@ export default function App() {
             onOpenLocker={() => setActiveModal('locker')}
             onOpenBadges={() => setActiveModal('achievements')}
             onOpenHandbook={() => setActiveModal('handbook')}
+            onOpenHotkeys={() => {
+              synth.playClick();
+              setActiveModal('hotkeys');
+            }}
             equippedStartHatId={expMeta.equippedStartHat}
             unlockedHatsCount={expMeta.unlockedHats.length}
             unlockedBadgesCount={achievements.unlockedIds.length}
@@ -1764,6 +1834,10 @@ export default function App() {
               onOpenLocker={() => safeOpenModal('locker')}
               onOpenHandbook={() => safeOpenModal('handbook')}
               onOpenAchievements={() => safeOpenModal('achievements')}
+              onOpenHotkeys={() => {
+                synth.playClick();
+                safeOpenModal('hotkeys');
+              }}
               onToggleCrt={() => setCrtEnabled((v) => !v)}
               onToggleSfx={() => {
                 const next = !sfxMuted;
@@ -1792,6 +1866,7 @@ export default function App() {
                 setTutorialActive(false);
                 setTutorialVisible(false);
                 setReelLiveState(null);
+                clearBursts();
                 setRun(null);
               }}
             />
@@ -1902,6 +1977,7 @@ export default function App() {
                             isMuted={sfxMuted}
                             paused={Boolean(activeModal || activeEvent || tutorialVisible)}
                             initialHolding={reelInitialHolding}
+                            hotkeys={hotkeys}
                             onTensionChange={setReelTension}
                             onReelStateChange={setReelLiveState}
                             onSuccess={handleReelSuccess}
@@ -1980,7 +2056,8 @@ export default function App() {
                           breakdown={pendingCatch.breakdown}
                           lures={run.lures}
                           skipHint
-                          paused={tutorialVisible}
+                          paused={Boolean(tutorialVisible || activeModal === 'hotkeys')}
+                          advanceBinding={hotkeys.castHook}
                           onActiveLureHighlight={setHighlightedLureId}
                           onScoreStep={(idx, _total, isMultX) => {
                             const step = pendingCatch.breakdown.steps[idx];
@@ -2131,7 +2208,7 @@ export default function App() {
                         type="button"
                         className="pixel-btn"
                         disabled={subPhase !== 'idle' || run.chumRemaining <= 0}
-                        title="Reroll the pond shadows and guarantee at least one Rare+ glint (Key: C)"
+                        title={`Reroll the pond shadows and guarantee at least one Rare+ glint (Key: ${formatKeyCode(hotkeys.useChum.primary)})`}
                         onClick={handleUseChum}
                         style={{ padding: '7px 14px', fontSize: 12 }}
                       >
@@ -2302,6 +2379,26 @@ export default function App() {
         />
       )}
 
+      {/* In-Run Change Hotkeys Page */}
+      {run && run.phase !== 'title' && activeModal === 'hotkeys' && (
+        <HotkeysPage
+          hotkeys={hotkeys}
+          inRun
+          onChangeHotkeys={(next) => {
+            synth.playClick();
+            setHotkeys(next);
+          }}
+          onResetDefaults={() => {
+            synth.playClick();
+            setHotkeys(resetHotkeys());
+          }}
+          onBack={() => {
+            synth.playClick();
+            setActiveModal(null);
+          }}
+        />
+      )}
+
       {/* Achievement Unlock Toast Queue */}
       {activeToast && (
         <div
@@ -2340,7 +2437,26 @@ export default function App() {
       {/* Interactive Spotlight Tutorial Overlay */}
       {tutorialActive && tutorialVisible && run && (
         <TutorialOverlay
-          step={TUTORIAL_STEPS[tutorialStepIndex]}
+          step={(() => {
+            const base = TUTORIAL_STEPS[tutorialStepIndex];
+            if (base.id === 'cast') {
+              return {
+                ...base,
+                keycaps: ['Click', formatKeyCode(hotkeys.castHook.primary)],
+              };
+            }
+            if (base.id === 'reeling') {
+              return {
+                ...base,
+                keycaps: [
+                  formatBindingPair(hotkeys.pullLeft),
+                  formatBindingPair(hotkeys.pullRight),
+                  formatKeyCode(hotkeys.reelPump.primary),
+                ],
+              };
+            }
+            return base;
+          })()}
           stepIndex={tutorialStepIndex}
           totalSteps={TUTORIAL_STEPS.length}
           canGoBack={tutorialStepIndex > 2 && tutorialStepIndex <= 5}
