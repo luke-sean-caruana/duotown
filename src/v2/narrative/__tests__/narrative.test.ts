@@ -180,7 +180,7 @@ const barkCtx = (over: Partial<NpcBarkContext> = {}): NpcBarkContext => ({
 const endingCtx = (over: Partial<EndingContext> = {}): EndingContext => ({
   flags: [],
   dread: 0,
-  debtPrincipal: 100,
+  debtPrincipal: 0,
   factionStanding: factions(),
   ...over,
 });
@@ -369,7 +369,9 @@ describe('Campaign spine', () => {
 });
 
 describe('Endings', () => {
-  it('defaults to Paid in Full', () => {
+  it('requires a clear account for Paid in Full', () => {
+    expect(resolveEnding(endingCtx({ saltMarks: 1 })).endingId).toBeNull();
+    expect(resolveEnding(endingCtx({ bloodLienActive: true })).endingId).toBeNull();
     expect(resolveEnding(endingCtx()).endingId).toBe('paid_in_full');
   });
 
@@ -402,7 +404,7 @@ describe('Endings', () => {
   });
 
   it('New Harbormaster needs zero debt and a faction behind you', () => {
-    expect(resolveEnding(endingCtx({ debtPrincipal: 10, factionStanding: factions(5) })).endingId).toBe('paid_in_full');
+    expect(resolveEnding(endingCtx({ debtPrincipal: 10, factionStanding: factions(5) })).endingId).toBeNull();
     expect(resolveEnding(endingCtx({ debtPrincipal: 0, factionStanding: factions(3) })).endingId).toBe('new_harbormaster');
     expect(
       resolveEnding(endingCtx({ debtPrincipal: 0, factionStanding: factions(3), flags: ['vane_insulted'] })).endingId,
@@ -567,15 +569,14 @@ describe('Event catalog', () => {
     expect(ink.choices.map((c) => c.id)).toContain('sign');
   });
 
-  it('the secret ending path is reachable through events alone', () => {
+  it.each(RODS)('the secret route is reachable from the anchor events for %s', (originId) => {
     let n = narrative({ dread: 30, dreadTier: 1 });
     const step = (eventId: V2EventId, choiceId: string, over: Partial<V2EventContext> = {}): void => {
-      const c = ctx({ dread: n.dread, flags: n.flags, factionStanding: n.factionStanding, ...over });
+      const c = ctx({ originId, dread: n.dread, flags: n.flags, factionStanding: n.factionStanding, ...over });
       const o = resolveV2EventChoice(eventId, choiceId, c, fixedRng(0.1));
       expect(o, `${eventId}.${choiceId}`).not.toBeNull();
       n = applyOutcomeToNarrative(n, eventId, o!);
     };
-    step('driftwood_bottle', 'margins');
     step('tagged_catch', 'burn');
     step('marrows_back_drawer', 'bottom');
     step('mouth_of_the_trench', 'teeth');
@@ -684,7 +685,7 @@ describe('eventContextFromRun', () => {
       baitSlots: 2,
       curses: ['cur_tax_hex'],
       activeEffects: [{ id: 'next_cast_poly' }],
-      debt: { principal: 77 },
+      debt: { principal: 77, lockedLureSlots: 1, bloodLienActive: true },
       line: { durability: 64 },
       narrative: narrative({ originId: 'high_roller', dread: 41, flags: ['page_1'] }),
     } as unknown as V2RunState;
@@ -697,6 +698,7 @@ describe('eventContextFromRun', () => {
       debtPrincipal: 77,
       lineDurability: 64,
       lureCount: 2,
+      lureSlots: 4,
       baitCount: 1,
       curseCount: 1,
       hasNextCastPoly: true,

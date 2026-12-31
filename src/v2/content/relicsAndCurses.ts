@@ -26,7 +26,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_captains_bunk',
     name: "Captain's Bunk",
     rarity: 'uncommon',
-    price: 7,
+    price: 14,
     source: 'shop',
     shortDesc: '+1 Crew slot and -10% Dread gain',
     rules: [
@@ -45,7 +45,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_velvet_tray',
     name: 'Velvet Lure Tray',
     rarity: 'rare',
-    price: 8,
+    price: 16,
     source: 'shop',
     shortDesc: '+1 Lure slot',
     rules: [
@@ -61,7 +61,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_brass_vise',
     name: 'Brass Fly Vise',
     rarity: 'uncommon',
-    price: 6,
+    price: 12,
     source: 'shop',
     shortDesc: '+20 Score per Tackle Mod socketed across all Lures',
     rules: [
@@ -77,7 +77,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_tackle_ledger',
     name: 'Tackle Ledger',
     rarity: 'uncommon',
-    price: 6,
+    price: 12,
     source: 'shop',
     shortDesc: '+2 Bait slots and +1 free shop reroll',
     rules: [
@@ -96,7 +96,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_salted_hull',
     name: 'Salted Hull Plating',
     rarity: 'rare',
-    price: 8,
+    price: 16,
     source: 'shop',
     shortDesc: '-25% line wear and +15% Fish Market prices',
     rules: [
@@ -115,7 +115,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_gilded_cleat',
     name: 'Gilded Cleat',
     rarity: 'rare',
-    price: 8,
+    price: 16,
     source: 'shop',
     shortDesc: '+$5 interest cap and +$2 on Rare+ catches',
     rules: [
@@ -178,7 +178,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_museum_pass',
     name: 'Harbor Museum Pass',
     rarity: 'rare',
-    price: 8,
+    price: 16,
     source: 'shop',
     shortDesc: '+35% Aquarium aura strength',
     rules: [
@@ -194,7 +194,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_iron_stomach',
     name: 'Iron Stomach',
     rarity: 'uncommon',
-    price: 6,
+    price: 12,
     source: 'shop',
     shortDesc: 'Reduces Curse penalties by 30% and Dread gain by 15%',
     rules: [
@@ -235,7 +235,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_silver_pliers',
     name: 'Silver Pliers',
     rarity: 'uncommon',
-    price: 7,
+    price: 14,
     source: 'shop',
     shortDesc: '15% shop discount and +30 Score on Crustacean or Armored fish',
     rules: [
@@ -313,7 +313,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     id: 'rel_chum_engine',
     name: 'Chum Engine',
     rarity: 'uncommon',
-    price: 6,
+    price: 12,
     source: 'shop',
     shortDesc: '+2 starting Chum each blind and +15 Score per Chum held',
     rules: [
@@ -898,16 +898,16 @@ export interface V2TideTargetRow {
 }
 
 export const V2_TIDE_TARGETS: readonly V2TideTargetRow[] = [
-  { tide: 1, standard: 400, choppy: 620, elite: 780, boss: 1_000 },
-  { tide: 2, standard: 850, choppy: 1_300, elite: 1_650, boss: 2_100 },
-  { tide: 3, standard: 1_700, choppy: 2_600, elite: 3_400, boss: 4_400 },
-  { tide: 4, standard: 3_200, choppy: 5_000, elite: 6_500, boss: 8_200 },
-  { tide: 5, standard: 5_800, choppy: 9_000, elite: 11_800, boss: 14_500 },
-  { tide: 6, standard: 10_000, choppy: 15_500, elite: 20_500, boss: 25_000 },
-  { tide: 7, standard: 16_500, choppy: 25_500, elite: 34_000, boss: 43_000 },
-  { tide: 8, standard: 26_000, choppy: 40_000, elite: 54_000, boss: 68_000 },
-  { tide: 9, standard: 40_000, choppy: 62_000, elite: 84_000, boss: 108_000 },
-  { tide: 10, standard: 62_000, choppy: 96_000, elite: 132_000, boss: 175_000 },
+  { tide: 1, standard: 528, choppy: 748, elite: 902, boss: 1100 },
+  { tide: 2, standard: 1248, choppy: 1768, elite: 2132, boss: 2600 },
+  { tide: 3, standard: 2976, choppy: 4216, elite: 5084, boss: 6200 },
+  { tide: 4, standard: 6960, choppy: 9860, elite: 11890, boss: 14500 },
+  { tide: 5, standard: 14880, choppy: 21080, elite: 25420, boss: 31000 },
+  { tide: 6, standard: 30720, choppy: 43520, elite: 52480, boss: 64000 },
+  { tide: 7, standard: 60000, choppy: 85000, elite: 102500, boss: 125000 },
+  { tide: 8, standard: 110400, choppy: 156400, elite: 188600, boss: 230000 },
+  { tide: 9, standard: 187200, choppy: 265200, elite: 319800, boss: 390000 },
+  { tide: 10, standard: 297600, choppy: 421600, elite: 508400, boss: 620000 },
 ];
 
 export const V2_TIDE_DEBT: readonly number[] = [

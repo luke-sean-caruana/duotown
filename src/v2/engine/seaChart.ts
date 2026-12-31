@@ -2,7 +2,7 @@ import { getAvailableBossesForTide, MINI_BOSS_LIST } from '../bosses/bosses';
 import { getV2TideTargets, V2_LOCATION_LIST } from '../content/registry';
 import { actForTide } from '../narrative/campaign';
 import type { ChartNode, SeaChart } from '../types/state';
-import type { TideTagId } from '../types/ids';
+import type { MiniBossId, TideTagId } from '../types/ids';
 
 export function pick<T>(xs: readonly T[], random: () => number): T {
   return xs[Math.floor(random() * xs.length)];
@@ -15,6 +15,19 @@ function shuffle<T>(xs: readonly T[], random: () => number) {
   }
   return a;
 }
+// Each elite inherits one rival rule alongside its own moves, armor and weak point.
+const eliteRules: Record<MiniBossId, NonNullable<ChartNode['bossId']>> = {
+  mb_gull_gang: 'snag',
+  mb_tollbooth_crab: 'kraken_tax',
+  mb_ledger_clerk: 'ledger_audit',
+  mb_puddlemoss_eel: 'rust_hook',
+  mb_ghost_trawler: 'murk',
+  mb_bottle_imp: 'famine',
+  mb_diver_dan: 'heavy_swell',
+  mb_siren_trio: 'last_light',
+  mb_iron_lamprey: 'leviathan',
+  mb_mirror_carp: 'undertow',
+};
 const tags: TideTagId[] = [
   'mythic_capsule',
   'free_rerolls',
@@ -25,7 +38,7 @@ const tags: TideTagId[] = [
 ];
 const refuge = (n: ChartNode) => n.kind === 'harbor_outpost' || n.kind === 'drydock';
 const canLink = (a: ChartNode, b: ChartNode) =>
-  b.col === a.col + 1 && !(a.col === 1 && !a.targetScore && !b.targetScore);
+  b.col === a.col + 1 && !(a.col === 1 && (!a.targetScore || a.skipTagId) && !b.targetScore);
 export function generateSeaChart(tide: number, rng: () => number): SeaChart {
   const act = actForTide(tide),
     targets = getV2TideTargets(tide);
@@ -33,7 +46,16 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
     V2_LOCATION_LIST.filter((x) => (tide === 1 ? x.difficultyMod <= 1 : x.difficultyMod < 1.15)),
     rng,
   ).slice(0, 2);
-  if (tide >= 3)
+  if (tide >= 7) {
+    waters.splice(
+      1,
+      1,
+      ...shuffle(
+        V2_LOCATION_LIST.filter((x) => x.difficultyMod >= 1.15),
+        rng,
+      ).slice(0, 2),
+    );
+  } else if (tide >= 3)
     waters.push(
       pick(
         V2_LOCATION_LIST.filter((x) => ['abyssal', 'astral'].includes(x.waterType)),
@@ -86,18 +108,27 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
     targetScore: targets.choppy,
     moneyReward: 7,
     pearlReward: 2,
-    skipTagId: pick(tags, rng),
   } as const;
   const harbor = { kind: 'harbor_outpost', title: 'Harbor Outpost' } as const;
-  column(1, [choppy, harbor, { kind: 'event_shrine', title: 'Uncharted Shrine' }]);
+  column(1, [
+    { ...choppy, skipTagId: pick(tags, rng) },
+    {
+      kind: 'fishing_standard',
+      title: 'Open Water',
+      targetScore: targets.standard,
+      moneyReward: 5,
+      pearlReward: 1,
+    },
+    { kind: 'event_shrine', title: 'Uncharted Shrine' },
+  ]);
   column(2, [
     {
       kind: 'fishing_elite',
       title: 'Maelstrom · ' + mini.name,
       subtitle: mini.shortDesc,
       miniBossId: mini.id,
-      bossId: 'snag',
-      targetScore: targets.elite,
+      bossId: eliteRules[mini.id],
+      targetScore: Math.round(targets.elite * mini.targetScoreMult),
       dreadDelta: 8,
       moneyReward: 9 + mini.moneyRewardBonus,
       pearlReward: 3 + mini.pearlRewardBonus,
@@ -108,7 +139,13 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
   column(3, [
     harbor,
     { kind: 'drydock', title: 'Drydock' },
-    { kind: 'fishing_trophy', title: 'Trophy Shoals', targetScore: targets.boss, moneyReward: 18, pearlReward: 5 },
+    {
+      kind: 'fishing_trophy',
+      title: 'Trophy Shoals',
+      targetScore: targets.boss,
+      moneyReward: 12,
+      pearlReward: 5,
+    },
   ]);
   column(4, [
     {
@@ -124,8 +161,10 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
   for (const a of nodes) {
     const candidates = nodes.filter((b) => canLink(a, b));
     a.nextIds = candidates.filter((b) => Math.abs(a.row - b.row) <= 1 || rng() < 0.35).map((b) => b.id);
-    if (a.col === 2 && !candidates.some((b) => refuge(b) && a.nextIds.includes(b.id)))
-      a.nextIds.push(pick(candidates.filter(refuge), rng).id);
+    if (a.col === 2) {
+      const shop = candidates.find((b) => b.kind === 'harbor_outpost')!;
+      if (!a.nextIds.includes(shop.id)) a.nextIds.push(shop.id);
+    }
   }
   for (const b of nodes)
     if (b.col && !nodes.some((a) => a.nextIds.includes(b.id)))

@@ -41,7 +41,7 @@ import type {
 import { getV2CastTierCost } from './contracts';
 import { applyEffect, dread, entity, repair, requireAction, useBait } from './economy';
 import { computeV2MetaCharmBonuses, tankBonuses } from './meta';
-import { passive, sources } from './rules';
+import { lureLimit, passive, sources } from './rules';
 import { pick } from './seaChart';
 import { catchContext, scoreCatch } from './scoring';
 
@@ -55,7 +55,7 @@ export function buff(r: V2RunState, id: V2BaitId) {
   const b = getBait(id);
   r.activeEffects.push({ id, name: b.name, rules: b.rules, expires: 'cast' });
 }
-function speciesRoll(r: V2RunState, p: V2MetaProfile, rng: () => number, luck = 0) {
+function speciesRoll(r: V2RunState, p: V2MetaProfile, rng: () => number, luck = 0, target?: V2FishId) {
   const loc = getLocation(r.chart.selectedLocationId);
   luck +=
     passive(r, 'rarityLuck') +
@@ -75,9 +75,10 @@ function speciesRoll(r: V2RunState, p: V2MetaProfile, rng: () => number, luck = 
         (active(r, 'wisp_nectar') && f.family === 'phantom');
       return (
         f.dropWeight *
+        (target === f.id ? 3 : 1) *
         (favored ? 2 : 1) *
         (rank >= 2 ? Math.max(0.1, 1 + luck) : 1) *
-        Math.pow(Math.min(1.15, 0.4 + r.tide * 0.07), rank)
+        Math.pow(Math.min(0.82, 0.35 + r.tide * 0.048), rank)
       );
     },
     rng,
@@ -147,7 +148,9 @@ function crew(s: V2SessionState, i: number, st: FishingStage, rng: () => number)
       buff(r, 'echo_sonar');
       break;
     case 'deck_hexe': {
-      const ids = r.lures.flatMap((l, k) => (l.corrupted || getLure(l.id).isCursed ? [k] : []));
+      const ids = r.lures
+        .slice(0, lureLimit(r))
+        .flatMap((l, k) => (!l.rusted && (l.corrupted || getLure(l.id).isCursed) ? [k] : []));
       requireAction(ids.length);
       mark(r, 'hexe:' + pick(ids, rng));
       dread(r, 5);
@@ -330,7 +333,11 @@ export function fishing(
         getLocation(r.chart.selectedLocationId).matchedBaits.includes(x.id as V2BaitId),
       ),
     };
-    phase.stage = { kind: 'waiting', tx, jig: createWaitJigState({ baseWaitMs: 2200 + Math.floor(rng() * 900) }) };
+    phase.stage = {
+      kind: 'waiting',
+      tx,
+      jig: createWaitJigState({ baseWaitMs: 2200 + Math.floor(rng() * 900) }),
+    };
     return;
   }
   requireAction('tx' in st);
@@ -348,9 +355,11 @@ export function fishing(
       if (isWaitBiteReady(st.jig)) {
         const bonus = getWaitJigBonuses(st.jig),
           tank = tankBonuses(r, p);
-        let id: V2FishId | undefined = tx.targetedSpeciesId;
-        if (id && active(r, 'bloodworm') && RARITY_ORDER.indexOf(getFish(id).rarity) < 2) id = undefined;
-        const f = id ? getFish(id) : speciesRoll(r, p, rng, bonus.rarityLuckBonus + 0.15 * (tx.tier - 1));
+        const id = tx.targetedSpeciesId;
+        const f =
+          id && active(r, 'deck_mira')
+            ? getFish(id)
+            : speciesRoll(r, p, rng, bonus.rarityLuckBonus + 0.15 * (tx.tier - 1), id);
         const roll = rng(),
           weightKg =
             Math.round(
@@ -410,8 +419,25 @@ export function fishing(
       },
       rng,
     });
+    const scale = Math.max(0, 1 - passive(r, 'curseDampenPct') - tankBonuses(r, p).curse_dampen);
     const mods = collectPhysicsMods(
-      sources(r).flatMap((x) => x.rules),
+      sources(r).flatMap((x) =>
+        x.type !== 'curse'
+          ? x.rules
+          : x.rules.map((rule) => ({
+              ...rule,
+              ops: rule.ops.map((op) => {
+                if (op.op !== 'physics_mod') return op;
+                const patch = Object.fromEntries(
+                  Object.entries(op.patch).map(([key, v]) => {
+                    const neutral = key.endsWith('Mult') ? 1 : 0;
+                    return [key, neutral + (Number(v) - neutral) * scale];
+                  }),
+                );
+                return { ...op, patch };
+              }),
+            })),
+      ),
       ctx,
     );
     const physicsMod = mergePhysicsMod(

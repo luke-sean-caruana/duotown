@@ -15,7 +15,7 @@ import type {
   V2ScoringBreakdown,
 } from '../types/state';
 import { computeV2MetaCharmBonuses, tankBonuses } from './meta';
-import { passive, sources, type Source } from './rules';
+import { activeLures, lureLimit, passive, sources, type Source } from './rules';
 
 export interface CatchInput {
   run: V2RunState;
@@ -32,6 +32,7 @@ export interface CatchInput {
 }
 export function catchContext(input: CatchInput): EvalContext {
   const { run: r, species: s, weightKg, performance: p } = input;
+  const equipped = activeLures(r);
   const sweetStreak = Math.max(0, Math.min(10, p.sweetStreak));
   return {
     family: s.family,
@@ -61,20 +62,20 @@ export function catchContext(input: CatchInput): EvalContext {
       sweetStreak,
       aquariumCount: r.shipboardTank.filter(Boolean).length,
       curseCount: r.curses.length,
-      cursedLureCount: r.lures.filter((x) => x.corrupted || getLure(x.id).isCursed).length,
-      modCount: r.lures.reduce((a, x) => a + x.sockets.length, 0),
+      cursedLureCount: equipped.filter((x) => x.corrupted || getLure(x.id).isCursed).length,
+      modCount: equipped.reduce((a, x) => a + x.sockets.length, 0),
       crewCount: r.crew.length,
       totalFishCaught: r.totalFishCaught,
       rarityDistinctInBlind: new Set([...r.livewell.map((x) => x.rarity), s.rarity]).size,
       weightKg,
-      lureEmptySlots: Math.max(0, r.lureSlots - r.lures.length),
+      lureEmptySlots: Math.max(0, lureLimit(r) - r.lures.length),
       fishDifficulty: s.reelDifficulty,
       scalingValue: 0,
-      bondLevel: 1,
+      bondLevel: Math.max(1, ...r.crew.map((x) => x.bondLevel)),
       dread: r.narrative.dread,
       debtOwed: r.debt.principal,
     },
-    luckyPower: r.lures.filter((x) => x.id === 'lucky_clover').length,
+    luckyPower: equipped.filter((x) => x.id === 'lucky_clover').length,
     rng: input.rng ?? makeLocalRng(0),
   };
 }
@@ -117,7 +118,8 @@ export function scoreCatch(input: CatchInput) {
     tank = tankBonuses(r, profile),
     a = tank.a;
   const lures = r.lures.map((l) => ({ ...l, sockets: [...l.sockets] })),
-    limit = Math.max(0, r.lureSlots - r.debt.lockedLureSlots);
+    limit = lureLimit(r),
+    maxBond = m.bondLevel;
   const steps: ScoringStep[] = [],
     effects: EffectOp[] = [];
   const family = s.family as FishFamily,
@@ -158,7 +160,12 @@ export function scoreCatch(input: CatchInput) {
       runningMult: mult,
     });
   }
-  const depthCap = passive(r, 'retriggerDepth', 1);
+  const depthCap = Math.min(2, passive(r, 'retriggerDepth', 1));
+  const retriggers = new Map<number, number>();
+  function rollFraction(value: number) {
+    const whole = Math.floor(value);
+    return whole + Number(value > whole && c.rng() < value - whole);
+  }
   const curseScale = Math.max(0, 1 - passive(r, 'curseDampenPct') - tank.curse_dampen);
   const chart = getTideChart(s.family),
     level = Math.max(0, r.familyLevels[s.family] - 1);
@@ -172,11 +179,21 @@ export function scoreCatch(input: CatchInput) {
   function apply(src: Source, phase: HookPhase, i = -1, path: number[] = [], depth = 0, power = 1) {
     const l = lures[i];
     m.scalingValue = l?.scalingValue ?? 0;
-    m.bondLevel = src.bond ?? 1;
-    if (src.bond) power *= 1 + 0.25 * (src.bond - 1);
-    if (src.id.startsWith('cur_')) power *= curseScale;
+    m.bondLevel = src.bond ?? maxBond;
+    const bond = 1 + 0.1 * ((src.bond ?? 1) - 1);
+    if (src.type === 'curse') power *= curseScale;
     const fire = (sc = 0, mu = 0, x = 1, cash = 0, pr = 0) =>
-      emit('lure', src.id, src.name, sc * power, mu * power, 1 + (x - 1) * power, cash * power, pr * power);
+      // The shared v1 step type predates the additional v2 source labels.
+      emit(
+        (src.type === 'mod' ? 'lure' : (src.type ?? 'lure')) as ScoringStep['sourceType'],
+        src.id,
+        src.name,
+        sc * power,
+        mu * power,
+        1 + (x - 1) * power,
+        src.type === 'curse' ? -rollFraction(-cash * power) : cash * power,
+        pr * power,
+      );
     let matched = false;
     for (const rule of filterPhaseRules(src.rules, phase)) {
       if (matched && rule.tags?.includes('exclusive_fallback')) continue;
@@ -185,10 +202,10 @@ export function scoreCatch(input: CatchInput) {
       for (const op of rule.ops) {
         switch (op.op) {
           case 'score_add':
-            fire(resolveScaledValue(op.value, m));
+            fire(bond * resolveScaledValue(op.value, m));
             break;
           case 'mult_add':
-            fire(0, resolveScaledValue(op.value, m));
+            fire(0, bond * resolveScaledValue(op.value, m));
             break;
           case 'mult_x':
             fire(0, 0, resolveScaledValue(op.value, m));
@@ -226,7 +243,7 @@ export function scoreCatch(input: CatchInput) {
             );
             break;
           case 'copy_slot':
-            slot(i + (op.target === 'left' ? -1 : 1), path, depth);
+            slot(i + (op.target === 'left' ? -1 : 1), path, depth, true);
             break;
           case 'retrigger_slot':
             if (depth < depthCap)
@@ -236,25 +253,43 @@ export function scoreCatch(input: CatchInput) {
                   left: i - 1,
                   right: i + 1,
                   self: i,
-                  random: Math.floor(c.rng() * lures.length),
+                  random: Math.floor(c.rng() * Math.min(limit, lures.length)),
                 }[op.target];
-                slot(idx, [], depth + 1);
+                slot(idx, path, depth + 1);
               }
+            break;
+          case 'dread_add':
+            effects.push({
+              ...op,
+              value:
+                src.type === 'mod' && op.value > 0
+                  ? 2
+                  : src.type === 'curse'
+                    ? rollFraction(op.value * curseScale)
+                    : op.value,
+            });
             break;
           default:
             effects.push(op);
         }
         m.scalingValue = l?.scalingValue ?? 0;
-        m.bondLevel = src.bond ?? 1;
+        m.bondLevel = src.bond ?? maxBond;
       }
     }
   }
-  function slot(i: number, path: number[], depth: number) {
+  function slot(i: number, path: number[], depth: number, copy = false) {
     const l = lures[i];
     if (!l || i >= limit || path.includes(i) || l.rusted) return;
+    if (depth > 0 && !copy) {
+      const count = retriggers.get(i) ?? 0;
+      if (count >= 2) return;
+      retriggers.set(i, count + 1);
+    }
     const visited = [...path, i];
     apply(getLure(l.id), 'score_lure', i, visited, depth);
-    for (const id of l.sockets) apply(getTackleMod(id), 'score_lure', i, visited, depth, 1 + tank.socket_power);
+    if (copy) return;
+    for (const id of l.sockets)
+      apply({ ...getTackleMod(id), type: 'mod' }, 'score_lure', i, visited, depth, 1 + tank.socket_power);
     if (l.corrupted) emit('lure', l.instanceId, 'Corruption', 0, 0, 1.4);
     if (l.edition !== 'standard')
       emit(
@@ -267,7 +302,7 @@ export function scoreCatch(input: CatchInput) {
       );
   }
   for (const src of all) if (!lures.some((x) => x.id === src.id)) apply(src, 'pre_score_mutate');
-  for (const [i, l] of lures.slice(0, limit).entries()) apply(getLure(l.id), 'pre_score_mutate', i);
+  for (const [i, l] of lures.slice(0, limit).entries()) if (!l.rusted) apply(getLure(l.id), 'pre_score_mutate', i);
   c.combos = combos(r, s, c);
   emit('fish', s.id, s.name, base, s.baseMult);
   emit('family', chart.id, chart.name, level * chart.scoreBonus, level * chart.multBonus);
@@ -288,14 +323,14 @@ export function scoreCatch(input: CatchInput) {
     a.scoreFlat + (a.familyScore[family] ?? 0),
     a.multFlat + (a.familyMult[family] ?? 0) + c.traits.reduce((sum, t) => sum + (tank.traits[t] ?? 0), 0),
     a.multX,
-    a.cashPerCatch,
-    a.pearlBonus,
+    rollFraction(a.cashPerCatch),
+    rollFraction(a.pearlBonus),
   );
   emit('charm', 'charms', 'Charms', 0, 0, computeV2MetaCharmBonuses(profile).multX);
   lures.forEach((_, i) => slot(i, [], 0));
   for (const buff of r.activeEffects) {
-    apply(buff, 'score_lure');
-    if (buff.id.startsWith('hexe:')) slot(Number(buff.id.slice(5)), [], 0);
+    apply({ ...buff, type: 'bait' }, 'score_lure');
+    if (buff.id.startsWith('hexe:')) slot(Number(buff.id.slice(5)), [], 1);
   }
   for (const src of all) apply(src, 'score_board');
   const gear = evaluateHatAndRodEffects({
@@ -307,7 +342,7 @@ export function scoreCatch(input: CatchInput) {
     edition: c.edition,
     castIndexInBlind: c.castIndex - 1,
     totalCastsThisBlind: r.maxCasts,
-    money: r.money,
+    money: r.equippedHatId === 'gilded_tricorne' ? Math.min(75, r.money) : r.money,
     sweetStreak: m.sweetStreak,
     totalFishCaught: r.totalFishCaught,
   });
@@ -317,7 +352,7 @@ export function scoreCatch(input: CatchInput) {
     'Hat and Rod',
     gear.scoreDelta,
     gear.multDelta,
-    1 + gear.notes.reduce((sum, n) => sum + (n.multFactor ?? 1) - 1, 0),
+    gear.multFactor,
     gear.moneyDelta,
     gear.pearlDelta,
   );
@@ -329,6 +364,7 @@ export function scoreCatch(input: CatchInput) {
     apply(src, 'score_penalty');
     apply(src, 'post_catch');
   }
+  mult = Math.max(1, mult);
   const totalPoints = Math.max(0, Math.round(score * mult));
   const hit = r.bossFight
     ? evaluateBossCatchHit(r.bossFight, {
@@ -339,12 +375,28 @@ export function scoreCatch(input: CatchInput) {
         rng: c.rng,
       })
     : null;
+  // Release non-boss quota in stages. Earlier misses never reduce the points
+  // available on the last cast, and a short rod can always finish its quota.
+  const node = r.chart.nodes.find((x) => x.id === r.activeNodeId);
+  const stages = Math.min(r.maxCasts, node?.kind === 'fishing_standard' ? 3 : 4);
+  const quota =
+    node?.targetScore && !hit && c.castIndex > 0 && c.castIndex < stages
+      ? Math.max(0, Math.ceil((r.targetScore * c.castIndex) / stages) - r.roundScore)
+      : Infinity;
+  if (totalPoints > quota)
+    steps.push({
+      sourceType: 'skill',
+      sourceId: 'quota',
+      label: `Quota after cast ${c.castIndex} of ${stages} · +${quota} points`,
+      runningScore: score,
+      runningMult: mult,
+    });
   const breakdown: V2ScoringBreakdown = {
     steps,
     finalScore: score,
     finalMult: mult,
     totalPoints,
-    cappedPoints: hit?.cappedPoints ?? totalPoints,
+    cappedPoints: hit?.cappedPoints ?? Math.min(quota, totalPoints),
     moneyEarned: Math.max(-r.money, Math.round(money)),
     pearlsEarned: Math.round(pearls),
     combos: c.combos,

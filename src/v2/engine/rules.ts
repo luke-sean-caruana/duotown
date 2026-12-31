@@ -6,36 +6,56 @@ export interface Source {
   name: string;
   rules: ModifierRule[];
   bond?: number;
+  type?: 'crew' | 'relic' | 'bait' | 'curse' | 'boss' | 'mod';
 }
+export const lureLimit = (r: V2RunState) => Math.max(0, r.lureSlots - r.debt.lockedLureSlots);
+export const activeLures = (r: V2RunState) => r.lures.slice(0, lureLimit(r)).filter((l) => !l.rusted);
+
 export function sources(r: V2RunState): Source[] {
   const fight = r.bossFight;
   return [
-    ...r.activeEffects,
-    ...r.lures
-      .slice(0, Math.max(0, r.lureSlots - r.debt.lockedLureSlots))
-      .flatMap((l) => [getLure(l.id), ...l.sockets.map(getTackleMod)]),
+    ...r.activeEffects.map((x) => ({ ...x, type: 'bait' as const })),
+    ...activeLures(r).flatMap((l) => [
+      getLure(l.id),
+      ...l.sockets.map((id) => ({ ...getTackleMod(id), type: 'mod' as const })),
+    ]),
     ...r.crew.map((c) => {
       const d = getCrew(c.id);
       return {
         id: c.id,
         name: d.name,
+        type: 'crew' as const,
         bond: c.bondLevel,
         rules: [...d.passiveRules, ...(r.crew.some((x) => x.id === d.pairWithId) ? d.pairRules : [])],
       };
     }),
-    ...r.relics.map(getRelic),
+    ...r.relics.map((id) => ({ ...getRelic(id), type: 'relic' as const })),
     ...r.narrative.amendments.map(getAmendment),
-    ...r.curses.map(getCurse),
-    ...(fight ? [fight.miniBossId ? MINI_BOSS_BY_ID[fight.miniBossId] : V2_BOSS_BY_ID[fight.bossId]] : []),
+    ...r.curses.map((id) => ({ ...getCurse(id), type: 'curse' as const })),
+    ...(fight
+      ? [
+          { ...V2_BOSS_BY_ID[fight.bossId], type: 'boss' as const },
+          ...(fight.miniBossId ? [{ ...MINI_BOSS_BY_ID[fight.miniBossId], type: 'boss' as const }] : []),
+        ]
+      : []),
   ];
 }
 export function passive(r: V2RunState, key: PassiveKey, base = 0) {
-  for (const s of sources(r))
+  const all = sources(r);
+  const scale = key !== 'curseDampenPct' && r.curses.length ? Math.max(0, 1 - passive(r, 'curseDampenPct')) : 1;
+  for (const s of all)
     for (const rule of s.rules)
       if (rule.when.kind === 'always')
         for (const op of rule.ops)
-          if (op.op === 'passive_mod' && op.key === key)
-            base = op.mode === 'mult' ? base * op.delta : base + op.delta;
+          if (op.op === 'passive_mod' && op.key === key) {
+            const power = s.type === 'curse' ? scale : 1;
+            base = op.mode === 'mult' ? base * (1 + (op.delta - 1) * power) : base + op.delta * power;
+          }
+  if (key === 'shopDiscountPct') return Math.min(0.2, base);
+  if (r.activeRelicRodId === 'bog_witch_reed') {
+    if (key === 'startingChum') return base + 2;
+    if (key === 'lureSlots') return base - 1;
+  }
   return base;
 }
 export function refreshSlots(r: V2RunState) {
