@@ -474,7 +474,7 @@ function finish(
   if (!p.unlockedEndings.includes(endingId)) p.unlockedEndings.push(endingId);
   if (r.heat > p.highestHeatCleared) p.highestHeatCleared = r.heat;
   r.narrative.chosenEndingId = endingId;
-  const beat = getEndingBeat(endingId);
+  const beat = getEndingBeat(endingId, r.narrative);
   if (r.narrative.pendingBeat?.id === 'tide-10-clear') beat.lines.unshift(...r.narrative.pendingBeat.lines);
   r.narrative.pendingBeat = beat;
   log(r, events, 'ending', { endingId });

@@ -40,6 +40,11 @@ export interface PondV2RenderState {
   /** Explicit wave or current warning. Steady drift alone is not a warning. */
   weatherWarning?: boolean;
   cannonWarnings?: readonly CannonWarning[];
+  /** Optional drama / accessibility signals. */
+  bossArrivedAtSec?: number | null;
+  bossPhaseIndex?: number;
+  bossArmorRemaining?: number;
+  reducedMotion?: boolean;
 }
 
 type Pixels = ReturnType<typeof pixelTools>;

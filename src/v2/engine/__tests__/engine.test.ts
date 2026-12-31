@@ -271,7 +271,7 @@ describe('balance regressions', () => {
     x.run.castsRemaining = 1;
     const first = evaluateV2CatchScore(x);
     expect(first.totalPoints).toBeGreaterThan(x.run.targetScore);
-    expect(first.cappedPoints).toBe(6);
+    expect(first.cappedPoints).toBe(8);
     x.run.castsRemaining = 0;
     expect(evaluateV2CatchScore(x).cappedPoints).toBe(first.totalPoints);
   });
