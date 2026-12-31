@@ -191,7 +191,11 @@ function drawBiome(ctx: CanvasRenderingContext2D, c: BiomePalette) {
   }
 }
 
-function BiomeBanner({ theme, waterLabel, difficulty }: {
+function BiomeBanner({
+  theme,
+  waterLabel,
+  difficulty,
+}: {
   theme: BiomePalette;
   waterLabel: string;
   difficulty: DifficultyMeta;
@@ -210,15 +214,14 @@ function BiomeBanner({ theme, waterLabel, difficulty }: {
         height={74}
         style={{ width: '100%', display: 'block', imageRendering: 'pixelated' }}
       />
-      {/* Overlay Badges */}
       <span
         className="font-display"
         style={{
           position: 'absolute',
-          top: 8,
-          left: 8,
-          fontSize: 10,
-          padding: '3px 7px',
+          top: '0.45rem',
+          left: '0.45rem',
+          fontSize: '0.62rem',
+          padding: '0.2rem 0.42rem',
           background: 'rgba(7, 14, 22, 0.86)',
           color: '#f4f7fb',
           border: '2px solid #070e16',
@@ -232,10 +235,10 @@ function BiomeBanner({ theme, waterLabel, difficulty }: {
         className="font-display"
         style={{
           position: 'absolute',
-          top: 8,
-          right: 8,
-          fontSize: 10,
-          padding: '3px 7px',
+          top: '0.45rem',
+          right: '0.45rem',
+          fontSize: '0.62rem',
+          padding: '0.2rem 0.42rem',
           background: difficulty.bg,
           color: difficulty.color,
           border: '2px solid #070e16',
@@ -259,234 +262,241 @@ export function LocationSelectView({
 
   return (
     <div
+      className="pixel-scroll"
       style={{
         width: '100%',
-        maxWidth: 1480,
-        margin: '0 auto',
         height: '100%',
+        minHeight: 0,
         display: 'flex',
         flexDirection: 'column',
-        gap: 12,
-        padding: '4px 2px',
-        minHeight: 0,
+        padding: '0.5rem 0.25rem',
+        overflowY: 'auto',
       }}
     >
-      {/* Header Row */}
       <div
-        className="pixel-panel"
         style={{
-          padding: '10px 16px',
+          width: '100%',
+          maxWidth: '72rem',
+          margin: 'auto',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: '0.75rem',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <PixelSprite id="ui_bobber" size={24} />
-          <h2
-            className="font-display"
-            style={{ fontSize: 17, color: 'var(--text-main)' }}
-          >
-            Tide {tide} Waters
-          </h2>
+        {/* Header Row */}
+        <div
+          className="pixel-panel"
+          style={{
+            padding: '0.6rem 0.95rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <PixelSprite id="ui_bobber" size={24} />
+            <h2
+              className="font-display"
+              style={{ fontSize: '1.05rem', color: 'var(--text-main)' }}
+            >
+              Tide {tide} Waters
+            </h2>
+          </div>
+
+          <span style={{ color: 'var(--text-muted)', fontSize: '1.05rem' }}>
+            Choose a fishing ground
+          </span>
         </div>
 
-        <span style={{ color: 'var(--text-muted)', fontSize: 18 }}>
-          Choose a fishing ground
-        </span>
-      </div>
+        {/* Location Cards (hug content, vertically centered) */}
+        <div
+          data-tour="location-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: `repeat(${Math.max(1, locations.length)}, minmax(0, 1fr))`,
+            gap: '0.85rem',
+            alignItems: 'stretch',
+          }}
+        >
+          {locations.map((loc) => {
+            const theme = BIOME_THEMES[loc.id];
+            const difficulty = getDifficultyMeta(loc.difficultyMod);
+            const waterLabel = WATER_TYPE_LABELS[loc.waterType];
+            const demandColor = FAMILY_COLORS[loc.marketDemandFamily];
+            const demandLabel = FAMILY_LABELS[loc.marketDemandFamily];
 
-      {/* 3-Column Location Cards */}
-      <div
-        data-tour="location-grid"
-        className="pixel-scroll"
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'grid',
-          gridTemplateColumns: `repeat(${Math.max(1, locations.length)}, minmax(0, 1fr))`,
-          gap: 14,
-          alignItems: 'stretch',
-          alignContent: 'start',
-          padding: '3px 3px 10px',
-        }}
-      >
-        {locations.map((loc) => {
-          const theme = BIOME_THEMES[loc.id];
-          const difficulty = getDifficultyMeta(loc.difficultyMod);
-          const waterLabel = WATER_TYPE_LABELS[loc.waterType];
-          const demandColor = FAMILY_COLORS[loc.marketDemandFamily];
-          const demandLabel = FAMILY_LABELS[loc.marketDemandFamily];
-
-          return (
-            <div
-              key={loc.id}
-              className="pixel-panel"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                minWidth: 0,
-              }}
-            >
-              <BiomeBanner
-                theme={theme}
-                waterLabel={waterLabel}
-                difficulty={difficulty}
-              />
-
+            return (
               <div
+                key={loc.id}
+                className="pixel-panel"
                 style={{
-                  flex: 1,
-                  justifyContent: 'flex-start',
-                  padding: '10px 12px 12px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 7,
+                  minWidth: 0,
                 }}
               >
-                {/* Title + 1-line description */}
-                <div>
-                  <h3
-                    className="font-display"
-                    style={{
-                      fontSize: 15,
-                      color: 'var(--text-main)',
-                      marginBottom: 4,
-                    }}
-                  >
-                    {loc.name}
-                  </h3>
-                  <p
-                    style={{
-                      fontSize: 18,
-                      color: 'var(--text-muted)',
-                      lineHeight: 1.15,
-                    }}
-                  >
-                    {loc.shortDesc}
-                  </p>
-                </div>
+                <BiomeBanner
+                  theme={theme}
+                  waterLabel={waterLabel}
+                  difficulty={difficulty}
+                />
 
-                {/* Favored Fish Families */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  <span
-                    className="font-display"
-                    style={{ fontSize: 10, color: 'var(--text-dim)' }}
-                  >
-                    Favored Fish
-                  </span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {loc.favoredFamilies.map((family) => (
-                      <span
-                        key={family}
-                        className="pixel-panel-deep"
-                        style={{
-                          padding: '2px 8px',
-                          fontSize: 16,
-                          color: FAMILY_COLORS[family],
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: 7,
-                            height: 7,
-                            background: FAMILY_COLORS[family],
-                            display: 'inline-block',
-                          }}
-                        />
-                        {FAMILY_LABELS[family]}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Matched Baits */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  <span
-                    className="font-display"
-                    style={{ fontSize: 10, color: 'var(--text-dim)' }}
-                  >
-                    Matched Bait
-                  </span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {loc.matchedBaits.map((baitId) => {
-                      const bait = BAIT_BY_ID[baitId];
-                      return (
-                        <div
-                          key={baitId}
-                          className="pixel-panel-deep"
-                          title={bait?.shortDesc}
-                          style={{
-                            padding: '3px 8px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            fontSize: 16,
-                            color: 'var(--text-main)',
-                          }}
-                        >
-                          <PixelSprite id={baitId} size={20} alt={bait?.name ?? baitId} />
-                          <span>{bait ? bait.name : baitId}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div style={{ fontSize: 17, color: 'var(--emerald)' }}>
-                    {loc.baitBonusLabel}
-                  </div>
-                </div>
-
-                {/* Harbor Market Demand */}
                 <div
-                  className="pixel-panel-deep"
                   style={{
-                    padding: '8px 10px',
+                    flex: 1,
+                    padding: '0.7rem 0.8rem 0.8rem',
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    marginTop: 'auto',
+                    flexDirection: 'column',
+                    gap: '0.55rem',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <PixelSprite id="ui_coin" size={18} />
-                    <div>
-                      <div
-                        className="font-display"
-                        style={{ fontSize: 9, color: 'var(--text-dim)' }}
-                      >
-                        Harbor Demand
-                      </div>
-                      <div style={{ fontSize: 18, color: demandColor }}>
-                        {demandLabel}
-                      </div>
+                  {/* Title + 1-line description */}
+                  <div>
+                    <h3
+                      className="font-display"
+                      style={{
+                        fontSize: '0.92rem',
+                        color: 'var(--text-main)',
+                        marginBottom: '0.2rem',
+                      }}
+                    >
+                      {loc.name}
+                    </h3>
+                    <p
+                      style={{
+                        fontSize: '1.05rem',
+                        color: 'var(--text-muted)',
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      {loc.shortDesc}
+                    </p>
+                  </div>
+
+                  {/* Favored Fish Families */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                    <span
+                      className="font-display"
+                      style={{ fontSize: '0.62rem', color: 'var(--text-dim)' }}
+                    >
+                      Favored Fish
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      {loc.favoredFamilies.map((family) => (
+                        <span
+                          key={family}
+                          className="pixel-surface"
+                          style={{
+                            padding: '0.15rem 0.48rem',
+                            fontSize: '0.98rem',
+                            color: FAMILY_COLORS[family],
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: '0.42rem',
+                              height: '0.42rem',
+                              background: FAMILY_COLORS[family],
+                              display: 'inline-block',
+                            }}
+                          />
+                          {FAMILY_LABELS[family]}
+                        </span>
+                      ))}
                     </div>
                   </div>
-                  <span
-                    className="font-display"
-                    style={{ fontSize: 13, color: 'var(--gold)' }}
-                  >
-                    ×{loc.marketPriceMult.toFixed(2)}
-                  </span>
-                </div>
 
-                {/* CTA */}
-                <button
-                  type="button"
-                  className="pixel-btn pixel-btn-primary"
-                  onClick={() => onSelectLocation(loc.id)}
-                  style={{ width: '100%', padding: '11px 14px', fontSize: 13 }}
-                >
-                  Head Out
-                </button>
+                  {/* Matched Baits (single label with ×1.5 Mult, no duplicate text line) */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                    <span
+                      className="font-display"
+                      style={{ fontSize: '0.62rem', color: 'var(--emerald)' }}
+                    >
+                      Matched Bait (×1.5 Mult)
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      {loc.matchedBaits.map((baitId) => {
+                        const bait = BAIT_BY_ID[baitId];
+                        return (
+                          <div
+                            key={baitId}
+                            className="pixel-surface"
+                            title={bait?.shortDesc}
+                            style={{
+                              padding: '0.18rem 0.48rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              fontSize: '0.98rem',
+                              color: 'var(--text-main)',
+                            }}
+                          >
+                            <PixelSprite id={baitId} size={18} alt={bait?.name ?? baitId} />
+                            <span>{bait ? bait.name : baitId}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Harbor Market Demand */}
+                  <div
+                    className="pixel-surface"
+                    style={{
+                      padding: '0.45rem 0.6rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem',
+                      marginTop: 'auto',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <PixelSprite id="ui_coin" size={18} />
+                      <div>
+                        <div
+                          className="font-display"
+                          style={{ fontSize: '0.58rem', color: 'var(--text-dim)' }}
+                        >
+                          Harbor Demand
+                        </div>
+                        <div style={{ fontSize: '1.05rem', color: demandColor }}>
+                          {demandLabel}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className="font-display"
+                      style={{ fontSize: '0.82rem', color: 'var(--gold)' }}
+                    >
+                      ×{loc.marketPriceMult.toFixed(2)}
+                    </span>
+                  </div>
+
+                  {/* CTA */}
+                  <button
+                    type="button"
+                    className="pixel-btn"
+                    onClick={() => onSelectLocation(loc.id)}
+                    style={{
+                      width: '100%',
+                      padding: '0.62rem 0.85rem',
+                      fontSize: '0.82rem',
+                      color: 'var(--emerald)',
+                    }}
+                  >
+                    Head Out
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </div>
   );

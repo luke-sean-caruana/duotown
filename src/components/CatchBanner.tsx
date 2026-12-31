@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CatchBannerProps } from '../types/components';
-import type { Rarity } from '../types/game';
+import type { Rarity, ScoringBreakdown } from '../types/game';
 import { RARITY_COLORS } from '../data/fish';
-import { matchesHotkey, type HotkeyBinding } from '../systems/hotkeys';
+import {
+  isMouseCode,
+  matchesHotkey,
+  mouseEventToCode,
+  type HotkeyBinding,
+} from '../systems/hotkeys';
 import { PixelSprite } from './PixelSprite';
 
 const CONFETTI_RARITIES: Set<Rarity> = new Set([
@@ -20,6 +25,53 @@ const CONFETTI_PALETTE = [
   '#c56cf0',
   '#f4f7fb',
 ];
+
+// Lighter tints of the score/mult chips so small text stays readable on dark panels
+const SCORE_TEXT = '#8abfff';
+const MULT_TEXT = '#ff8a95';
+
+interface StepDelta {
+  text: string;
+  color: string;
+  filled?: boolean;
+}
+
+function stepDeltas(step: ScoringBreakdown['steps'][number]): StepDelta[] {
+  const deltas: StepDelta[] = [];
+  const sign = (n: number) => (n > 0 ? '+' : '');
+  if (step.scoreDelta) {
+    deltas.push({
+      text: `${sign(step.scoreDelta)}${step.scoreDelta}`,
+      color: SCORE_TEXT,
+    });
+  }
+  if (step.multDelta) {
+    deltas.push({
+      text: `${sign(step.multDelta)}${step.multDelta} Mult`,
+      color: MULT_TEXT,
+    });
+  }
+  if (step.multFactor && step.multFactor !== 1) {
+    deltas.push({
+      text: `×${Number(step.multFactor.toFixed(2))}`,
+      color: MULT_TEXT,
+      filled: step.multFactor > 1,
+    });
+  }
+  if (step.moneyDelta) {
+    deltas.push({
+      text: `${step.moneyDelta > 0 ? '+' : '-'}$${Math.abs(step.moneyDelta)}`,
+      color: step.moneyDelta > 0 ? 'var(--gold)' : MULT_TEXT,
+    });
+  }
+  if (step.pearlDelta) {
+    deltas.push({
+      text: `${sign(step.pearlDelta)}${step.pearlDelta} ${Math.abs(step.pearlDelta) === 1 ? 'Pearl' : 'Pearls'}`,
+      color: 'var(--pearl)',
+    });
+  }
+  return deltas;
+}
 
 export interface ExtendedCatchBannerProps extends CatchBannerProps {
   onFastForward?: (finalScore: number, finalMult: number) => void;
@@ -42,6 +94,7 @@ export function CatchBanner({
   const [visibleCount, setVisibleCount] = useState(0);
   const [isComplete, setIsComplete] = useState(totalSteps === 0);
   const mountedAtRef = useRef<number>(Date.now());
+  const stepListRef = useRef<HTMLDivElement | null>(null);
 
   const callbacksRef = useRef({
     onActiveLureHighlight,
@@ -147,6 +200,12 @@ export function CatchBanner({
     return () => window.clearTimeout(timer);
   }, [visibleCount, totalSteps, isComplete, breakdown.steps, lures]);
 
+  // Keep the newest scoring step in view once the list overflows
+  useEffect(() => {
+    const list = stepListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [visibleCount]);
+
   // Clear lure highlight on unmount
   useEffect(() => {
     return () => {
@@ -154,7 +213,7 @@ export function CatchBanner({
     };
   }, []);
 
-  // Space / Enter / custom Cast key shortcut (ignore key repeat and when paused)
+  // Space / Enter / custom Cast key or mouse shortcut (ignore key repeat and when paused)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (paused || e.repeat) return;
@@ -167,8 +226,32 @@ export function CatchBanner({
         handleAdvance();
       }
     };
+    const hasNonLeftMouse =
+      advanceBinding &&
+      ((isMouseCode(advanceBinding.primary) &&
+        advanceBinding.primary !== 'MouseLeft') ||
+        (Boolean(advanceBinding.alt) &&
+          isMouseCode(advanceBinding.alt) &&
+          advanceBinding.alt !== 'MouseLeft'));
+    const onPointerDown = (e: PointerEvent) => {
+      if (paused || !hasNonLeftMouse || !advanceBinding || e.button === 0) return;
+      if (matchesHotkey(mouseEventToCode(e.button), advanceBinding)) {
+        e.preventDefault();
+        handleAdvance();
+      }
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (paused || !advanceBinding) return;
+      if (matchesHotkey('MouseRight', advanceBinding)) e.preventDefault();
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown, { passive: false });
+    window.addEventListener('contextmenu', onContextMenu);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('contextmenu', onContextMenu);
+    };
   }, [paused, advanceBinding, handleAdvance]);
 
   const rarityColor = RARITY_COLORS[caught.rarity] ?? 'var(--rarity-common)';
@@ -186,6 +269,9 @@ export function CatchBanner({
     : Math.round(displayScore * displayMult);
 
   const topPct = Math.max(1, 100 - caught.percentile);
+  const showTopPct = caught.percentile >= 80;
+  const showNewRecord =
+    !caught.isNewSpecies && (caught.isNewWeightRecord || caught.isNewScoreRecord);
 
   return (
     <div
@@ -200,7 +286,7 @@ export function CatchBanner({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: 16,
+        padding: 12,
         cursor: 'pointer',
         overflow: 'hidden',
       }}
@@ -223,261 +309,190 @@ export function CatchBanner({
         />
       ))}
 
-      {/* Main Diagonal-Split Catch Card */}
       <div
         data-tour="catch-banner"
         className={`pixel-panel anim-banner-in rarity-${caught.rarity}`}
         style={{
           position: 'relative',
-          width: 'min(740px, 96%)',
-          maxHeight: '94%',
-          overflow: 'hidden',
-          borderColor: 'var(--border-pixel-dark)',
-          boxShadow: `inset 0 0 0 3px ${rarityColor}, 0 8px 0 rgba(0,0,0,0.65)`,
+          width: 'min(38rem, 100%)',
+          maxHeight: '100%',
+          padding: '1rem 1.25rem',
+          boxShadow: `inset 0 0 0 2px ${rarityColor}, 0 5px 0 rgba(0,0,0,0.45)`,
           display: 'flex',
           flexDirection: 'column',
+          gap: '0.75rem',
         }}
       >
-        {/* Diagonal Rarity Hero Header */}
+        {/* Scrolls only when the stage is too short; the footer stays pinned */}
         <div
+          className="pixel-scroll"
           style={{
-            position: 'relative',
-            padding: '18px 22px 16px',
-            background: `linear-gradient(125deg, ${rarityColor}33 0%, ${rarityColor}18 46%, #101e2d 46.5%, #0e1926 100%)`,
-            borderBottom: '3px solid var(--border-pixel-dark)',
-            display: 'grid',
-            gridTemplateColumns: '156px 1fr',
-            gap: 18,
-            alignItems: 'center',
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.75rem',
           }}
         >
-          {/* Subtle stepped diagonal pixel stripes */}
+          {/* Fish identity */}
           <div
             style={{
-              position: 'absolute',
-              inset: 0,
-              backgroundImage: `repeating-linear-gradient(-35deg, ${rarityColor}14 0 10px, transparent 10px 22px)`,
-              pointerEvents: 'none',
-            }}
-          />
-
-          {/* Large Animated Fish Sprite */}
-          <div
-            className="pixel-panel-deep"
-            style={{
-              position: 'relative',
-              zIndex: 1,
-              width: 152,
-              height: 152,
+              flexShrink: 0,
               display: 'flex',
+              gap: '1rem',
               alignItems: 'center',
-              justifyContent: 'center',
-              background: 'rgba(8, 17, 28, 0.85)',
-              boxShadow: `inset 0 0 0 2px ${rarityColor}`,
             }}
           >
-            <PixelSprite
-              id={caught.speciesId}
-              size={136}
-              animate
-              edition={caught.edition}
-            />
-          </div>
+            <div style={{ flexShrink: 0, lineHeight: 0 }}>
+              <PixelSprite
+                id={caught.speciesId}
+                size={120}
+                animate
+                edition={caught.edition}
+              />
+            </div>
 
-          {/* Fish Identity & Records */}
-          <div
-            style={{
-              position: 'relative',
-              zIndex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              minWidth: 0,
-            }}
-          >
-            {/* Exception Ribbon Pills */}
-            {(caught.isNewSpecies ||
-              caught.isNewWeightRecord ||
-              caught.isNewScoreRecord ||
-              caught.percentile >= 80) && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.4rem',
+                minWidth: 0,
+              }}
+            >
+              <div
+                className="font-display"
+                style={{
+                  fontSize: '1.5rem',
+                  color: 'var(--text-main)',
+                  lineHeight: 1.15,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {caught.name}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.35rem 0.75rem',
+                  fontSize: '1.25rem',
+                }}
+              >
+                <span style={{ color: rarityColor, textTransform: 'capitalize' }}>
+                  {caught.rarity}
+                </span>
+                {caught.edition !== 'standard' && (
+                  <span className={`edition-tag edition-${caught.edition}`}>
+                    {caught.edition}
+                  </span>
+                )}
+                <span
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                  role="img"
+                  aria-label={`${caught.starRank} stars`}
+                >
+                  {Array.from({ length: caught.starRank }, (_, i) => (
+                    <PixelSprite key={i} id="ui_star" size={16} />
+                  ))}
+                </span>
                 {caught.isNewSpecies && (
                   <span
                     className="rarity-badge"
-                    style={{
-                      background: 'var(--gold)',
-                      color: '#1f1300',
-                      textTransform: 'none',
-                    }}
+                    style={{ background: 'var(--gold)', color: '#1f1300' }}
                   >
                     New Species
                   </span>
                 )}
-                {!caught.isNewSpecies &&
-                  (caught.isNewWeightRecord || caught.isNewScoreRecord) && (
-                    <span
-                      className="rarity-badge"
-                      style={{
-                        background: 'var(--emerald)',
-                        color: '#052112',
-                        textTransform: 'none',
-                      }}
-                    >
-                      New Record
-                    </span>
-                  )}
-                {caught.percentile >= 80 && (
+                {showNewRecord && (
                   <span
                     className="rarity-badge"
-                    style={{
-                      background: 'var(--score-blue)',
-                      color: '#fff',
-                      textTransform: 'none',
-                    }}
+                    style={{ background: 'var(--emerald)', color: '#052112' }}
                   >
-                    Top {topPct}%
+                    New Record
                   </span>
                 )}
               </div>
-            )}
 
-            <div
-              className="font-display"
-              style={{
-                fontSize: 22,
-                color: 'var(--text-main)',
-                textShadow: '0 3px 0 rgba(0,0,0,0.55)',
-                lineHeight: 1.15,
-              }}
-            >
-              {caught.name}
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 8,
-              }}
-            >
-              <span className="rarity-badge">{caught.rarity}</span>
-              {caught.edition !== 'standard' && (
-                <span className={`edition-tag edition-${caught.edition}`}>
-                  {caught.edition}
-                </span>
-              )}
-              <span
+              <div
                 style={{
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: 2,
+                  flexWrap: 'wrap',
+                  gap: '0.35rem 1rem',
+                  fontSize: '1.25rem',
+                  color: 'var(--text-main)',
                 }}
-                aria-label={`${caught.starRank} stars`}
               >
-                {Array.from({ length: caught.starRank }, (_, i) => (
-                  <PixelSprite key={i} id="ui_star" size={16} />
-                ))}
-              </span>
-            </div>
-
-            {/* Weight + Payouts */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 16,
-                marginTop: 2,
-              }}
-            >
-              <span
-                className="font-display"
-                style={{ fontSize: 15, color: 'var(--text-main)' }}
-              >
-                {caught.weightKg.toFixed(2)} kg
-              </span>
-
-              {breakdown.moneyEarned !== 0 && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    color: breakdown.moneyEarned < 0 ? 'var(--mult-red)' : 'var(--gold)',
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 14,
-                  }}
-                >
-                  <PixelSprite id="ui_coin" size={18} />
-                  {breakdown.moneyEarned > 0
-                    ? `+$${breakdown.moneyEarned}`
-                    : `-$${Math.abs(breakdown.moneyEarned)}`}
-                </span>
-              )}
-
-              {breakdown.pearlsEarned > 0 && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    color: 'var(--pearl)',
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 14,
-                  }}
-                >
-                  <PixelSprite id="ui_pearl" size={18} />
-                  +{breakdown.pearlsEarned}
-                </span>
-              )}
+                <span>{caught.weightKg.toFixed(2)} kg</span>
+                {showTopPct && (
+                  <span style={{ color: 'var(--text-muted)' }}>Top {topPct}%</span>
+                )}
+                {breakdown.moneyEarned !== 0 && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.3rem',
+                      color:
+                        breakdown.moneyEarned < 0 ? MULT_TEXT : 'var(--gold)',
+                    }}
+                  >
+                    <PixelSprite id="ui_coin" size={18} />
+                    {breakdown.moneyEarned > 0
+                      ? `+$${breakdown.moneyEarned}`
+                      : `-$${Math.abs(breakdown.moneyEarned)}`}
+                  </span>
+                )}
+                {breakdown.pearlsEarned > 0 && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.3rem',
+                      color: 'var(--pearl)',
+                    }}
+                  >
+                    <PixelSprite id="ui_pearl" size={18} alt="Pearls" />
+                    +{breakdown.pearlsEarned}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Balatro Scoring Cascade Body */}
-        <div
-          style={{
-            padding: '14px 20px 16px',
-            background: 'var(--bg-panel)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-          }}
-        >
-          {/* Giant SCORE x MULT = TOTAL Readout */}
+          {/* Score × Mult = Total */}
           <div
+            className="font-display"
             style={{
+              flexShrink: 0,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 10,
+              gap: '0.6rem',
               flexWrap: 'wrap',
+              fontSize: '1.375rem',
+              fontVariantNumeric: 'tabular-nums',
+              color: 'var(--text-muted)',
             }}
           >
             <div
               className="score-chip"
               style={{
-                padding: '8px 14px',
-                fontSize: 22,
-                minWidth: 112,
+                padding: '0.4rem 0.75rem',
+                minWidth: '6.5rem',
                 textAlign: 'center',
               }}
             >
               {Math.round(displayScore).toLocaleString()}
             </div>
-            <span
-              className="font-display"
-              style={{ fontSize: 20, color: 'var(--mult-red)' }}
-            >
-              ×
-            </span>
+            <span>×</span>
             <div
               className="mult-chip"
               style={{
-                padding: '8px 14px',
-                fontSize: 22,
-                minWidth: 92,
+                padding: '0.4rem 0.75rem',
+                minWidth: '5.5rem',
                 textAlign: 'center',
               }}
             >
@@ -485,20 +500,12 @@ export function CatchBanner({
                 ? displayMult
                 : displayMult.toFixed(1)}
             </div>
-            <span
-              className="font-display"
-              style={{ fontSize: 20, color: 'var(--text-muted)' }}
-            >
-              =
-            </span>
+            <span>=</span>
             <div
-              className="font-display"
               style={{
-                padding: '8px 14px',
-                fontSize: 24,
+                fontSize: '1.75rem',
                 color: isComplete ? 'var(--gold)' : 'var(--text-main)',
-                textShadow: '0 3px 0 rgba(0,0,0,0.5)',
-                minWidth: 130,
+                minWidth: '7.5rem',
                 textAlign: 'center',
               }}
             >
@@ -506,143 +513,82 @@ export function CatchBanner({
             </div>
           </div>
 
-          {/* Cascading Step Chips */}
-          <div
-            className="pixel-panel-deep"
-            style={{
-              minHeight: 74,
-              maxHeight: 118,
-              overflowY: 'auto',
-              padding: '8px 10px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignContent: 'flex-start',
-              gap: 6,
-            }}
-          >
-            {shownSteps.map((step, idx) => {
-              const isMultX = Boolean(step.multFactor && step.multFactor !== 1);
-              const isMultBoost = Boolean(step.multFactor && step.multFactor > 1);
-              const isMultAdd = Boolean(step.multDelta && step.multDelta !== 0);
-              const isScoreAdd = Boolean(
-                step.scoreDelta && step.scoreDelta !== 0,
-              );
-              const isMoney = Boolean(step.moneyDelta && step.moneyDelta !== 0);
-              const isPearl = Boolean(step.pearlDelta && step.pearlDelta !== 0);
-
-              let bg = 'var(--bg-panel-elevated)';
-              let fg = 'var(--text-main)';
-
-              if (isMultX) {
-                bg = isMultBoost ? 'var(--mult-red)' : '#552432';
-                fg = isMultBoost ? '#fff7c2' : '#ffb8c2';
-              } else if (isMultAdd) {
-                bg = step.multDelta! > 0 ? 'var(--mult-red)' : '#4d222b';
-                fg = '#ffffff';
-              } else if (isScoreAdd) {
-                bg = step.scoreDelta! > 0 ? 'var(--score-blue)' : '#253954';
-                fg = '#ffffff';
-              } else if (isMoney) {
-                bg = step.moneyDelta! > 0 ? 'var(--gold)' : '#63282c';
-                fg = step.moneyDelta! > 0 ? '#1e1200' : '#ffd5d8';
-              } else if (isPearl) {
-                bg = 'var(--pearl)';
-                fg = '#190524';
-              }
-
-              const deltas: string[] = [];
-              if (isScoreAdd) {
-                deltas.push(
-                  `${step.scoreDelta! > 0 ? '+' : ''}${step.scoreDelta}`,
-                );
-              }
-              if (isMultAdd) {
-                deltas.push(
-                  `${step.multDelta! > 0 ? '+' : ''}${step.multDelta} Mult`,
-                );
-              }
-              if (isMultX) {
-                deltas.push(`×${Number(step.multFactor!.toFixed(2))}`);
-              }
-              if (isMoney) {
-                deltas.push(
-                  step.moneyDelta! > 0
-                    ? `+$${step.moneyDelta}`
-                    : `-$${Math.abs(step.moneyDelta!)}`,
-                );
-              }
-              if (isPearl) {
-                const absP = Math.abs(step.pearlDelta!);
-                deltas.push(
-                  `${step.pearlDelta! > 0 ? '+' : ''}${step.pearlDelta} ${absP === 1 ? 'Pearl' : 'Pearls'}`,
-                );
-              }
-
-              return (
+          {/* Cascading scoring steps */}
+          {totalSteps > 0 && (
+            <div
+              ref={stepListRef}
+              className="pixel-surface pixel-scroll"
+              style={{
+                flexShrink: 0,
+                minHeight: '4.25rem',
+                maxHeight: '8rem',
+                padding: '0.5rem 0.75rem',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignContent: 'flex-start',
+                gap: '0.35rem 1.1rem',
+              }}
+            >
+              {shownSteps.map((step, idx) => (
                 <div
                   key={`${step.sourceId}-${idx}`}
                   className="anim-step-pop"
                   style={{
                     display: 'inline-flex',
-                    alignItems: 'center',
+                    alignItems: 'baseline',
                     flexWrap: 'wrap',
-                    gap: 6,
-                    padding: '3px 8px',
-                    background: bg,
-                    color: fg,
-                    border: `2px solid ${isMultBoost ? 'var(--gold)' : '#070e16'}`,
-                    fontSize: 16,
-                    lineHeight: 1.1,
+                    gap: '0.4rem',
+                    fontSize: '1.125rem',
+                    lineHeight: 1.2,
+                    color: 'var(--text-muted)',
                   }}
                 >
                   <span>{step.label}</span>
-                  {deltas.map((d, dIdx) => (
+                  {stepDeltas(step).map((d) => (
                     <span
-                      key={dIdx}
+                      key={d.text}
                       className="font-display"
                       style={{
-                        fontSize: 11,
-                        padding: '1px 4px',
-                        background: 'rgba(7, 14, 22, 0.28)',
+                        fontSize: '0.8125rem',
+                        color: d.filled ? '#ffffff' : d.color,
+                        background: d.filled ? 'var(--mult-red)' : undefined,
+                        padding: d.filled ? '0 0.3rem' : undefined,
                       }}
                     >
-                      {d}
+                      {d.text}
                     </span>
                   ))}
                 </div>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
+        </div>
 
-          {/* Footer CTA */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-            }}
-          >
-            <span style={{ color: 'var(--text-muted)', fontSize: 17 }}>
-              {isComplete
-                ? 'Press Space or click to collect'
-                : skipHint
-                  ? 'Click or press Space to fast-forward'
-                  : 'Scoring cascade...'}
+        <div
+          style={{
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: '0.75rem',
+          }}
+        >
+          {skipHint && (
+            <span style={{ color: 'var(--text-muted)', fontSize: '1.125rem' }}>
+              Space or click
             </span>
-
-            <button
-              type="button"
-              className={`pixel-btn ${isComplete ? 'pixel-btn-primary' : 'pixel-btn-gold'}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleAdvance();
-              }}
-              style={{ minWidth: 148, textTransform: 'none' }}
-            >
-              {isComplete ? 'Collect' : 'Fast-Forward'}
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            className={`pixel-btn${isComplete ? ' pixel-btn-primary' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleAdvance();
+            }}
+            style={{ minWidth: '10rem', fontSize: '0.875rem' }}
+          >
+            {isComplete ? 'Collect' : 'Fast-Forward'}
+          </button>
         </div>
       </div>
     </div>

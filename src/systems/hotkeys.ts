@@ -1,6 +1,7 @@
 // Configurable keyboard hotkey storage, conflict handling, and label formatting.
 
-export const HOTKEYS_STORAGE_KEY = 'baitro_hotkeys_v1';
+export const HOTKEYS_STORAGE_KEY = 'baitro_hotkeys_v2';
+const LEGACY_HOTKEYS_STORAGE_KEY = 'baitro_hotkeys_v1';
 
 export type HotkeyActionId =
   | 'reelPump'
@@ -30,7 +31,7 @@ export interface HotkeyActionDef {
 }
 
 export const DEFAULT_HOTKEYS: HotkeyMap = {
-  reelPump: { primary: 'Space', alt: null },
+  reelPump: { primary: 'Space', alt: 'MouseLeft' },
   pullLeft: { primary: 'KeyA', alt: 'ArrowLeft' },
   pullRight: { primary: 'KeyD', alt: 'ArrowRight' },
   castHook: { primary: 'Space', alt: null },
@@ -133,6 +134,11 @@ const RESERVED_SYSTEM_CODES = new Set([
 
 const SPECIAL_KEY_LABELS: Record<string, string> = {
   Space: 'Space',
+  MouseLeft: 'LMB',
+  MouseMiddle: 'MMB',
+  MouseRight: 'RMB',
+  Mouse4: 'MB4',
+  Mouse5: 'MB5',
   ArrowLeft: '←',
   ArrowRight: '→',
   ArrowUp: '↑',
@@ -160,9 +166,24 @@ const SPECIAL_KEY_LABELS: Record<string, string> = {
   Backquote: '`',
 };
 
+export function mouseEventToCode(button: number): string {
+  if (button === 0) return 'MouseLeft';
+  if (button === 1) return 'MouseMiddle';
+  if (button === 2) return 'MouseRight';
+  if (button === 3) return 'Mouse4';
+  if (button === 4) return 'Mouse5';
+  return `Mouse${button + 1}`;
+}
+
+export function isMouseCode(code: string | null | undefined): boolean {
+  return Boolean(code && code.startsWith('Mouse'));
+}
+
 export function formatKeyCode(code: string | null | undefined): string {
   if (!code) return 'None';
   if (SPECIAL_KEY_LABELS[code]) return SPECIAL_KEY_LABELS[code];
+  const mouseMatch = /^Mouse(\d+)$/.exec(code);
+  if (mouseMatch) return `MB${mouseMatch[1]}`;
   if (code.startsWith('Key') && code.length === 4) return code.slice(3);
   if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
   if (code.startsWith('Numpad')) {
@@ -328,7 +349,10 @@ export function clearAltHotkey(
 export function loadHotkeys(): HotkeyMap {
   const fallback = resetHotkeys();
   try {
-    const raw = window.localStorage.getItem(HOTKEYS_STORAGE_KEY);
+    const currentRaw = window.localStorage.getItem(HOTKEYS_STORAGE_KEY);
+    const isLegacy = !currentRaw;
+    const raw =
+      currentRaw ?? window.localStorage.getItem(LEGACY_HOTKEYS_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<
       Record<HotkeyActionId, Partial<HotkeyBinding>>
@@ -362,6 +386,19 @@ export function loadHotkeys(): HotkeyMap {
       } else {
         merged[def.id].alt = null;
       }
+    }
+    // Upgrade untouched v1 reelPump default to include Left Mouse secondary pump
+    if (
+      isLegacy &&
+      merged.reelPump.primary === 'Space' &&
+      merged.reelPump.alt === null &&
+      merged.pullLeft.primary !== 'MouseLeft' &&
+      merged.pullLeft.alt !== 'MouseLeft' &&
+      merged.pullRight.primary !== 'MouseLeft' &&
+      merged.pullRight.alt !== 'MouseLeft' &&
+      merged.toggleMute.primary !== 'MouseLeft'
+    ) {
+      merged.reelPump.alt = 'MouseLeft';
     }
     return merged;
   } catch {
