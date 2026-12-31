@@ -34,7 +34,7 @@ import {
 } from '../fishing/unlocks';
 import { ENDINGS, ENDING_PRIORITY } from '../narrative/campaign';
 import { buildEntryZeroFromProfile, displayLogEntry } from '../narrative/journal';
-import { DREAD_TIER_NAMES, getNpcBark, NPCS } from '../narrative/npcs';
+import { getNpcBark, NPCS } from '../narrative/npcs';
 import type { AmendmentId, EndingId, V2FishId } from '../types/ids';
 import type {
   V2ActiveEventState,
@@ -44,6 +44,18 @@ import type {
 } from '../types/state';
 import type { LibraryTab } from '../types/ui';
 import { V2Sprite } from './V2Sprite';
+
+function formatPearls(count: number): string {
+  return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
+}
+
+function formatGuideCaption(raw: string): string {
+  return raw
+    .replace(/\s*—\s*/g, ': ')
+    .replace(/\[1\]/g, '[Q]')
+    .replace(/\[2\]/g, '[E]')
+    .replace(/\[3\]/g, '[R]');
+}
 
 /* ========================================================================= */
 /* 1. ENCOUNTER CLEAR MODAL                                                  */
@@ -73,8 +85,9 @@ export function EncounterClearModal({
         <div className="v2-modal-header">
           <div>
             <h2 className="v2-modal-title">{summary.nodeTitle} Cleared</h2>
-            <div className="v2-muted" style={{ fontSize: '0.9rem' }}>
-              Score {summary.achievedScore.toLocaleString()} / {summary.targetScore.toLocaleString()}
+            <div className="v2-muted" style={{ fontSize: '0.92rem' }}>
+              Score {summary.achievedScore.toLocaleString()} /{' '}
+              {summary.targetScore.toLocaleString()}
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -82,7 +95,7 @@ export function EncounterClearModal({
               +${summary.baseReward + summary.unusedCastBonus}
             </span>
             {summary.pearlsEarned > 0 && (
-              <span className="v2-pearl">+{summary.pearlsEarned} Pearls</span>
+              <span className="v2-pearl">+{formatPearls(summary.pearlsEarned)}</span>
             )}
             {summary.dreadDelta !== 0 && (
               <span className={summary.dreadDelta > 0 ? 'v2-crimson' : 'v2-teal'}>
@@ -93,8 +106,8 @@ export function EncounterClearModal({
         </div>
 
         <div className="v2-modal-body v2-scroll">
-          <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-ink-muted)' }}>
-            Livewell Haul (Ice Hold {run.iceHold.length}/{run.iceHoldSlots})
+          <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
+            Livewell Haul
           </div>
           {run.livewell.length === 0 ? (
             <div className="v2-well" style={{ padding: '0.6rem', color: 'var(--v2-ink-dim)' }}>
@@ -106,18 +119,18 @@ export function EncounterClearModal({
                 <div className="v2-list-main">
                   <V2Sprite id={fish.speciesId} size={28} edition={fish.edition} alt={fish.name} />
                   <div>
-                    <div className="v2-display" style={{ fontSize: '0.66rem' }}>
+                    <div className="v2-display" style={{ fontSize: '0.98rem' }}>
                       {fish.name}
                     </div>
-                    <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
-                      {fish.weightKg.toFixed(1)} kg  {V2_FAMILY_LABELS[fish.family]}
+                    <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                      {fish.weightKg.toFixed(1)} kg, {V2_FAMILY_LABELS[fish.family]}
                     </div>
                   </div>
                 </div>
                 <div className="v2-list-actions">
                   <button
                     type="button"
-                    className="v2-btn v2-btn-sm v2-btn-gold"
+                    className="v2-btn v2-btn-sm"
                     disabled={holdFull}
                     onClick={() => onPackFish(fish.uid)}
                     title="Pack into Ice Hold to sell at the Fish Market"
@@ -134,7 +147,7 @@ export function EncounterClearModal({
                   </button>
                   <button
                     type="button"
-                    className="v2-btn v2-btn-sm v2-btn-pearl"
+                    className="v2-btn v2-btn-sm"
                     onClick={() => onReleaseFish(fish.uid)}
                     title="Release back to the water for Pearls"
                   >
@@ -196,18 +209,21 @@ export function TankDraftModal({ options, onPick }: TankDraftModalProps) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <V2Sprite id={speciesId} size={36} alt={fish.name} />
                   <div>
-                    <div className="v2-display" style={{ fontSize: '0.72rem', color: `var(--rarity-${fish.rarity})` }}>
+                    <div
+                      className="v2-display"
+                      style={{ fontSize: '1.02rem', color: `var(--rarity-${fish.rarity})` }}
+                    >
                       {fish.name}
                     </div>
-                    <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                    <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
                       {V2_FAMILY_LABELS[fish.family]}
                     </div>
                   </div>
                 </div>
-                <div className="v2-teal" style={{ fontSize: '0.9rem' }}>
+                <div className="v2-teal" style={{ fontSize: '0.92rem' }}>
                   {fish.aquariumBuff.label}
                 </div>
-                <div className="v2-dim" style={{ fontSize: '0.84rem' }}>
+                <div className="v2-dim" style={{ fontSize: '0.86rem' }}>
                   {fish.flavor}
                 </div>
               </button>
@@ -263,7 +279,10 @@ export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props)
           </div>
 
           {event.outcomeSummary ? (
-            <div className="v2-well-raised" style={{ padding: '0.65rem 0.75rem', color: 'var(--v2-gold)' }}>
+            <div
+              className="v2-well-raised"
+              style={{ padding: '0.65rem 0.75rem', color: 'var(--v2-gold)' }}
+            >
               {event.outcomeSummary}
             </div>
           ) : (
@@ -278,7 +297,7 @@ export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props)
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.16rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <span className="v2-display" style={{ fontSize: '0.72rem' }}>
+                      <span className="v2-display" style={{ fontSize: '1.04rem' }}>
                         {choice.label}
                       </span>
                       {choice.badge && (
@@ -293,11 +312,11 @@ export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props)
                         </span>
                       )}
                     </div>
-                    <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
+                    <div className="v2-muted" style={{ fontSize: '0.9rem' }}>
                       {choice.rewardText}
                     </div>
                   </div>
-                  <div style={{ textAlign: 'right', flexShrink: 0, fontSize: '0.84rem' }}>
+                  <div style={{ textAlign: 'right', flexShrink: 0, fontSize: '0.88rem' }}>
                     {choice.costText && <div className="v2-gold">{choice.costText}</div>}
                     {choice.riskText && <div className="v2-crimson">{choice.riskText}</div>}
                   </div>
@@ -366,7 +385,15 @@ export function DebtAuditModal({
         },
         'debt',
       ),
-    [dueAmount, profile.lastRunSummary, run.debt.principal, run.equippedHatId, run.money, run.narrative.dread, run.rodId],
+    [
+      dueAmount,
+      profile.lastRunSummary,
+      run.debt.principal,
+      run.equippedHatId,
+      run.money,
+      run.narrative.dread,
+      run.rodId,
+    ],
   );
 
   return (
@@ -378,7 +405,7 @@ export function DebtAuditModal({
             <div>
               <h2 className="v2-modal-title">Syndicate Debt Audit</h2>
               <div className="v2-muted">
-                Payment due: <strong className="v2-gold">${dueAmount}</strong>  Cash on hand: ${run.money}  Remaining principal: ${run.debt.principal}
+                Payment due: <strong className="v2-gold">${dueAmount}</strong>
               </div>
             </div>
           </div>
@@ -386,14 +413,17 @@ export function DebtAuditModal({
 
         <div className="v2-modal-body v2-scroll">
           {vaneBark && (
-            <div className="v2-well" style={{ padding: '0.55rem 0.7rem', color: 'var(--v2-ink-muted)' }}>
+            <div
+              className="v2-well"
+              style={{ padding: '0.55rem 0.7rem', color: 'var(--v2-ink-muted)' }}
+            >
               “{vaneBark.text}”
             </div>
           )}
 
           {offersAmendment && availableAmendments.length > 0 && (
             <>
-              <div className="v2-display v2-crimson" style={{ fontSize: '0.7rem' }}>
+              <div className="v2-display v2-crimson" style={{ fontSize: '1.02rem' }}>
                 Ledger Amendments (Alternative Terms)
               </div>
               {availableAmendments.map((am) => (
@@ -404,15 +434,17 @@ export function DebtAuditModal({
                   onClick={() => onSignAmendment(am.id)}
                 >
                   <div>
-                    <div className="v2-display v2-crimson" style={{ fontSize: '0.7rem' }}>
+                    <div className="v2-display v2-crimson" style={{ fontSize: '1.02rem' }}>
                       {am.name}
                     </div>
-                    <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                    <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                       {am.shortDesc}
                     </div>
                   </div>
-                  <div style={{ textAlign: 'right', flexShrink: 0, fontSize: '0.84rem' }}>
-                    <div className="v2-gold">-${am.debtRelief} Debt  +${am.cashGain}</div>
+                  <div style={{ textAlign: 'right', flexShrink: 0, fontSize: '0.86rem' }}>
+                    <div className="v2-gold">
+                      -${am.debtRelief} Debt, +${am.cashGain}
+                    </div>
                     <div className="v2-crimson">+{am.dreadCost} Dread</div>
                   </div>
                 </button>
@@ -422,7 +454,7 @@ export function DebtAuditModal({
         </div>
 
         <div className="v2-modal-footer">
-          <button type="button" className="v2-btn v2-btn-danger" onClick={onForfeit}>
+          <button type="button" className="v2-btn v2-btn-ghost-danger" onClick={onForfeit}>
             Forfeit Boat
           </button>
           <button
@@ -468,12 +500,7 @@ export function DrydockModal({
     <div className="v2-modal-backdrop" data-testid="modal-drydock">
       <div className="v2-panel v2-modal-card v2-modal-card-sm">
         <div className="v2-modal-header">
-          <div>
-            <h2 className="v2-modal-title">Harbor Drydock</h2>
-            <div className="v2-muted">
-              Line {Math.round(run.line.durability)}/{run.line.maxDurability}  Dread {run.narrative.dread}  Cash ${run.money}
-            </div>
-          </div>
+          <h2 className="v2-modal-title">Harbor Drydock</h2>
         </div>
 
         <div className="v2-modal-body">
@@ -484,10 +511,10 @@ export function DrydockModal({
             onClick={() => onRespool(false)}
           >
             <div>
-              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+              <div className="v2-display" style={{ fontSize: '1.02rem' }}>
                 Respool Line
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+              <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                 Restore line durability to full at no charge.
               </div>
             </div>
@@ -501,10 +528,10 @@ export function DrydockModal({
             onClick={() => onRespool(true)}
           >
             <div>
-              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+              <div className="v2-display" style={{ fontSize: '1.02rem' }}>
                 Tempered Spool
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+              <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                 Full respool plus a tempered durability buffer for rough water.
               </div>
             </div>
@@ -518,10 +545,10 @@ export function DrydockModal({
             onClick={onShoreLeave}
           >
             <div>
-              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+              <div className="v2-display" style={{ fontSize: '1.02rem' }}>
                 Shore Leave
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+              <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                 Rest at the Gutted Gull to reduce Dread.
               </div>
             </div>
@@ -535,10 +562,10 @@ export function DrydockModal({
             onClick={onExpandHold}
           >
             <div>
-              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+              <div className="v2-display" style={{ fontSize: '1.02rem' }}>
                 Expand Ice Hold
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+              <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                 Add +2 Ice Hold capacity for packed catches.
               </div>
             </div>
@@ -590,7 +617,8 @@ export function LimpHomeModal({
 
         <div className="v2-modal-body">
           <div className="v2-well" style={{ padding: '0.65rem' }}>
-            You fell short against {bossName}. You may limp back to port to save your voyage at a steep cost, or accept defeat here.
+            You fell short against {bossName}. You may limp back to port to save your voyage at a
+            steep cost, or accept defeat here.
           </div>
           <div className="v2-grid-3">
             <div className="v2-res-cell">
@@ -609,10 +637,10 @@ export function LimpHomeModal({
         </div>
 
         <div className="v2-modal-footer">
-          <button type="button" className="v2-btn v2-btn-danger" onClick={onDecline}>
+          <button type="button" className="v2-btn v2-btn-ghost-danger" onClick={onDecline}>
             Accept Defeat
           </button>
-          <button type="button" className="v2-btn v2-btn-gold" onClick={onAccept}>
+          <button type="button" className="v2-btn v2-btn-primary" onClick={onAccept}>
             Limp Home
           </button>
         </div>
@@ -672,15 +700,22 @@ export function LibraryModal({
 
   return (
     <div className="v2-modal-backdrop" data-testid="modal-library" onClick={onClose}>
-      <div className="v2-panel v2-modal-card v2-modal-card-wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="v2-panel v2-modal-card v2-modal-card-wide"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="v2-modal-header">
           <h2 className="v2-modal-title">Harbor Library</h2>
-          <button type="button" className="v2-btn v2-btn-sm" onClick={onClose}>
+          <button type="button" className="v2-btn v2-btn-sm v2-btn-ghost" onClick={onClose}>
             Close
           </button>
         </div>
 
-        <div className="v2-tabs" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }} role="tablist">
+        <div
+          className="v2-tabs"
+          style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}
+          role="tablist"
+        >
           {LIBRARY_TABS.map((t) => (
             <button
               key={t.id}
@@ -699,7 +734,13 @@ export function LibraryModal({
         {/* AQUARIUM TAB */}
         {tab === 'aquarium' && (
           <div className="v2-modal-body v2-scroll">
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: '0.35rem' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                gap: '0.35rem',
+              }}
+            >
               {profile.v2AquariumSlots.map((speciesId, idx) => {
                 const fish = speciesId ? V2_FISH_BY_ID[speciesId] : null;
                 return (
@@ -718,7 +759,7 @@ export function LibraryModal({
                         </span>
                       </>
                     ) : (
-                      <span className="v2-dim" style={{ fontSize: '0.8rem', padding: '0.6rem 0' }}>
+                      <span className="v2-dim" style={{ fontSize: '0.84rem', padding: '0.6rem 0' }}>
                         Slot {idx + 1}
                       </span>
                     )}
@@ -730,7 +771,8 @@ export function LibraryModal({
             {profile.v2AquariumSlots[activeSlot] && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="v2-teal">
-                  Slot {activeSlot + 1}: {V2_FISH_BY_ID[profile.v2AquariumSlots[activeSlot]!].aquariumBuff.label}
+                  Slot {activeSlot + 1}:{' '}
+                  {V2_FISH_BY_ID[profile.v2AquariumSlots[activeSlot]!].aquariumBuff.label}
                 </span>
                 <button
                   type="button"
@@ -743,12 +785,12 @@ export function LibraryModal({
             )}
 
             {auras && auras.activeLabels.length > 0 && (
-              <div className="v2-well" style={{ padding: '0.45rem 0.6rem', fontSize: '0.88rem' }}>
+              <div className="v2-well" style={{ padding: '0.45rem 0.6rem', fontSize: '0.9rem' }}>
                 Active Auras: {auras.activeLabels.map((a) => a.label).join(', ')}
               </div>
             )}
 
-            <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-ink-muted)' }}>
+            <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
               Caught Specimens ({caughtSpecies.length}/{V2_FISH_LIST.length})
             </div>
 
@@ -770,15 +812,18 @@ export function LibraryModal({
                       <div className="v2-list-main">
                         <V2Sprite id={fish.id} size={28} alt={fish.name} />
                         <div>
-                          <div className="v2-display" style={{ fontSize: '0.64rem', color: `var(--rarity-${fish.rarity})` }}>
+                          <div
+                            className="v2-display"
+                            style={{ fontSize: '0.96rem', color: `var(--rarity-${fish.rarity})` }}
+                          >
                             {fish.name}
                           </div>
-                          <div className="v2-teal" style={{ fontSize: '0.8rem' }}>
+                          <div className="v2-teal" style={{ fontSize: '0.84rem' }}>
                             {fish.aquariumBuff.label}
                           </div>
                           {entry && (
-                            <div className="v2-dim" style={{ fontSize: '0.76rem' }}>
-                              Best {entry.bestWeightKg.toFixed(1)} kg  Rank {entry.starRank}/5
+                            <div className="v2-dim" style={{ fontSize: '0.8rem' }}>
+                              Best {entry.bestWeightKg.toFixed(1)} kg, Rank {entry.starRank}/5
                             </div>
                           )}
                         </div>
@@ -794,8 +839,10 @@ export function LibraryModal({
         {/* LOCKER TAB */}
         {tab === 'locker' && (
           <div className="v2-modal-body v2-scroll">
-            <div className="v2-well" style={{ padding: '0.5rem 0.65rem', fontSize: '0.9rem' }}>
-              Charm Bonuses: +${charmBonuses.startingMoney} start, +{Math.round(charmBonuses.rarityLuck * 100)}% luck, ×{charmBonuses.multX.toFixed(2)} Mult
+            <div className="v2-well" style={{ padding: '0.5rem 0.65rem', fontSize: '0.92rem' }}>
+              Charm Bonuses: +${charmBonuses.startingMoney} start, +
+              {Math.round(charmBonuses.rarityLuck * 100)}% luck, ×{charmBonuses.multX.toFixed(2)}{' '}
+              Mult
             </div>
             <div className="v2-grid-2">
               {CHARM_LIST.map((charm) => {
@@ -805,10 +852,13 @@ export function LibraryModal({
                     <div className="v2-list-main">
                       <V2Sprite id={charm.spriteId} size={28} alt={charm.name} />
                       <div>
-                        <div className="v2-display" style={{ fontSize: '0.66rem', color: `var(--rarity-${charm.rarity})` }}>
+                        <div
+                          className="v2-display"
+                          style={{ fontSize: '0.98rem', color: `var(--rarity-${charm.rarity})` }}
+                        >
                           {charm.name} ({rank}/{charm.maxRank})
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                        <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
                           {rank > 0 ? charm.activeDesc(rank) : charm.shortDesc}
                         </div>
                       </div>
@@ -817,7 +867,7 @@ export function LibraryModal({
                 );
               })}
             </div>
-            <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-ink-muted)', marginTop: '0.25rem' }}>
+            <div className="v2-display v2-muted" style={{ fontSize: '0.98rem', marginTop: '0.25rem' }}>
               Voyage Milestones
             </div>
             <div className="v2-grid-3">
@@ -851,15 +901,24 @@ export function LibraryModal({
                   <div className="v2-list-main">
                     <V2Sprite id={ach.spriteId} size={26} alt={ach.name} />
                     <div>
-                      <div className="v2-display" style={{ fontSize: '0.66rem', color: unlocked ? 'var(--v2-gold)' : 'var(--v2-ink-main)' }}>
+                      <div
+                        className="v2-display"
+                        style={{
+                          fontSize: '0.98rem',
+                          color: unlocked ? 'var(--v2-gold)' : 'var(--v2-ink-main)',
+                        }}
+                      >
                         {ach.name}
                       </div>
-                      <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                      <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
                         {ach.desc}
                       </div>
                     </div>
                   </div>
-                  <span className={unlocked ? 'v2-emerald' : 'v2-pearl'} style={{ fontSize: '0.82rem' }}>
+                  <span
+                    className={unlocked ? 'v2-emerald' : 'v2-pearl'}
+                    style={{ fontSize: '0.86rem' }}
+                  >
                     {unlocked ? 'Earned' : `+${ach.rewardPearls}P`}
                   </span>
                 </div>
@@ -871,16 +930,20 @@ export function LibraryModal({
         {/* GUIDE TAB */}
         {tab === 'guide' && (
           <div className="v2-modal-body v2-scroll">
-            <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
-              Progressive Fishing Mechanics (Tides 1–9)
+            <div className="v2-display v2-teal" style={{ fontSize: '1.02rem' }}>
+              Progressive Fishing Mechanics (Tides 1 to 9)
             </div>
             {MECHANIC_UNLOCK_ORDER.map((key) => (
-              <div key={key} className="v2-well" style={{ padding: '0.45rem 0.6rem', fontSize: '0.9rem' }}>
-                {MECHANIC_REVEAL_CAPTIONS[key]}
+              <div
+                key={key}
+                className="v2-well"
+                style={{ padding: '0.45rem 0.6rem', fontSize: '0.92rem' }}
+              >
+                {formatGuideCaption(MECHANIC_REVEAL_CAPTIONS[key])}
               </div>
             ))}
 
-            <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-gold)', marginTop: '0.35rem' }}>
+            <div className="v2-display v2-gold" style={{ fontSize: '1.02rem', marginTop: '0.35rem' }}>
               Endings Ledger
             </div>
             {ENDING_PRIORITY.map((endId) => {
@@ -889,14 +952,20 @@ export function LibraryModal({
               return (
                 <div key={endId} className="v2-list-row">
                   <div>
-                    <div className="v2-display" style={{ fontSize: '0.66rem', color: def.secret ? 'var(--v2-crimson)' : 'var(--v2-gold)' }}>
+                    <div
+                      className="v2-display"
+                      style={{
+                        fontSize: '0.98rem',
+                        color: def.secret ? 'var(--v2-crimson)' : 'var(--v2-gold)',
+                      }}
+                    >
                       {seen || !def.secret ? def.title : 'Secret Ending'}
                     </div>
-                    <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                    <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
                       {seen ? def.epitaph : def.hint}
                     </div>
                   </div>
-                  <span className={seen ? 'v2-emerald' : 'v2-dim'} style={{ fontSize: '0.82rem' }}>
+                  <span className={seen ? 'v2-emerald' : 'v2-dim'} style={{ fontSize: '0.86rem' }}>
                     {seen ? 'Unlocked' : 'Locked'}
                   </span>
                 </div>
@@ -908,18 +977,14 @@ export function LibraryModal({
         {/* CAPTAIN'S LOG JOURNAL TAB */}
         {tab === 'journal' && (
           <div className="v2-modal-body v2-scroll" data-testid="v2-captains-log">
-            <div className="v2-list-row">
-              <span className="v2-muted">
-                Current Dread: {currentDread}/100 ({DREAD_TIER_NAMES[run?.narrative.dreadTier ?? 0]})
-              </span>
-              <span className="v2-dim">{journalEntries.length} entries</span>
-            </div>
-
             {journalEntries.map((entry) => {
               const rendered = displayLogEntry(entry, currentDread);
               return (
                 <article key={entry.id} className="v2-journal-entry">
-                  <div className={rendered.altered ? 'v2-ink-main' : 'v2-muted'} style={{ fontSize: '0.96rem' }}>
+                  <div
+                    className={rendered.altered ? 'v2-ink-main' : 'v2-muted'}
+                    style={{ fontSize: '0.96rem' }}
+                  >
                     {rendered.text}
                   </div>
                   {rendered.marginalia && (
@@ -993,17 +1058,23 @@ export function MenuModal({
       <div className="v2-panel v2-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="v2-modal-header">
           <h2 className="v2-modal-title">Settings & Controls</h2>
-          <button type="button" className="v2-btn v2-btn-sm" onClick={onClose}>
+          <button type="button" className="v2-btn v2-btn-sm v2-btn-ghost" onClick={onClose}>
             Resume
           </button>
         </div>
 
         <div className="v2-modal-body v2-scroll">
           {/* Audio Buses */}
-          <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
+          <div className="v2-display v2-teal" style={{ fontSize: '1rem' }}>
             Audio Buses
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.35rem' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: '0.35rem',
+            }}
+          >
             {(
               [
                 ['master', 'Master'],
@@ -1015,7 +1086,7 @@ export function MenuModal({
               <button
                 key={bus}
                 type="button"
-                className={`v2-btn v2-btn-sm ${muted[bus] ? 'v2-btn-ghost' : 'v2-btn-blue'}`}
+                className={`v2-btn v2-btn-sm ${muted[bus] ? 'v2-btn-ghost' : 'v2-btn-active'}`}
                 onClick={() => onToggleMute(bus)}
                 aria-pressed={!muted[bus]}
               >
@@ -1025,21 +1096,21 @@ export function MenuModal({
           </div>
 
           {/* Accessibility & Display */}
-          <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
+          <div className="v2-display v2-teal" style={{ fontSize: '1rem' }}>
             Accessibility & Display
           </div>
           <div className="v2-list-row">
             <div>
-              <div className="v2-display" style={{ fontSize: '0.66rem' }}>
+              <div className="v2-display" style={{ fontSize: '0.98rem' }}>
                 Hold-to-Pump Reeling
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
                 Hold Space or left click instead of rapid tapping during reeling.
               </div>
             </div>
             <button
               type="button"
-              className={`v2-btn v2-btn-sm ${holdToPump ? 'v2-btn-primary' : 'v2-btn-ghost'}`}
+              className={`v2-btn v2-btn-sm ${holdToPump ? 'v2-btn-active' : 'v2-btn-ghost'}`}
               onClick={onToggleHoldToPump}
               aria-pressed={holdToPump}
             >
@@ -1048,7 +1119,7 @@ export function MenuModal({
           </div>
 
           <div className="v2-list-row">
-            <span className="v2-display" style={{ fontSize: '0.66rem' }}>
+            <span className="v2-display" style={{ fontSize: '0.98rem' }}>
               Text Scale & CRT
             </span>
             <div style={{ display: 'flex', gap: '0.28rem', alignItems: 'center' }}>
@@ -1076,10 +1147,14 @@ export function MenuModal({
 
           {/* Hotkeys */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
-              Hotkeys (V2 Skills: W/S Depth, Shift Brake, Q Anchor, E Sonar, R Harpoon, F Parry)
+            <span className="v2-display v2-teal" style={{ fontSize: '0.98rem' }}>
+              Hotkeys (Skills: W/S Depth, Shift Brake, Q Anchor, E Sonar, R Harpoon, F Parry)
             </span>
-            <button type="button" className="v2-btn v2-btn-sm v2-btn-ghost" onClick={onResetHotkeys}>
+            <button
+              type="button"
+              className="v2-btn v2-btn-sm v2-btn-ghost"
+              onClick={onResetHotkeys}
+            >
               Reset Defaults
             </button>
           </div>
@@ -1089,7 +1164,7 @@ export function MenuModal({
               const isCapturing = capturingAction === def.id;
               return (
                 <div key={def.id} className="v2-list-row">
-                  <span style={{ fontSize: '0.88rem' }}>{def.label}</span>
+                  <span style={{ fontSize: '0.92rem' }}>{def.label}</span>
                   <button
                     type="button"
                     className={`v2-btn v2-btn-sm ${isCapturing ? 'v2-btn-gold' : 'v2-btn-ghost'}`}
@@ -1112,7 +1187,7 @@ export function MenuModal({
               {confirmAbandon ? (
                 <button
                   type="button"
-                  className="v2-btn v2-btn-danger"
+                  className="v2-btn v2-btn-ghost-danger"
                   onClick={() => {
                     setConfirmAbandon(false);
                     onAbandonRun();
@@ -1123,7 +1198,7 @@ export function MenuModal({
               ) : (
                 <button
                   type="button"
-                  className="v2-btn v2-btn-danger"
+                  className="v2-btn v2-btn-ghost-danger"
                   onClick={() => setConfirmAbandon(true)}
                 >
                   Abandon Voyage
@@ -1164,10 +1239,11 @@ export function GachaModalV2({ profile, lastResults, onPull, onClose }: GachaMod
           <div>
             <h2 className="v2-modal-title">Pearl Capsule Gacha</h2>
             <div className="v2-muted">
-              Pearls {profile.pearls}  Golden Tickets {profile.goldenTickets}  Epic Pity {profile.epicPity}/{EPIC_PITY_LIMIT}  Gold Pity {profile.goldPity}/{GOLD_PITY_LIMIT}
+              {formatPearls(profile.pearls)}, Golden Tickets {profile.goldenTickets}, Epic Pity{' '}
+              {profile.epicPity}/{EPIC_PITY_LIMIT}, Gold Pity {profile.goldPity}/{GOLD_PITY_LIMIT}
             </div>
           </div>
-          <button type="button" className="v2-btn v2-btn-sm" onClick={onClose}>
+          <button type="button" className="v2-btn v2-btn-sm v2-btn-ghost" onClick={onClose}>
             Close
           </button>
         </div>
@@ -1175,17 +1251,32 @@ export function GachaModalV2({ profile, lastResults, onPull, onClose }: GachaMod
         <div className="v2-modal-body v2-scroll">
           {lastResults.length === 0 ? (
             <div className="v2-well" style={{ padding: '0.9rem', color: 'var(--v2-ink-muted)' }}>
-              Spend Pearls earned from voyages to pull rare Aquarium specimens and permanent Meta Charms. Duplicate specimens upgrade Star Rank.
+              Spend Pearls earned from voyages to pull rare Aquarium specimens and permanent Meta
+              Charms. Duplicate specimens upgrade Star Rank.
             </div>
           ) : (
             <div className="v2-grid-3">
               {lastResults.map((res, idx) => (
-                <div key={`${res.itemId}-${idx}`} className="v2-well" style={{ padding: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'center', textAlign: 'center' }}>
+                <div
+                  key={`${res.itemId}-${idx}`}
+                  className="v2-well"
+                  style={{
+                    padding: '0.6rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.35rem',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                  }}
+                >
                   <V2Sprite id={res.spriteId} size={42} alt={res.title} />
-                  <div className="v2-display" style={{ fontSize: '0.7rem', color: `var(--rarity-${res.rarity})` }}>
+                  <div
+                    className="v2-display"
+                    style={{ fontSize: '1.02rem', color: `var(--rarity-${res.rarity})` }}
+                  >
                     {res.title}
                   </div>
-                  <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                  <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
                     {res.subtitle}
                   </div>
                 </div>
@@ -1197,21 +1288,22 @@ export function GachaModalV2({ profile, lastResults, onPull, onClose }: GachaMod
         <div className="v2-modal-footer">
           <button
             type="button"
-            className="v2-btn v2-btn-pearl"
+            className="v2-btn"
             disabled={!canPull1}
             onClick={() => onPull(1)}
             data-testid="btn-gacha-pull-1"
           >
-            Pull ×1 ({profile.goldenTickets > 0 ? '1 Ticket' : `${GACHA_PULL_COST_1} Pearls`})
+            Pull ×1 (
+            {profile.goldenTickets > 0 ? '1 Ticket' : formatPearls(GACHA_PULL_COST_1)})
           </button>
           <button
             type="button"
-            className="v2-btn v2-btn-gold"
+            className="v2-btn v2-btn-primary"
             disabled={!canPull3}
             onClick={() => onPull(3)}
             data-testid="btn-gacha-pull-3"
           >
-            Pull ×3 ({GACHA_PULL_COST_3} Pearls)
+            Pull ×3 ({formatPearls(GACHA_PULL_COST_3)})
           </button>
         </div>
       </div>
@@ -1226,7 +1318,10 @@ export interface RunEndV2Props {
   run: V2RunState;
   mode:
     | { kind: 'victory'; endingId: EndingId; secretUnlocked: boolean }
-    | { kind: 'gameover'; reason: 'quota_shortfall' | 'line_rupture' | 'debt_impoundment' | 'abyssal_collapse' };
+    | {
+        kind: 'gameover';
+        reason: 'quota_shortfall' | 'line_rupture' | 'debt_impoundment' | 'abyssal_collapse';
+      };
   onEnterEndless: () => void;
   onReturnTitle: () => void;
 }
@@ -1268,9 +1363,7 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
             >
               {ending ? ending.title : defeat?.title}
             </h2>
-            <div className="v2-muted">
-              {ending ? ending.epitaph : defeat?.copy}
-            </div>
+            <div className="v2-muted">{ending ? ending.epitaph : defeat?.copy}</div>
           </div>
           {mode.kind === 'victory' && (mode.secretUnlocked || ending?.secret) && (
             <span className="v2-tag v2-tag-evolved">Secret Ending</span>
@@ -1282,7 +1375,10 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
               {ending.lines.map((line, idx) => (
                 <div key={idx} className="v2-well" style={{ padding: '0.45rem 0.65rem' }}>
-                  <span className={`v2-display ${line.isInk ? 'v2-crimson' : 'v2-gold'}`} style={{ fontSize: '0.66rem', marginRight: '0.45rem' }}>
+                  <span
+                    className={`v2-display ${line.isInk ? 'v2-crimson' : 'v2-gold'}`}
+                    style={{ fontSize: '0.96rem', marginRight: '0.45rem' }}
+                  >
                     {line.speakerName}
                   </span>
                   <span className={line.isInk ? 'v2-crimson' : ''}>{line.text}</span>
@@ -1302,7 +1398,9 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
             </div>
             <div className="v2-res-cell">
               <span className="v2-res-label">Best Catch</span>
-              <span className="v2-res-val v2-emerald">{run.bestCatchScore.toLocaleString()}</span>
+              <span className="v2-res-val v2-emerald">
+                {run.bestCatchScore.toLocaleString()}
+              </span>
             </div>
             <div className="v2-res-cell">
               <span className="v2-res-label">Cash Earned</span>
@@ -1320,24 +1418,35 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
         </div>
 
         <div className="v2-modal-footer">
-          {mode.kind === 'victory' && (
+          {mode.kind === 'victory' ? (
+            <>
+              <button
+                type="button"
+                className="v2-btn v2-btn-ghost"
+                onClick={onReturnTitle}
+                data-testid="btn-return-title"
+              >
+                Return to Title
+              </button>
+              <button
+                type="button"
+                className="v2-btn v2-btn-primary"
+                onClick={onEnterEndless}
+                data-testid="btn-enter-endless"
+              >
+                Enter Endless Mode
+              </button>
+            </>
+          ) : (
             <button
               type="button"
-              className="v2-btn v2-btn-gold"
-              onClick={onEnterEndless}
-              data-testid="btn-enter-endless"
+              className="v2-btn v2-btn-primary"
+              onClick={onReturnTitle}
+              data-testid="btn-return-title"
             >
-              Enter Endless Mode
+              Return to Title
             </button>
           )}
-          <button
-            type="button"
-            className="v2-btn v2-btn-primary"
-            onClick={onReturnTitle}
-            data-testid="btn-return-title"
-          >
-            Return to Title
-          </button>
         </div>
       </div>
     </div>

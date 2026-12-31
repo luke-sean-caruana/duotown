@@ -44,6 +44,10 @@ const TABS: readonly { id: ShopRightTab; label: string }[] = [
   { id: 'ledger', label: 'Ledger' },
 ];
 
+function formatPearls(count: number): string {
+  return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
+}
+
 export function ShopAndBenchView({
   run,
   profile,
@@ -145,13 +149,8 @@ export function ShopAndBenchView({
       {/* Left Column: Tackle Shop */}
       <section className="v2-panel v2-shop-col" aria-label="Tackle shop">
         <div className="v2-shop-header">
-          <div>
-            <div className="v2-display v2-gold" style={{ fontSize: '0.86rem' }}>
-              {shop.isDrydock ? 'Harbor Outpost' : "Marrow's Tackle"}
-            </div>
-            <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
-              Cash ${run.money}  Pearls {run.pearls}
-            </div>
+          <div className="v2-display v2-gold" style={{ fontSize: '1.18rem' }}>
+            {shop.isDrydock ? 'Harbor Outpost' : "Marrow's Tackle"}
           </div>
 
           <button
@@ -161,7 +160,9 @@ export function ShopAndBenchView({
             onClick={onReroll}
             data-testid="btn-shop-reroll"
           >
-            {shop.freeRerolls > 0 ? `Reroll (Free ${shop.freeRerolls})` : `Reroll $${shop.rerollCost}`}
+            {shop.freeRerolls > 0
+              ? `Reroll (Free ${shop.freeRerolls})`
+              : `Reroll $${shop.rerollCost}`}
           </button>
         </div>
 
@@ -192,7 +193,7 @@ export function ShopAndBenchView({
                     <div
                       className="v2-display"
                       style={{
-                        fontSize: '0.66rem',
+                        fontSize: '0.98rem',
                         color: `var(--rarity-${offer.rarity})`,
                       }}
                     >
@@ -248,7 +249,7 @@ export function ShopAndBenchView({
             {!run.debt.loanTakenThisTide && (
               <button
                 type="button"
-                className="v2-btn v2-btn-sm v2-btn-danger"
+                className="v2-btn v2-btn-sm v2-btn-ghost-danger"
                 onClick={onTakeLoan}
                 title="Borrow $12 cash now; adds $18 to Syndicate principal and +5 Dread"
               >
@@ -291,11 +292,12 @@ export function ShopAndBenchView({
           <div className="v2-scroll v2-tab-body">
             <div className="v2-list-row">
               <div>
-                <div className="v2-display" style={{ fontSize: '0.68rem' }}>
+                <div className="v2-display" style={{ fontSize: '1.02rem' }}>
                   {loc.name} Fish Market
                 </div>
-                <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
-                  High demand: {V2_FAMILY_LABELS[loc.marketDemandFamily]} (×{loc.marketPriceMult.toFixed(2)})
+                <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
+                  High demand: {V2_FAMILY_LABELS[loc.marketDemandFamily]} (×
+                  {loc.marketPriceMult.toFixed(2)})
                 </div>
               </div>
               {run.iceHold.length > 0 && (
@@ -311,7 +313,8 @@ export function ShopAndBenchView({
 
             {run.iceHold.length === 0 ? (
               <div className="v2-well" style={{ padding: '0.8rem', color: 'var(--v2-ink-muted)' }}>
-                Ice Hold is empty ({run.iceHold.length}/{run.iceHoldSlots}). Pack fish after clearing a blind to sell them here for extra cash or release them for Pearls.
+                Pack fish after clearing a blind to sell them here for extra cash or release them
+                for Pearls.
               </div>
             ) : (
               run.iceHold.map((fish) => (
@@ -319,11 +322,11 @@ export function ShopAndBenchView({
                   <div className="v2-list-main">
                     <V2Sprite id={fish.speciesId} size={28} edition={fish.edition} alt={fish.name} />
                     <div style={{ minWidth: 0 }}>
-                      <div className="v2-display" style={{ fontSize: '0.66rem' }}>
+                      <div className="v2-display" style={{ fontSize: '0.98rem' }}>
                         {fish.name}
                       </div>
-                      <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
-                        {fish.weightKg.toFixed(1)} kg  {V2_FAMILY_LABELS[fish.family]}
+                      <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                        {fish.weightKg.toFixed(1)} kg, {V2_FAMILY_LABELS[fish.family]}
                       </div>
                     </div>
                   </div>
@@ -337,10 +340,10 @@ export function ShopAndBenchView({
                     </button>
                     <button
                       type="button"
-                      className="v2-btn v2-btn-sm v2-btn-pearl"
+                      className="v2-btn v2-btn-sm"
                       onClick={() => onReleaseHoldFish(fish.uid)}
                     >
-                      +{fish.pearlValue} Pearl
+                      +{formatPearls(fish.pearlValue)}
                     </button>
                   </div>
                 </div>
@@ -353,7 +356,7 @@ export function ShopAndBenchView({
         {rightTab === 'tackle' && (
           <div className="v2-scroll v2-tab-body">
             {/* 1. Socket / Unsocket Mods */}
-            <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
+            <div className="v2-display v2-teal" style={{ fontSize: '1.02rem' }}>
               Socket Tackle Mods
             </div>
             {run.lures.length === 0 ? (
@@ -381,13 +384,16 @@ export function ShopAndBenchView({
                 </div>
 
                 {selectedLure && (
-                  <div className="v2-list-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-                    <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                  <div
+                    className="v2-list-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch' }}
+                  >
+                    <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                       Installed on {V2_LURE_BY_ID[selectedLure.id].name}:
                     </div>
                     <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
                       {selectedLure.sockets.length === 0 ? (
-                        <span className="v2-dim" style={{ fontSize: '0.84rem' }}>
+                        <span className="v2-dim" style={{ fontSize: '0.86rem' }}>
                           No mods installed
                         </span>
                       ) : (
@@ -399,7 +405,7 @@ export function ShopAndBenchView({
                               type="button"
                               className="v2-btn v2-btn-sm v2-btn-ghost"
                               onClick={() => onUnsocketMod(selectedLure.instanceId, idx)}
-                              title={`${mod.shortDesc} — Click to unsocket`}
+                              title={`${mod.shortDesc}. Click to unsocket`}
                             >
                               <V2Sprite id={modId} size={16} />
                               {mod.name} (Remove)
@@ -421,10 +427,10 @@ export function ShopAndBenchView({
                           <div className="v2-list-main">
                             <V2Sprite id={modId} size={22} alt={mod.name} />
                             <div>
-                              <div className="v2-display" style={{ fontSize: '0.64rem' }}>
+                              <div className="v2-display" style={{ fontSize: '0.96rem' }}>
                                 {mod.name}
                               </div>
-                              <div className="v2-muted" style={{ fontSize: '0.82rem' }}>
+                              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
                                 {mod.shortDesc}
                               </div>
                             </div>
@@ -446,11 +452,14 @@ export function ShopAndBenchView({
             )}
 
             {/* 2. Merge Evolved Lures */}
-            <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-gold)', marginTop: '0.25rem' }}>
+            <div className="v2-display v2-gold" style={{ fontSize: '1.02rem', marginTop: '0.2rem' }}>
               Merge Evolved Lures
             </div>
             {mergeCandidates.length === 0 ? (
-              <div className="v2-well" style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: '0.86rem' }}>
+              <div
+                className="v2-well"
+                style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: '0.88rem' }}
+              >
                 Hold a matching pair of Lures to fuse them into a Mythic Evolved Lure using Pearls.
               </div>
             ) : (
@@ -461,10 +470,10 @@ export function ShopAndBenchView({
                     <div className="v2-list-main">
                       <V2Sprite id={pair.result.id} size={28} alt={pair.result.name} />
                       <div>
-                        <div className="v2-display v2-gold" style={{ fontSize: '0.66rem' }}>
+                        <div className="v2-display v2-gold" style={{ fontSize: '0.98rem' }}>
                           {pair.result.name}
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.82rem' }}>
+                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
                           {pair.leftName} + {pair.rightName}: {pair.result.shortDesc}
                         </div>
                       </div>
@@ -475,7 +484,7 @@ export function ShopAndBenchView({
                       disabled={run.pearls < pearlCost}
                       onClick={() => onMergeLures(pair.leftId, pair.rightId)}
                     >
-                      Merge ({pearlCost} Pearls)
+                      Merge ({formatPearls(pearlCost)})
                     </button>
                   </div>
                 );
@@ -483,11 +492,17 @@ export function ShopAndBenchView({
             )}
 
             {/* 3. Cleanse Curses */}
-            <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-crimson)', marginTop: '0.25rem' }}>
+            <div
+              className="v2-display v2-crimson"
+              style={{ fontSize: '1.02rem', marginTop: '0.2rem' }}
+            >
               Cleanse Curses
             </div>
             {run.curses.length === 0 ? (
-              <div className="v2-well" style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: '0.86rem' }}>
+              <div
+                className="v2-well"
+                style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: '0.88rem' }}
+              >
                 No active curses on your vessel.
               </div>
             ) : (
@@ -498,17 +513,17 @@ export function ShopAndBenchView({
                     <div className="v2-list-main">
                       <V2Sprite id={curseId} size={24} alt={curse.name} />
                       <div>
-                        <div className="v2-display v2-crimson" style={{ fontSize: '0.64rem' }}>
+                        <div className="v2-display v2-crimson" style={{ fontSize: '0.96rem' }}>
                           {curse.name}
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.82rem' }}>
+                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
                           {curse.shortDesc}
                         </div>
                       </div>
                     </div>
                     <button
                       type="button"
-                      className="v2-btn v2-btn-sm v2-btn-danger"
+                      className="v2-btn v2-btn-sm v2-btn-ghost-danger"
                       onClick={() => onCleanseCurse(curseId)}
                     >
                       Cleanse
@@ -525,7 +540,7 @@ export function ShopAndBenchView({
           <div className="v2-scroll v2-tab-body">
             {shop.crewOffers.length === 0 ? (
               <div className="v2-well" style={{ padding: '0.7rem', color: 'var(--v2-ink-muted)' }}>
-                No deckhands looking for berths at this port.
+                No crew available at this port.
               </div>
             ) : (
               shop.crewOffers.map((crewId) => {
@@ -540,21 +555,21 @@ export function ShopAndBenchView({
                     <div className="v2-list-main" style={{ alignItems: 'flex-start' }}>
                       <V2Sprite id={crewId} size={32} alt={crew.name} />
                       <div>
-                        <div className="v2-display" style={{ fontSize: '0.68rem' }}>
+                        <div className="v2-display" style={{ fontSize: '1.02rem' }}>
                           {crew.name}{' '}
-                          <span className="v2-dim" style={{ fontSize: '0.6rem' }}>
+                          <span className="v2-dim" style={{ fontSize: '0.86rem', fontWeight: 400 }}>
                             ({crew.station})
                           </span>
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                        <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
                           {crew.shortDesc}
                         </div>
-                        <div className="v2-teal" style={{ fontSize: '0.82rem' }}>
-                          Active — {crew.activeName}: {crew.activeDesc}
+                        <div className="v2-teal" style={{ fontSize: '0.84rem' }}>
+                          Active ({crew.activeName}): {crew.activeDesc}
                         </div>
                         <div
                           className={pairOnBoard ? 'v2-gold' : 'v2-dim'}
-                          style={{ fontSize: '0.8rem' }}
+                          style={{ fontSize: '0.82rem' }}
                         >
                           {crew.pairBonusDesc}
                         </div>
@@ -578,19 +593,16 @@ export function ShopAndBenchView({
         {/* LEDGER TAB */}
         {rightTab === 'ledger' && (
           <div className="v2-scroll v2-tab-body">
-            <div className="v2-list-row">
-              <div>
-                <div className="v2-display v2-gold" style={{ fontSize: '0.68rem' }}>
-                  Syndicate Account
+            {run.debt.bloodLienActive && (
+              <div className="v2-list-row">
+                <div className="v2-display v2-crimson" style={{ fontSize: '1rem' }}>
+                  Syndicate Blood Lien Active
                 </div>
-                <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
-                  Principal ${run.debt.principal}  Next Audit Due ${run.debt.currentTideDue}
-                </div>
+                <span className="v2-tag v2-tag-cursed">Blood Lien</span>
               </div>
-              {run.debt.bloodLienActive && <span className="v2-tag v2-tag-cursed">Blood Lien</span>}
-            </div>
+            )}
 
-            <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-ink-muted)' }}>
+            <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
               Faction Standing
             </div>
             <div className="v2-grid-3">
@@ -608,7 +620,7 @@ export function ShopAndBenchView({
 
             {run.narrative.amendments.length > 0 && (
               <>
-                <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-crimson)' }}>
+                <div className="v2-display v2-crimson" style={{ fontSize: '0.98rem' }}>
                   Signed Amendments
                 </div>
                 {run.narrative.amendments.map((amId) => {
@@ -616,10 +628,10 @@ export function ShopAndBenchView({
                   return (
                     <div key={amId} className="v2-list-row">
                       <div>
-                        <div className="v2-display v2-crimson" style={{ fontSize: '0.64rem' }}>
+                        <div className="v2-display v2-crimson" style={{ fontSize: '0.96rem' }}>
                           {am.name}
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.82rem' }}>
+                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
                           {am.shortDesc}
                         </div>
                       </div>
@@ -631,7 +643,7 @@ export function ShopAndBenchView({
 
             {run.relics.length > 0 && (
               <>
-                <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-teal)' }}>
+                <div className="v2-display v2-teal" style={{ fontSize: '0.98rem' }}>
                   Active Relics
                 </div>
                 {run.relics.map((relId) => {
@@ -641,10 +653,10 @@ export function ShopAndBenchView({
                       <div className="v2-list-main">
                         <V2Sprite id={relId} size={22} alt={rel.name} />
                         <div>
-                          <div className="v2-display" style={{ fontSize: '0.64rem' }}>
+                          <div className="v2-display" style={{ fontSize: '0.96rem' }}>
                             {rel.name}
                           </div>
-                          <div className="v2-muted" style={{ fontSize: '0.82rem' }}>
+                          <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
                             {rel.shortDesc}
                           </div>
                         </div>
@@ -655,14 +667,18 @@ export function ShopAndBenchView({
               </>
             )}
 
-            <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-ink-muted)' }}>
+            <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
               Tide Chart Levels
             </div>
             <div className="v2-grid-2">
               {V2_FAMILY_ORDER.map((fam) => (
-                <div key={fam} className="v2-res-cell" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <div
+                  key={fam}
+                  className="v2-res-cell"
+                  style={{ flexDirection: 'row', justifyContent: 'space-between' }}
+                >
                   <span className="v2-muted">{V2_FAMILY_LABELS[fam]}</span>
-                  <span className="v2-display" style={{ fontSize: '0.66rem' }}>
+                  <span className="v2-display" style={{ fontSize: '0.96rem' }}>
                     Lv {run.familyLevels[fam] ?? 1}
                   </span>
                 </div>

@@ -21,17 +21,24 @@ import {
 import { getDailyChallenge } from '../../systems/seededRng';
 import type { ArtSpriteId, CastTier, GachaPullResult } from '../../types/game';
 import { soundEngine, type SoundBus, type SoundCue } from '../audio/soundEngine';
-import { V2_FISH_BY_ID } from '../content/registry';
+import { V2_FISH_BY_ID, V2_LURE_BY_ID } from '../content/registry';
 import {
   dispatchV2,
   legalV2Actions,
   pullV2MetaGacha,
   type V2TransitionResult,
 } from '../engine/index';
+import {
+  MECHANIC_REVEAL_CAPTIONS,
+  MECHANIC_UNLOCK_ORDER,
+  MECHANIC_UNLOCK_TIDE,
+  type ReelMechanicKey,
+} from '../fishing/unlocks';
 import { actForTide } from '../narrative/campaign';
 import { loadV2GameState, saveV2GameState } from '../persistence/saveManager';
 import type {
   CharmId,
+  CrewId,
   HeatLevel,
   RodId,
   V2FishId,
@@ -77,6 +84,18 @@ const VALID_SOUND_CUES = new Set<SoundCue>([
   'creak',
   'stinger',
 ]);
+
+function formatMechanicCaption(key: ReelMechanicKey): string {
+  return MECHANIC_REVEAL_CAPTIONS[key]
+    .replace(/\s*—\s*/g, ': ')
+    .replace(/\[1\]/g, '[Q]')
+    .replace(/\[2\]/g, '[E]')
+    .replace(/\[3\]/g, '[R]');
+}
+
+function formatPearls(count: number): string {
+  return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
+}
 
 function loadHoldToPump(): boolean {
   try {
@@ -132,7 +151,7 @@ function diffGachaResults(
         spriteId: charm.spriteId,
         newCharmRank: rank,
         title: charm.name,
-        subtitle: `Rank ${rank}/${charm.maxRank} — ${charm.activeDesc(rank)}`,
+        subtitle: `Rank ${rank}/${charm.maxRank}: ${charm.activeDesc(rank)}`,
       });
     }
   }
@@ -170,6 +189,7 @@ export function V2App() {
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('aquarium');
   const [toasts, setToasts] = useState<WhisperToast[]>([]);
   const [lastGachaResults, setLastGachaResults] = useState<GachaPullResult[]>([]);
+  const [activeMechanicBanner, setActiveMechanicBanner] = useState<ReelMechanicKey | null>(null);
 
   const [hotkeys, setHotkeys] = useState<HotkeyMap>(() => loadHotkeys());
   const [holdToPump, setHoldToPump] = useState<boolean>(() => loadHoldToPump());
@@ -209,7 +229,7 @@ export function V2App() {
         if (evt.type === 'whisper') {
           pushToast(evt.text, evt.tone);
         } else if (evt.type === 'achievement') {
-          pushToast(`${evt.name} (+${evt.pearls} Pearls)`, 'gold');
+          pushToast(`${evt.name} (+${formatPearls(evt.pearls)})`, 'gold');
           soundEngine.play('stinger', 0.8);
         } else if (evt.type === 'sfx') {
           const cue = evt.cue as SoundCue;
@@ -234,7 +254,31 @@ export function V2App() {
       if (result.ok) {
         stateRef.current = result.state;
         setGameState(result.state);
-        saveV2GameState(result.state);
+
+        // Throttle persistence: NEVER save on 60fps tick commands
+        const isTick =
+          command.type === 'fishing.tick_wait' || command.type === 'fishing.tick_reel';
+        if (!isTick) {
+          saveV2GameState(result.state);
+
+          // Detect newly unlocked Tide 2..9 mechanics added to profile.seenMechanics
+          const newlyUnlocked = MECHANIC_UNLOCK_ORDER.find(
+            (key) =>
+              MECHANIC_UNLOCK_TIDE[key] >= 2 &&
+              !prevState.profile.seenMechanics.includes(key) &&
+              result.state.profile.seenMechanics.includes(key),
+          );
+          if (newlyUnlocked) {
+            setActiveMechanicBanner(newlyUnlocked);
+          } else if (
+            command.type === 'catch.collect' ||
+            command.type === 'run.start' ||
+            command.type === 'run.abandon'
+          ) {
+            setActiveMechanicBanner(null);
+          }
+        }
+
         if (command.type === 'run.start') {
           setOnTitle(false);
         } else if (command.type === 'run.abandon') {
@@ -248,6 +292,19 @@ export function V2App() {
     },
     [ensureAudioStarted, handleEngineEvents],
   );
+
+  // Persist latest state cleanly on tab close / reload
+  useEffect(() => {
+    const flushSave = () => {
+      saveV2GameState(stateRef.current);
+    };
+    window.addEventListener('beforeunload', flushSave);
+    window.addEventListener('pagehide', flushSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushSave);
+      window.removeEventListener('pagehide', flushSave);
+    };
+  }, []);
 
   // Apply display settings (font scale) on mount and updates
   useEffect(() => {
@@ -432,6 +489,38 @@ export function V2App() {
     phase.kind === 'victory' ||
     phase.kind === 'gameover';
 
+  // Dynamic per-ability crew gating matching engine legality in fishing.ts
+  const canUseCrewMember = useCallback(
+    (crewId: CrewId): boolean => {
+      if (!run || phase.kind !== 'fishing' || modalBlockingInput) return false;
+      const st = phase.stage;
+      switch (crewId) {
+        case 'deck_mira':
+        case 'deck_sable':
+          return st.kind === 'idle';
+        case 'deck_tomas':
+        case 'deck_kora':
+          return st.kind === 'reeling';
+        case 'deck_gideon':
+          return st.kind !== 'reveal' && run.chumRemaining > 0;
+        case 'deck_hexe':
+          return (
+            st.kind !== 'reveal' &&
+            run.lures.some((l) => l.corrupted || Boolean(V2_LURE_BY_ID[l.id].isCursed))
+          );
+        default:
+          // deck_bram, deck_pip, deck_olga, deck_vesper, deck_barnabas, deck_nix
+          return st.kind !== 'reveal';
+      }
+    },
+    [modalBlockingInput, phase, run],
+  );
+
+  const mechanicBannerText =
+    activeMechanicBanner && run && run.tide >= MECHANIC_UNLOCK_TIDE[activeMechanicBanner]
+      ? formatMechanicCaption(activeMechanicBanner)
+      : null;
+
   return (
     <div className="v2-root" data-testid="v2-app-root" onPointerDown={ensureAudioStarted}>
       {/* Title Screen OR Active Voyage Shell */}
@@ -482,6 +571,8 @@ export function V2App() {
                   hotkeys={hotkeys}
                   holdToPump={holdToPump}
                   modalOpen={modalBlockingInput}
+                  mechanicBanner={mechanicBannerText}
+                  onDismissMechanicBanner={() => setActiveMechanicBanner(null)}
                   onToggleHoldToPump={handleToggleHoldToPump}
                   onUseChum={() => dispatchCommand({ type: 'fishing.use_chum' })}
                   onStartCast={(
@@ -565,7 +656,7 @@ export function V2App() {
             <LureAndCrewTray
               run={run}
               canUseBait={isFishingIdle}
-              canUseCrew={isFishingIdle}
+              canUseCrew={canUseCrewMember}
               canManageLures={canManageLures}
               onUseBait={(slotIdx) => dispatchCommand({ type: 'fishing.use_bait', slotIdx })}
               onUseCrew={(crewIdx) => dispatchCommand({ type: 'fishing.use_crew', crewIdx })}

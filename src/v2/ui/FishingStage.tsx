@@ -23,6 +23,8 @@ export interface FishingStageProps {
   hotkeys: HotkeyMap;
   holdToPump: boolean;
   modalOpen: boolean;
+  mechanicBanner?: string | null;
+  onDismissMechanicBanner?: () => void;
   onToggleHoldToPump: () => void;
   onUseChum: () => void;
   onStartCast: (
@@ -52,6 +54,11 @@ export interface FishingStageProps {
 }
 
 const CAST_TIERS: readonly CastTier[] = [1, 2, 3];
+const INK_WIGGLE_CLEAR_COUNT = 3;
+
+function formatPearls(count: number): string {
+  return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
+}
 
 export function FishingStage({
   run,
@@ -59,6 +66,8 @@ export function FishingStage({
   hotkeys,
   holdToPump,
   modalOpen,
+  mechanicBanner,
+  onDismissMechanicBanner,
   onToggleHoldToPump,
   onUseChum,
   onStartCast,
@@ -72,6 +81,7 @@ export function FishingStage({
 }: FishingStageProps) {
   const [castTier, setCastTier] = useState<CastTier>(1);
   const [visibleSteps, setVisibleSteps] = useState(0);
+  const [inkWiggles, setInkWiggles] = useState(0);
 
   // Live input refs for 60fps reeling loop without re-binding RAF
   const keyPullLeftRef = useRef(false);
@@ -88,6 +98,11 @@ export function FishingStage({
   const parryQueuedRef = useRef(false);
   const skillQueuedRef = useRef<TackleSkillId | null>(null);
 
+  // Ink A/D wiggle tracker (per ink cloud sequence)
+  const inkSeqRef = useRef(0);
+  const inkWiggleCountRef = useRef(0);
+  const lastNonZeroPullRef = useRef<-1 | 0 | 1>(0);
+
   const stageRef = useRef(stage);
   stageRef.current = stage;
   const hotkeysRef = useRef(hotkeys);
@@ -99,6 +114,29 @@ export function FishingStage({
 
   const act = actForTide(run.tide);
   const canCast = stage.kind === 'idle' && run.castsRemaining > 0 && !modalOpen;
+
+  const clearHeldInputs = useCallback(() => {
+    keyPullLeftRef.current = false;
+    keyPullRightRef.current = false;
+    pointerPullRef.current = 0;
+    depthUpRef.current = false;
+    depthDownRef.current = false;
+    pointerDepthYRef.current = null;
+    keyBrakeRef.current = false;
+    pointerBrakeRef.current = false;
+    pumpQueuedRef.current = false;
+    pumpHeldRef.current = false;
+    holdPumpAccumRef.current = 0;
+    parryQueuedRef.current = false;
+    skillQueuedRef.current = null;
+  }, []);
+
+  const clearPointerHolds = useCallback(() => {
+    pointerPullRef.current = 0;
+    pointerBrakeRef.current = false;
+    pumpHeldRef.current = false;
+    holdPumpAccumRef.current = 0;
+  }, []);
 
   const getTierAffordable = useCallback(
     (tier: CastTier) => {
@@ -115,13 +153,16 @@ export function FishingStage({
     }
   }, [castTier, getTierAffordable]);
 
+  // Quick Cast (Space) targets nearest shadow for spotBonus but requires mouse aim for headSweetSpot
   const handleQuickCast = useCallback(() => {
     if (!canCast) return;
     const tier: CastTier = getTierAffordable(castTier) ? castTier : 1;
     const targetFish = run.pondFish[0];
-    const bobberX = targetFish ? Math.max(0.15, Math.min(0.85, targetFish.x + targetFish.dir * 0.04)) : 0.5;
+    const bobberX = targetFish
+      ? Math.max(0.15, Math.min(0.85, targetFish.x + targetFish.dir * 0.04))
+      : 0.5;
     const bobberY = targetFish ? Math.max(0.32, Math.min(0.84, targetFish.y)) : 0.55;
-    onStartCast(tier, bobberX, bobberY, Boolean(targetFish), Boolean(targetFish), targetFish?.speciesId);
+    onStartCast(tier, bobberX, bobberY, Boolean(targetFish), false, targetFish?.speciesId);
   }, [canCast, castTier, getTierAffordable, onStartCast, run.pondFish]);
 
   // Reset reveal step cascade whenever a new catch is revealed
@@ -147,25 +188,39 @@ export function FishingStage({
     return () => window.clearInterval(timer);
   }, [revealUid, totalRevealSteps]);
 
-  // Reset held reel keys when leaving reeling stage
+  // Reset held reel keys when leaving reeling stage or when a modal opens
   useEffect(() => {
-    if (stage.kind !== 'reeling') {
-      keyPullLeftRef.current = false;
-      keyPullRightRef.current = false;
-      pointerPullRef.current = 0;
-      depthUpRef.current = false;
-      depthDownRef.current = false;
-      pointerDepthYRef.current = null;
-      keyBrakeRef.current = false;
-      pointerBrakeRef.current = false;
-      pumpQueuedRef.current = false;
-      pumpHeldRef.current = false;
-      holdPumpAccumRef.current = 0;
-      parryQueuedRef.current = false;
-      skillQueuedRef.current = null;
-      onTensionChange?.(0);
+    if (stage.kind !== 'reeling' || modalOpen) {
+      clearHeldInputs();
+      if (stage.kind !== 'reeling') {
+        inkSeqRef.current = 0;
+        inkWiggleCountRef.current = 0;
+        lastNonZeroPullRef.current = 0;
+        setInkWiggles(0);
+        onTensionChange?.(0);
+      }
     }
-  }, [stage.kind, onTensionChange]);
+  }, [stage.kind, modalOpen, clearHeldInputs, onTensionChange]);
+
+  // Clear stuck inputs on window blur, tab hide, or global pointerup/pointercancel
+  useEffect(() => {
+    const onBlur = () => clearHeldInputs();
+    const onVisibility = () => {
+      if (document.hidden) clearHeldInputs();
+    };
+    const onWindowPointerUp = () => clearPointerHolds();
+
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerUp);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerUp);
+    };
+  }, [clearHeldInputs, clearPointerHolds]);
 
   // Keyboard bindings for idle, waiting, bite, reeling, reveal
   useEffect(() => {
@@ -175,10 +230,10 @@ export function FishingStage({
       const hk = hotkeysRef.current;
 
       if (curStage.kind === 'idle') {
-        if (matchesHotkey(e.code, hk.castHook)) {
+        if (!e.repeat && matchesHotkey(e.code, hk.castHook)) {
           e.preventDefault();
           handleQuickCast();
-        } else if (matchesHotkey(e.code, hk.useChum)) {
+        } else if (!e.repeat && matchesHotkey(e.code, hk.useChum)) {
           e.preventDefault();
           if (run.chumRemaining > 0) onUseChum();
         } else if (matchesHotkey(e.code, hk.bet1)) {
@@ -229,17 +284,20 @@ export function FishingStage({
         } else if (e.code === 'KeyW' || e.code === 'ArrowUp') {
           e.preventDefault();
           depthUpRef.current = true;
+          pointerDepthYRef.current = null;
         } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
           e.preventDefault();
           depthDownRef.current = true;
+          pointerDepthYRef.current = null;
         } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
           keyBrakeRef.current = true;
         } else if (matchesHotkey(e.code, hk.reelPump)) {
           e.preventDefault();
+          // Guard with !e.repeat so Space held during bite never carries into pumpHeldRef
           if (!e.repeat) {
             pumpQueuedRef.current = true;
+            pumpHeldRef.current = true;
           }
-          pumpHeldRef.current = true;
         } else if (!e.repeat && e.code === 'KeyF') {
           e.preventDefault();
           parryQueuedRef.current = true;
@@ -275,7 +333,16 @@ export function FishingStage({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [getTierAffordable, handleQuickCast, onCollectCatch, onHookBite, onJigTap, onUseChum, run.chumRemaining, visibleSteps]);
+  }, [
+    getTierAffordable,
+    handleQuickCast,
+    onCollectCatch,
+    onHookBite,
+    onJigTap,
+    onUseChum,
+    run.chumRemaining,
+    visibleSteps,
+  ]);
 
   // Fixed-bound simulation RAF loop for waiting, bite, and reeling
   useEffect(() => {
@@ -311,14 +378,43 @@ export function FishingStage({
                 : 0;
           const brakeHeld = keyBrakeRef.current || pointerBrakeRef.current;
 
+          // Track A/D wiggle to wipe Ink smear on Tide 7+
+          if (cur.reel.move.inkRemaining > 0) {
+            if (cur.reel.inkSeq !== inkSeqRef.current) {
+              inkSeqRef.current = cur.reel.inkSeq;
+              inkWiggleCountRef.current = 0;
+              lastNonZeroPullRef.current = pull;
+              setInkWiggles(0);
+            } else if (pull !== 0) {
+              if (lastNonZeroPullRef.current !== 0 && pull !== lastNonZeroPullRef.current) {
+                inkWiggleCountRef.current += 1;
+                setInkWiggles(inkWiggleCountRef.current);
+              }
+              lastNonZeroPullRef.current = pull;
+            }
+          } else if (inkWiggleCountRef.current > 0) {
+            inkWiggleCountRef.current = 0;
+            lastNonZeroPullRef.current = 0;
+            setInkWiggles(0);
+          }
+
           let pumpPressed = pumpQueuedRef.current;
           pumpQueuedRef.current = false;
-          if (holdToPumpRef.current && pumpHeldRef.current) {
+          // Only auto-fire Hold-to-Pump when actively counter-pulling to prevent wrong-pump penalties
+          const canAutoHoldPump =
+            pull !== 0 &&
+            pull === -cur.reel.fishDir &&
+            cur.reel.snagLockRemaining <= 0 &&
+            cur.reel.overheatRemaining <= 0 &&
+            cur.reel.move.shockStunRemaining <= 0;
+          if (holdToPumpRef.current && pumpHeldRef.current && canAutoHoldPump) {
             holdPumpAccumRef.current += dtSec;
             if (holdPumpAccumRef.current >= HOLD_PUMP_COOLDOWN) {
               holdPumpAccumRef.current -= HOLD_PUMP_COOLDOWN;
               pumpPressed = true;
             }
+          } else if (!pumpHeldRef.current) {
+            holdPumpAccumRef.current = 0;
           }
 
           const parryPressed = parryQueuedRef.current;
@@ -330,7 +426,10 @@ export function FishingStage({
             dtSec,
             pull,
             depthInput,
-            pointerDepthY: depthInput === 0 ? pointerDepthYRef.current : null,
+            pointerDepthY:
+              cur.config.unlocks.depthAndSnags && depthInput === 0
+                ? pointerDepthYRef.current
+                : null,
             brakeHeld,
             parryPressed,
             pumpPressed,
@@ -362,13 +461,24 @@ export function FishingStage({
     return toV2ReelLiveState(stage.reel, pull, stage.config, brakeHeld);
   }, [stage]);
 
+  const inkOpacity =
+    stage.kind === 'reeling' &&
+    stage.config.unlocks.inkAndHarpoon &&
+    stage.reel.move.inkRemaining > 0 &&
+    inkWiggles < INK_WIGGLE_CLEAR_COUNT
+      ? Math.max(0, 1 - inkWiggles / INK_WIGGLE_CLEAR_COUNT)
+      : 0;
+
   // Boss / Mini-Boss bar metadata
   const bossFight = run.bossFight;
   const bossDef = bossFight ? V2_BOSS_BY_ID[bossFight.bossId] : null;
   const miniDef = bossFight?.miniBossId ? MINI_BOSS_BY_ID[bossFight.miniBossId] : null;
   const bossPhase = bossFight ? getActiveBossPhaseSpec(bossFight) : null;
   const maxArmorForPhase = bossFight
-    ? Math.max(bossFight.armorPlatesRemaining, miniDef ? miniDef.armorPlates : (bossPhase?.armorPlates ?? 1))
+    ? Math.max(
+        bossFight.armorPlatesRemaining,
+        miniDef ? miniDef.armorPlates : (bossPhase?.armorPlates ?? 1),
+      )
     : 0;
 
   return (
@@ -382,16 +492,39 @@ export function FishingStage({
         }
       }}
     >
+      {/* First-Time Tide 2..9 Mechanic Unlock Caption Banner */}
+      {mechanicBanner && (
+        <div className="v2-mechanic-banner" role="status" data-testid="v2-mechanic-banner">
+          <span className="v2-mechanic-banner-text" title={mechanicBanner}>
+            <strong className="v2-teal">New Mechanic: </strong>
+            {mechanicBanner}
+          </span>
+          {onDismissMechanicBanner && (
+            <button
+              type="button"
+              className="v2-btn v2-btn-sm v2-btn-ghost"
+              onClick={onDismissMechanicBanner}
+            >
+              Got it
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Boss / Mini-Boss Header Bar */}
       {bossFight && bossDef && bossPhase && (
         <header className="v2-panel v2-boss-bar" data-testid="v2-boss-bar">
           <div className="v2-boss-id">
-            <V2Sprite id={bossDef.portraitId} size={36} alt={miniDef ? miniDef.name : bossDef.name} />
+            <V2Sprite
+              id={bossDef.portraitId}
+              size={36}
+              alt={miniDef ? miniDef.name : bossDef.name}
+            />
             <div>
-              <div className="v2-display" style={{ fontSize: '0.76rem', color: 'var(--v2-gold)' }}>
+              <div className="v2-display v2-gold" style={{ fontSize: '1.08rem' }}>
                 {miniDef ? miniDef.name : bossDef.name}
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+              <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                 Phase {bossPhase.phaseIndex}/{bossDef.phases.length} {bossPhase.name}
               </div>
             </div>
@@ -399,7 +532,10 @@ export function FishingStage({
 
           <div className="v2-boss-resolve">
             <div className="v2-boss-resolve-head">
-              <span className="v2-teal" title={miniDef ? miniDef.weakPoint.desc : bossDef.weakPoint.desc}>
+              <span
+                className="v2-teal"
+                title={miniDef ? miniDef.weakPoint.desc : bossDef.weakPoint.desc}
+              >
                 Weak Point: {bossPhase.weakPointDesc}
               </span>
               {bossFight.currentDecreeFamily && (
@@ -420,7 +556,10 @@ export function FishingStage({
               </div>
             </div>
 
-            <div className="v2-resolve-track" title={`Resolve ${Math.max(0, bossFight.maxResolve - run.roundScore).toLocaleString()} remaining`}>
+            <div
+              className="v2-resolve-track"
+              title={`Resolve ${Math.max(0, bossFight.maxResolve - run.roundScore).toLocaleString()} remaining`}
+            >
               <div
                 className="v2-resolve-fill"
                 style={{
@@ -428,7 +567,13 @@ export function FishingStage({
                 }}
               />
               {bossFight.breakbarThresholds.map((cap, idx) => {
-                const remainRatio = Math.max(0, Math.min(100, ((bossFight.maxResolve - cap) / Math.max(1, bossFight.maxResolve)) * 100));
+                const remainRatio = Math.max(
+                  0,
+                  Math.min(
+                    100,
+                    ((bossFight.maxResolve - cap) / Math.max(1, bossFight.maxResolve)) * 100,
+                  ),
+                );
                 return (
                   <span
                     key={idx}
@@ -466,13 +611,22 @@ export function FishingStage({
         onPointerDepthY={(y) => {
           pointerDepthYRef.current = y;
         }}
+        onReelPumpDown={() => {
+          pumpQueuedRef.current = true;
+          pumpHeldRef.current = true;
+        }}
+        onReelPumpUp={() => {
+          pumpHeldRef.current = false;
+          holdPumpAccumRef.current = 0;
+        }}
       />
 
-      {/* Fixed-Height Bottom Control / ReelBar Frame */}
+      {/* Bottom Control / ReelBar Frame */}
       {stage.kind === 'reeling' && reelLive ? (
         <ReelBarV2
           live={reelLive}
           anchorFloorProgress={stage.reel.anchorFloorProgress}
+          inkOpacity={inkOpacity}
           hotkeys={hotkeys}
           holdToPump={holdToPump}
           onToggleHoldToPump={onToggleHoldToPump}
@@ -503,33 +657,68 @@ export function FishingStage({
           {(() => {
             const { jig } = stage;
             const bonuses = getWaitJigBonuses(jig);
-            const cyclePos =
-              ((jig.elapsedMs % jig.pulseIntervalMs) / Math.max(1, jig.pulseIntervalMs)) * 100;
-            const inWindow = Math.abs(jig.elapsedMs - jig.nextPulseAtMs) <= jig.pulseWindowMs / 2;
+            const halfWindow = jig.pulseWindowMs / 2;
+            const spanMs = Math.max(1, jig.pulseIntervalMs + halfWindow);
+            const sweetLeftPct = ((jig.pulseIntervalMs - halfWindow) / spanMs) * 100;
+            const sweetWidthPct = (jig.pulseWindowMs / spanMs) * 100;
+            const sweetCenterPct = (jig.pulseIntervalMs / spanMs) * 100;
+            const cursorPct = Math.max(
+              0,
+              Math.min(
+                100,
+                ((jig.elapsedMs - jig.nextPulseAtMs + jig.pulseIntervalMs) / spanMs) * 100,
+              ),
+            );
+            const currentPulseId = Math.max(
+              1,
+              Math.round(jig.nextPulseAtMs / Math.max(1, jig.pulseIntervalMs)),
+            );
+            const pulseScored = currentPulseId <= jig.lastPulseIdScored;
+            const inWindow =
+              !pulseScored && Math.abs(jig.elapsedMs - jig.nextPulseAtMs) <= halfWindow;
 
             return (
               <div className="v2-jig-panel">
                 <div className="v2-jig-meter">
                   <div className="v2-progress-meta">
-                    <span className="v2-display" style={{ fontSize: '0.72rem' }}>
+                    <span className="v2-display" style={{ fontSize: '1.04rem' }}>
                       Wait Jigging
                     </span>
                     <span className="v2-teal">
-                      Hits {jig.jigHits} Streak {jig.jigStreak} (+{Math.round(bonuses.initialFatigueBonus * 100)}% tire)
+                      Hits {jig.jigHits} Streak {jig.jigStreak} (+
+                      {Math.round(bonuses.initialFatigueBonus * 100)}% tire)
                     </span>
                   </div>
                   <div className="v2-jig-track">
-                    <div className="v2-jig-sweet" />
+                    <div
+                      className={`v2-jig-sweet ${pulseScored ? 'scored' : ''}`}
+                      style={{
+                        left: `${sweetLeftPct}%`,
+                        width: `${sweetWidthPct}%`,
+                      }}
+                    />
+                    <div
+                      className="v2-jig-center-tick"
+                      style={{ left: `${sweetCenterPct}%` }}
+                    />
                     <div
                       className="v2-jig-cursor"
-                      style={{ left: `${Math.max(0, Math.min(98, cyclePos))}%` }}
+                      style={{ left: `${cursorPct}%` }}
                     />
                   </div>
                 </div>
                 <button
                   type="button"
                   className={`v2-btn ${inWindow ? 'v2-btn-primary' : 'v2-btn-gold'}`}
-                  onClick={onJigTap}
+                  onPointerDown={(e) => {
+                    if (e.button === 0) {
+                      e.preventDefault();
+                      onJigTap();
+                    }
+                  }}
+                  onClick={(e) => {
+                    if (e.detail === 0) onJigTap();
+                  }}
                   data-testid="btn-jig-tap"
                 >
                   Jig Ripple [Space]
@@ -543,22 +732,34 @@ export function FishingStage({
           <div className="v2-jig-panel">
             <div className="v2-jig-meter">
               <div className="v2-progress-meta">
-                <span className="v2-display v2-gold" style={{ fontSize: '0.84rem' }}>
-                  Fish On The Line!
+                <span className="v2-display v2-gold" style={{ fontSize: '1.14rem' }}>
+                  Bite
                 </span>
-                <span className="v2-muted">{Math.max(0, stage.biteTimerMs / 1000).toFixed(2)}s</span>
+                <span className="v2-muted">
+                  {Math.max(0, stage.biteTimerMs / 1000).toFixed(2)}s
+                </span>
               </div>
               <div className="v2-bar-track">
                 <div
                   className="v2-bar-fill v2-bar-fill-danger"
-                  style={{ width: `${Math.max(0, Math.min(100, (stage.biteTimerMs / 1100) * 100))}%` }}
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (stage.biteTimerMs / 1200) * 100))}%`,
+                  }}
                 />
               </div>
             </div>
             <button
               type="button"
               className="v2-btn v2-btn-primary"
-              onClick={onHookBite}
+              onPointerDown={(e) => {
+                if (e.button === 0) {
+                  e.preventDefault();
+                  onHookBite();
+                }
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) onHookBite();
+              }}
               data-testid="btn-set-hook"
             >
               Set Hook [Space]
@@ -568,8 +769,8 @@ export function FishingStage({
       ) : stage.kind === 'casting' ? (
         <div className="v2-panel v2-reelbar-frame">
           <div className="v2-idle-controls">
-            <span className="v2-display v2-teal" style={{ fontSize: '0.78rem' }}>
-              Casting line into water...
+            <span className="v2-display v2-teal" style={{ fontSize: '1.08rem' }}>
+              Casting
             </span>
           </div>
         </div>
@@ -601,10 +802,10 @@ export function FishingStage({
                           : 'Trophy cast: +2 Mult, ×1.4 Mult finisher, +30% Rare+ luck'
                     }
                   >
-                    <span className="v2-display" style={{ fontSize: '0.68rem' }}>
+                    <span className="v2-display" style={{ fontSize: '0.98rem' }}>
                       {label}
                     </span>
-                    <span className="v2-muted" style={{ fontSize: '0.82rem' }}>
+                    <span className="v2-muted" style={{ fontSize: '0.84rem' }}>
                       {detail}
                     </span>
                   </button>
@@ -658,10 +859,13 @@ export function FishingStage({
                 alt={stage.caught.name}
               />
               <div style={{ flex: '1 1 0', minWidth: 0 }}>
-                <div className="v2-display" style={{ fontSize: '0.92rem', color: 'var(--v2-gold)' }}>
+                <div className="v2-display v2-gold" style={{ fontSize: '1.28rem' }}>
                   {stage.caught.name}
                 </div>
-                <div className="v2-muted" style={{ fontSize: '0.92rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <div
+                  className="v2-muted"
+                  style={{ fontSize: '0.94rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}
+                >
                   <span>{stage.caught.weightKg.toFixed(1)} kg</span>
                   <span>{V2_FAMILY_LABELS[stage.caught.family]}</span>
                   <span>Rank {stage.caught.starRank}/5</span>
@@ -672,10 +876,16 @@ export function FishingStage({
                   ))}
                 </div>
                 <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
-                  {stage.caught.isNewSpecies && <span className="v2-tag v2-tag-evolved">New Species</span>}
-                  {stage.caught.isNewWeightRecord && <span className="v2-tag v2-tag-parry">Weight Record</span>}
+                  {stage.caught.isNewSpecies && (
+                    <span className="v2-tag v2-tag-evolved">New Species</span>
+                  )}
+                  {stage.caught.isNewWeightRecord && (
+                    <span className="v2-tag v2-tag-parry">Weight Record</span>
+                  )}
                   {stage.caught.aberrant && <span className="v2-tag v2-tag-cursed">Aberrant</span>}
-                  {stage.breakdown.weakPointHit && <span className="v2-tag v2-tag-parry">Weak Point</span>}
+                  {stage.breakdown.weakPointHit && (
+                    <span className="v2-tag v2-tag-parry">Weak Point</span>
+                  )}
                   {stage.breakdown.armorBlockedPct > 0 && (
                     <span className="v2-tag v2-tag-warn">
                       Armor -{Math.round(stage.breakdown.armorBlockedPct * 100)}%
@@ -689,7 +899,10 @@ export function FishingStage({
               {stage.breakdown.steps.slice(0, visibleSteps).map((step, idx) => (
                 <div key={`${step.sourceId}-${idx}`} className="v2-reveal-step">
                   <span className="v2-muted">{step.label}</span>
-                  <span className="v2-display" style={{ fontSize: '0.68rem', display: 'flex', gap: '0.45rem' }}>
+                  <span
+                    className="v2-display"
+                    style={{ fontSize: '0.96rem', display: 'flex', gap: '0.45rem' }}
+                  >
                     {step.scoreDelta ? (
                       <span style={{ color: '#6cb2ff' }}>
                         {step.scoreDelta > 0 ? `+${step.scoreDelta}` : step.scoreDelta}
@@ -705,11 +918,13 @@ export function FishingStage({
                     ) : null}
                     {step.moneyDelta ? (
                       <span className="v2-gold">
-                        {step.moneyDelta > 0 ? `+$${step.moneyDelta}` : `-$${Math.abs(step.moneyDelta)}`}
+                        {step.moneyDelta > 0
+                          ? `+$${step.moneyDelta}`
+                          : `-$${Math.abs(step.moneyDelta)}`}
                       </span>
                     ) : null}
                     {step.pearlDelta ? (
-                      <span className="v2-pearl">+{step.pearlDelta} Pearl</span>
+                      <span className="v2-pearl">+{formatPearls(step.pearlDelta)}</span>
                     ) : null}
                   </span>
                 </div>
@@ -728,7 +943,9 @@ export function FishingStage({
 
             <div className="v2-reveal-totals">
               <div className="v2-score-mult" style={{ width: '13rem' }}>
-                <div className="v2-chip v2-chip-score">{stage.breakdown.finalScore.toLocaleString()}</div>
+                <div className="v2-chip v2-chip-score">
+                  {stage.breakdown.finalScore.toLocaleString()}
+                </div>
                 <span className="v2-chip-x">×</span>
                 <div className="v2-chip v2-chip-mult">
                   {Number.isInteger(stage.breakdown.finalMult)
@@ -739,12 +956,14 @@ export function FishingStage({
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <div style={{ textAlign: 'right' }}>
-                  <div className="v2-display v2-emerald" style={{ fontSize: '0.95rem' }}>
+                  <div className="v2-display v2-emerald" style={{ fontSize: '1.25rem' }}>
                     +{stage.breakdown.cappedPoints.toLocaleString()} pts
                   </div>
-                  <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                  <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                     +${stage.breakdown.moneyEarned}
-                    {stage.breakdown.pearlsEarned > 0 ? `  +${stage.breakdown.pearlsEarned} Pearls` : ''}
+                    {stage.breakdown.pearlsEarned > 0
+                      ? `  +${formatPearls(stage.breakdown.pearlsEarned)}`
+                      : ''}
                   </div>
                 </div>
 

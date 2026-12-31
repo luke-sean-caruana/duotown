@@ -5,13 +5,14 @@ import {
   V2_LURE_BY_ID,
   V2_TACKLE_MOD_BY_ID,
 } from '../content/registry';
+import type { CrewId } from '../types/ids';
 import type { V2RunState } from '../types/state';
 import { V2Sprite } from './V2Sprite';
 
 export interface LureAndCrewTrayProps {
   run: V2RunState;
   canUseBait: boolean;
-  canUseCrew: boolean;
+  canUseCrew: boolean | ((crewId: CrewId) => boolean);
   canManageLures: boolean;
   onUseBait: (slotIdx: number) => void;
   onUseCrew: (crewIdx: number) => void;
@@ -54,6 +55,7 @@ export function LureAndCrewTray({
               <button
                 type="button"
                 className="v2-btn v2-btn-sm v2-btn-ghost"
+                style={{ padding: '0.08rem 0.34rem', fontSize: '0.82rem' }}
                 disabled={selectedIndex <= 0}
                 onClick={() => onReorderLures(selectedIndex, selectedIndex - 1)}
                 title="Move lure left"
@@ -63,6 +65,7 @@ export function LureAndCrewTray({
               <button
                 type="button"
                 className="v2-btn v2-btn-sm v2-btn-ghost"
+                style={{ padding: '0.08rem 0.34rem', fontSize: '0.82rem' }}
                 disabled={selectedIndex >= run.lures.length - 1}
                 onClick={() => onReorderLures(selectedIndex, selectedIndex + 1)}
                 title="Move lure right"
@@ -71,7 +74,8 @@ export function LureAndCrewTray({
               </button>
               <button
                 type="button"
-                className="v2-btn v2-btn-sm v2-btn-danger"
+                className="v2-btn v2-btn-sm v2-btn-ghost-danger"
+                style={{ padding: '0.08rem 0.34rem', fontSize: '0.82rem' }}
                 onClick={() => {
                   onSellLure(selectedLure.instanceId);
                   setSelectedLureId(null);
@@ -112,10 +116,13 @@ export function LureAndCrewTray({
                 aria-pressed={isSelected}
               >
                 {badgeText && <span className={`v2-slot-corner ${badgeTone}`}>{badgeText}</span>}
-                <V2Sprite id={lure.id} size={26} edition={lure.edition} alt={def.name} />
+                <V2Sprite id={lure.id} size={22} edition={lure.edition} alt={def.name} />
                 <span className="v2-slot-name">{def.name}</span>
                 {lure.maxSockets > 0 && (
-                  <span className="v2-socket-pips" aria-label={`${lure.sockets.length} of ${lure.maxSockets} mods`}>
+                  <span
+                    className="v2-socket-pips"
+                    aria-label={`${lure.sockets.length} of ${lure.maxSockets} mods`}
+                  >
                     {Array.from({ length: lure.maxSockets }, (_, idx) => (
                       <span
                         key={idx}
@@ -130,7 +137,7 @@ export function LureAndCrewTray({
 
           {Array.from({ length: emptyLureCount }, (_, i) => (
             <div key={`empty-lure-${i}`} className="v2-slot-card empty" aria-hidden="true">
-              <span className="v2-dim" style={{ fontSize: '0.72rem', margin: 'auto' }}>
+              <span className="v2-dim" style={{ fontSize: '0.78rem', margin: 'auto' }}>
                 Empty
               </span>
             </div>
@@ -142,7 +149,7 @@ export function LureAndCrewTray({
               className="v2-slot-card locked"
               title="Locked by Syndicate Blood Lien"
             >
-              <span className="v2-crimson" style={{ fontSize: '0.68rem', margin: 'auto' }}>
+              <span className="v2-crimson" style={{ fontSize: '0.78rem', margin: 'auto' }}>
                 Lien
               </span>
             </div>
@@ -170,7 +177,7 @@ export function LureAndCrewTray({
                 onClick={() => onUseBait(idx)}
                 title={`${bait.name}: ${bait.shortDesc}`}
               >
-                <V2Sprite id={baitId} size={26} alt={bait.name} />
+                <V2Sprite id={baitId} size={22} alt={bait.name} />
                 <span className="v2-slot-name">{bait.name}</span>
               </button>
             );
@@ -178,7 +185,7 @@ export function LureAndCrewTray({
 
           {Array.from({ length: emptyBaitCount }, (_, i) => (
             <div key={`empty-bait-${i}`} className="v2-slot-card empty" aria-hidden="true">
-              <span className="v2-dim" style={{ fontSize: '0.72rem', margin: 'auto' }}>
+              <span className="v2-dim" style={{ fontSize: '0.78rem', margin: 'auto' }}>
                 Empty
               </span>
             </div>
@@ -198,12 +205,14 @@ export function LureAndCrewTray({
           {run.crew.map((member, idx) => {
             const def = V2_CREW_BY_ID[member.id];
             const pairActive = recruitedIds.has(def.pairWithId);
-            const activeReady = canUseCrew && !member.activeUsedThisBlind;
-            const tooltip = `${def.name} (${def.station}): ${def.shortDesc}. Active — ${def.activeName}: ${def.activeDesc}${pairActive ? ` Pair bonus active: ${def.pairBonusDesc}` : ''}`;
+            const allowedByPhase =
+              typeof canUseCrew === 'function' ? canUseCrew(member.id) : canUseCrew;
+            const activeReady = allowedByPhase && !member.activeUsedThisBlind;
+            const tooltip = `${def.name} (${def.station}): ${def.shortDesc}. Active (${def.activeName}): ${def.activeDesc}${pairActive ? ` Pair bonus active: ${def.pairBonusDesc}` : ''}`;
 
             return (
               <div key={member.id} className="v2-crew-slot" title={tooltip}>
-                <V2Sprite id={member.id} size={28} alt={def.name} />
+                <V2Sprite id={member.id} size={24} alt={def.name} />
                 <div className="v2-crew-info">
                   <span className="v2-slot-name" style={{ color: 'var(--v2-ink-main)' }}>
                     {def.name.split(' ')[0]}
@@ -216,7 +225,7 @@ export function LureAndCrewTray({
                       />
                     ))}
                     {pairActive && (
-                      <span className="v2-teal" style={{ fontSize: '0.68rem', marginLeft: 3 }}>
+                      <span className="v2-teal" style={{ fontSize: '0.72rem', marginLeft: 3 }}>
                         Pair
                       </span>
                     )}
@@ -224,7 +233,7 @@ export function LureAndCrewTray({
                   <button
                     type="button"
                     className={`v2-btn v2-btn-sm ${activeReady ? 'v2-btn-blue' : 'v2-btn-ghost'}`}
-                    style={{ padding: '0.14rem 0.34rem', fontSize: '0.56rem' }}
+                    style={{ padding: '0.08rem 0.3rem', fontSize: '0.78rem' }}
                     disabled={!activeReady}
                     onClick={() => onUseCrew(idx)}
                   >
@@ -237,8 +246,8 @@ export function LureAndCrewTray({
 
           {Array.from({ length: emptyCrewCount }, (_, i) => (
             <div key={`empty-crew-${i}`} className="v2-slot-card empty" aria-hidden="true">
-              <span className="v2-dim" style={{ fontSize: '0.72rem', margin: 'auto' }}>
-                Berth
+              <span className="v2-dim" style={{ fontSize: '0.78rem', margin: 'auto' }}>
+                Empty
               </span>
             </div>
           ))}

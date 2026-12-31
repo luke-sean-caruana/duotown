@@ -43,7 +43,8 @@ export function TitleScreenV2({
   const daily = useMemo(() => getDailyChallenge(), []);
   const heatMods = useMemo(() => getHeatModifiers(selectedHeat), [selectedHeat]);
   const activeHeatStep = selectedHeat > 0 ? HEAT_STEPS[selectedHeat - 1] : null;
-  const selectedOrigin = V2_ORIGIN_LIST.find((o) => o.rodId === selectedRodId) ?? V2_ORIGIN_LIST[0];
+  const selectedOrigin =
+    V2_ORIGIN_LIST.find((o) => o.rodId === selectedRodId) ?? V2_ORIGIN_LIST[0];
 
   return (
     <div className="v2-title-screen" data-testid="v2-title-screen">
@@ -51,7 +52,7 @@ export function TitleScreenV2({
         <div className="v2-title-brand">
           <V2Sprite id="ui_rod_gold" size={44} alt="Drowned Ledger crest" />
           <div>
-            <h1 className="v2-title-heading">BAITRO II: THE DROWNED LEDGER</h1>
+            <h1 className="v2-title-heading">Baitro II: The Drowned Ledger</h1>
             <div className="v2-title-sub">
               Choose an angler, set Heat, and settle your account across ten tides.
             </div>
@@ -59,7 +60,7 @@ export function TitleScreenV2({
         </div>
 
         <nav className="v2-title-nav" aria-label="Harbor menus">
-          <button type="button" className="v2-btn v2-btn-pearl" onClick={onOpenGacha}>
+          <button type="button" className="v2-btn" onClick={onOpenGacha}>
             <V2Sprite id="ui_pearl" size={16} />
             Gacha ({profile.pearls})
           </button>
@@ -100,7 +101,9 @@ export function TitleScreenV2({
                 </div>
                 <div>
                   <div className="v2-origin-stat-label">Starting Dread</div>
-                  <div className={`v2-origin-stat-val ${origin.startingDread > 0 ? 'v2-crimson' : ''}`}>
+                  <div
+                    className={`v2-origin-stat-val ${origin.startingDread > 0 ? 'v2-crimson' : ''}`}
+                  >
                     {origin.startingDread}
                   </div>
                 </div>
@@ -116,7 +119,7 @@ export function TitleScreenV2({
       <footer className="v2-panel v2-title-controls">
         <div className="v2-heat-panel">
           <div className="v2-heat-row">
-            <span className="v2-display" style={{ fontSize: '0.74rem' }}>
+            <span className="v2-display" style={{ fontSize: '1.04rem' }}>
               Heat {selectedHeat}
             </span>
             <div className="v2-heat-pips" role="group" aria-label="Heat level">
@@ -132,7 +135,7 @@ export function TitleScreenV2({
                     title={
                       lvl === 0
                         ? 'Standard voyage (no Heat modifiers)'
-                        : `Heat ${lvl}: ${HEAT_STEPS[lvl - 1].name} — ${HEAT_STEPS[lvl - 1].desc}`
+                        : `Heat ${lvl} (${HEAT_STEPS[lvl - 1].name}): ${HEAT_STEPS[lvl - 1].desc}`
                     }
                   >
                     {lvl}
@@ -141,7 +144,10 @@ export function TitleScreenV2({
               })}
             </div>
           </div>
-          <div className="v2-heat-desc" title={activeHeatStep?.desc ?? 'Standard targets and 100 line durability.'}>
+          <div
+            className="v2-heat-desc"
+            title={activeHeatStep?.desc ?? 'Standard targets and 100 line durability.'}
+          >
             {selectedHeat === 0
               ? 'Standard voyage: 100% targets, 100 Line, baseline debt.'
               : `${activeHeatStep?.name}: ${activeHeatStep?.desc} (Targets ×${heatMods.targetScoreMult.toFixed(2)}, Max Line ${heatMods.maxLineDurability})`}
@@ -161,7 +167,7 @@ export function TitleScreenV2({
           {hasSavedRun && (
             <button
               type="button"
-              className="v2-btn v2-btn-gold"
+              className="v2-btn"
               onClick={onContinueRun}
               data-testid="btn-continue-run"
             >

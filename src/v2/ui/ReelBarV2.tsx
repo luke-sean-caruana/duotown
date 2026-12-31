@@ -1,3 +1,4 @@
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { formatKeyCode, type HotkeyMap } from '../../systems/hotkeys';
 import { HOT_DRAG_MAX, HOT_DRAG_MIN } from '../fishing/reelPhysics';
 import type { TackleSkillId } from '../types/ids';
@@ -6,6 +7,7 @@ import type { V2ReelLiveState } from '../types/ui';
 export interface ReelBarV2Props {
   live: V2ReelLiveState;
   anchorFloorProgress: number;
+  inkOpacity?: number;
   hotkeys: HotkeyMap;
   holdToPump: boolean;
   onToggleHoldToPump: () => void;
@@ -22,9 +24,18 @@ function formatCd(sec: number): string {
   return `${Math.ceil(sec)}s`;
 }
 
+function tryCapture(e: ReactPointerEvent<HTMLButtonElement>) {
+  try {
+    e.currentTarget.setPointerCapture(e.pointerId);
+  } catch {
+    // Ignore pointer capture errors on synthetic events
+  }
+}
+
 export function ReelBarV2({
   live,
   anchorFloorProgress,
+  inkOpacity = 0,
   hotkeys,
   holdToPump,
   onToggleHoldToPump,
@@ -42,6 +53,9 @@ export function ReelBarV2({
   const pumpKey = formatKeyCode(hotkeys.reelPump.primary);
 
   const counterPullDir: -1 | 1 = live.fishDir === 1 ? -1 : 1;
+  const isShockActive =
+    unlocks.shockMove &&
+    ((move.activeKind === 'shock' && move.phase !== 'idle') || move.shockStunRemaining > 0);
   const heatPct = Math.round(live.lineHeat * 100);
   const inHotDrag =
     unlocks.heatAndSlack &&
@@ -49,6 +63,19 @@ export function ReelBarV2({
     live.lineHeat >= HOT_DRAG_MIN &&
     live.lineHeat <= HOT_DRAG_MAX;
   const depthPct = Math.round(live.depthAlignment * 100);
+  const depthDelta = live.fishY - live.lineY;
+  const depthLabel = live.inSnagZone
+    ? 'Snag Zone'
+    : depthDelta < -0.06
+      ? 'Depth Up ↑'
+      : depthDelta > 0.06
+        ? 'Depth Down ↓'
+        : `Depth ${depthPct}%`;
+  const depthToneClass = live.inSnagZone
+    ? 'v2-crimson'
+    : Math.abs(depthDelta) > 0.06
+      ? 'v2-gold'
+      : 'v2-teal';
 
   const currentArrow =
     Math.abs(live.currentVx) < 0.01 && Math.abs(live.currentVy) < 0.01
@@ -61,47 +88,69 @@ export function ReelBarV2({
             ? 'Down'
             : 'Up';
 
+  const markerBg = live.snagged
+    ? 'var(--v2-heat)'
+    : live.telegraphing
+      ? live.telegraphKind === 'feint'
+        ? 'var(--v2-pearl)'
+        : 'var(--v2-crimson)'
+      : live.counterPulling
+        ? 'var(--v2-emerald)'
+        : 'var(--v2-gold)';
+
+  const showInkOverlay = unlocks.inkAndHarpoon && move.inkRemaining > 0 && inkOpacity > 0;
+  const hasMechanicsStrip =
+    unlocks.depthAndSnags ||
+    unlocks.heatAndSlack ||
+    unlocks.currentsAndAnchor ||
+    unlocks.lungeParryAndSonar ||
+    isShockActive ||
+    unlocks.inkAndHarpoon;
+
   return (
     <div className="v2-panel v2-reelbar-frame" data-testid="v2-reel-bar">
-      {/* Top Core Row: Fish Lane + Progress + Bail/Hold-to-Pump */}
+      {/* Row 1: Fish Lane (with Tide 7+ Ink Smear) + Progress + Hold-to-Pump / Cut Slack */}
       <div className="v2-reel-top">
         <div className="v2-reel-lane" aria-label="Fish position lane">
           {unlocks.mimicMove && live.mimicDecoyX !== null && (
             <div
-              className="v2-reel-marker decoy"
-              style={{ left: `${Math.round(live.mimicDecoyX * 100)}%` }}
-              title="Mimic decoy"
+              className="v2-reel-marker"
+              style={{
+                left: `${Math.round(live.mimicDecoyX * 100)}%`,
+                background: markerBg,
+              }}
             >
-              ?
+              {live.fishDir === 1 ? '<' : '>'}
             </div>
           )}
           <div
             className="v2-reel-marker"
             style={{
               left: `${Math.round(live.fishX * 100)}%`,
-              background: live.snagged
-                ? 'var(--v2-heat)'
-                : live.telegraphing
-                  ? live.telegraphKind === 'feint'
-                    ? 'var(--v2-pearl)'
-                    : 'var(--v2-crimson)'
-                  : live.counterPulling
-                    ? 'var(--v2-emerald)'
-                    : 'var(--v2-gold)',
+              background: markerBg,
             }}
           >
             {live.fishDir === 1 ? '>' : '<'}
           </div>
+          {showInkOverlay && (
+            <div
+              className="v2-reel-ink-overlay"
+              style={{ opacity: inkOpacity }}
+              data-testid="v2-reel-ink-overlay"
+            >
+              Inked: Sonar [E] or wiggle A/D
+            </div>
+          )}
         </div>
 
         <div className="v2-reel-progress-wrap">
           <div className="v2-progress-meta">
-            <span className="v2-display" style={{ fontSize: '0.66rem' }}>
+            <span className="v2-display" style={{ fontSize: '0.94rem' }}>
               {live.totalStages > 1
                 ? `Stage ${live.stageIndex + 1}/${live.totalStages}`
                 : 'Reel'}
             </span>
-            <span className="v2-display" style={{ fontSize: '0.66rem' }}>
+            <span className="v2-display" style={{ fontSize: '0.94rem' }}>
               {Math.round(live.progress)}%
             </span>
           </div>
@@ -132,7 +181,7 @@ export function ReelBarV2({
           </button>
           <button
             type="button"
-            className="v2-btn v2-btn-sm v2-btn-danger"
+            className="v2-btn v2-btn-sm v2-btn-ghost-danger"
             onClick={onBail}
             title="Cut slack to end the fight safely with minor line wear"
           >
@@ -141,63 +190,16 @@ export function ReelBarV2({
         </div>
       </div>
 
-      {/* Bottom Row: Core Pull/Pump Controls + Progressive Tide 2..9+ Mechanics */}
-      <div className="v2-reel-bottom">
-        <div className="v2-reel-controls">
-          <button
-            type="button"
-            className={`v2-btn v2-btn-sm ${
-              live.playerPull === -1
-                ? 'v2-btn-active'
-                : counterPullDir === -1
-                  ? 'v2-btn-gold'
-                  : ''
-            }`}
-            onPointerDown={() => onPointerPull(-1)}
-            onPointerUp={() => onPointerPull(0)}
-            onPointerLeave={() => onPointerPull(0)}
-          >
-            Pull Left [{pullLeftKey}]
-          </button>
-
-          <button
-            type="button"
-            className={`v2-btn v2-btn-sm ${live.counterPulling ? 'v2-btn-primary' : ''}`}
-            onPointerDown={onPointerPumpDown}
-            onPointerUp={onPointerPumpUp}
-            onPointerLeave={onPointerPumpUp}
-            disabled={live.snagged || live.overheated || move.shockStunRemaining > 0}
-          >
-            Pump [{pumpKey}]
-          </button>
-
-          <button
-            type="button"
-            className={`v2-btn v2-btn-sm ${
-              live.playerPull === 1
-                ? 'v2-btn-active'
-                : counterPullDir === 1
-                  ? 'v2-btn-gold'
-                  : ''
-            }`}
-            onPointerDown={() => onPointerPull(1)}
-            onPointerUp={() => onPointerPull(0)}
-            onPointerLeave={() => onPointerPull(0)}
-          >
-            Pull Right [{pullRightKey}]
-          </button>
-        </div>
-
-        <div className="v2-reel-mechanics">
+      {/* Row 2: Dedicated Wrapping Progressive Mechanics Strip (Never Overlaps Pull/Pump) */}
+      {hasMechanicsStrip && (
+        <div className="v2-reel-mechanics" data-testid="v2-reel-mechanics">
           {/* Tide 2+: 2D Depth & Snag Zones */}
           {unlocks.depthAndSnags && (
             <div
               className="v2-mech-slot"
               title="Match fish depth with W/S or pointer to avoid drain and dodge Snag zones"
             >
-              <span className={live.inSnagZone ? 'v2-crimson' : 'v2-muted'}>
-                {live.inSnagZone ? 'Snag Zone' : `Depth ${depthPct}%`}
-              </span>
+              <span className={depthToneClass}>{depthLabel}</span>
               <span className="v2-mini-bar">
                 <span
                   className="v2-mini-bar-fill"
@@ -213,7 +215,10 @@ export function ReelBarV2({
 
           {/* Tide 3+: Line Heat & Drag Brake */}
           {unlocks.heatAndSlack && (
-            <div className="v2-mech-slot" title="Hold Shift to Brake. Keep Heat in 65-90% for Hot Drag bonus.">
+            <div
+              className="v2-mech-slot"
+              title="Hold Shift to Brake. Keep Heat in 65-90% for Hot Drag bonus."
+            >
               <span className={live.overheated ? 'v2-crimson' : inHotDrag ? 'v2-gold' : 'v2-muted'}>
                 {live.overheated ? 'Overheat' : `Heat ${heatPct}%`}
               </span>
@@ -235,10 +240,15 @@ export function ReelBarV2({
               <button
                 type="button"
                 className={`v2-btn v2-btn-sm ${live.brakeActive ? 'v2-btn-active' : 'v2-btn-ghost'}`}
-                style={{ padding: '0.16rem 0.35rem', fontSize: '0.56rem' }}
-                onPointerDown={() => onPointerBrake(true)}
+                style={{ padding: '0.1rem 0.36rem', fontSize: '0.84rem' }}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  tryCapture(e);
+                  onPointerBrake(true);
+                }}
                 onPointerUp={() => onPointerBrake(false)}
-                onPointerLeave={() => onPointerBrake(false)}
+                onPointerCancel={() => onPointerBrake(false)}
+                onLostPointerCapture={() => onPointerBrake(false)}
               >
                 Brake [Shift]
               </button>
@@ -256,7 +266,7 @@ export function ReelBarV2({
                 className={`v2-btn v2-btn-sm ${
                   skills.anchor.activeRemaining > 0 ? 'v2-btn-blue' : ''
                 }`}
-                style={{ padding: '0.16rem 0.38rem', fontSize: '0.58rem' }}
+                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={skills.anchor.cooldownRemaining > 0}
                 onClick={() => onTriggerSkill('anchor')}
                 title="Anchor [Q]: Lock progress floor and cancel current drift"
@@ -277,7 +287,7 @@ export function ReelBarV2({
               <button
                 type="button"
                 className={`v2-btn v2-btn-sm ${live.parryWindowOpen ? 'v2-btn-gold' : ''}`}
-                style={{ padding: '0.16rem 0.38rem', fontSize: '0.58rem' }}
+                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={lunge.parryWhiffRemaining > 0}
                 onClick={onTriggerParry}
                 title="Parry [F / Right-Click]: Stun Lunges, deflect Shocks, or vent Steam at Tide 9+"
@@ -289,7 +299,7 @@ export function ReelBarV2({
                 className={`v2-btn v2-btn-sm ${
                   skills.sonar.activeRemaining > 0 ? 'v2-btn-blue' : ''
                 }`}
-                style={{ padding: '0.16rem 0.38rem', fontSize: '0.58rem' }}
+                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={skills.sonar.cooldownRemaining > 0}
                 onClick={() => onTriggerSkill('sonar')}
                 title="Sonar [E]: Clear Ink, reveal Mimic decoys, widen Parry window"
@@ -305,23 +315,22 @@ export function ReelBarV2({
           )}
 
           {/* Tide 6+: Shock Status */}
-          {unlocks.shockMove &&
-            (move.activeKind === 'shock' || move.shockStunRemaining > 0) && (
-              <span className="v2-tag v2-tag-cursed">
-                {move.shockStunRemaining > 0 ? 'Shocked' : 'Shock: Neutral'}
-              </span>
-            )}
+          {isShockActive && (
+            <span className="v2-tag v2-tag-cursed" data-testid="v2-shock-tag">
+              {move.shockStunRemaining > 0 ? 'Shocked' : 'Shock: Release!'}
+            </span>
+          )}
 
           {/* Tide 7+: Ink Status & Harpoon [R] */}
           {unlocks.inkAndHarpoon && (
             <div className="v2-mech-slot">
-              {move.inkRemaining > 0 && <span className="v2-tag v2-tag-cursed">Inked</span>}
+              {showInkOverlay && <span className="v2-tag v2-tag-cursed">Inked</span>}
               <button
                 type="button"
                 className={`v2-btn v2-btn-sm ${
                   skills.harpoon.activeRemaining > 0 ? 'v2-btn-blue' : ''
                 }`}
-                style={{ padding: '0.16rem 0.38rem', fontSize: '0.58rem' }}
+                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={skills.harpoon.cooldownRemaining > 0}
                 onClick={() => onTriggerSkill('harpoon')}
                 title="Harpoon [R]: Pin fish in place and burst progress"
@@ -335,11 +344,69 @@ export function ReelBarV2({
               </button>
             </div>
           )}
+        </div>
+      )}
 
-          {/* Tide 8+: Mimic Status */}
-          {unlocks.mimicMove && live.mimicDecoyX !== null && (
-            <span className="v2-tag v2-tag-warn">Mimic</span>
-          )}
+      {/* Row 3: Dedicated Core Pull & Pump Controls */}
+      <div className="v2-reel-bottom">
+        <div className="v2-reel-controls">
+          <button
+            type="button"
+            className={`v2-btn v2-btn-sm ${
+              live.playerPull === -1
+                ? 'v2-btn-active'
+                : !isShockActive && counterPullDir === -1
+                  ? 'v2-btn-gold'
+                  : ''
+            }`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              tryCapture(e);
+              onPointerPull(-1);
+            }}
+            onPointerUp={() => onPointerPull(0)}
+            onPointerCancel={() => onPointerPull(0)}
+            onLostPointerCapture={() => onPointerPull(0)}
+          >
+            Pull Left [{pullLeftKey}]
+          </button>
+
+          <button
+            type="button"
+            className={`v2-btn v2-btn-sm ${!isShockActive && live.counterPulling ? 'v2-btn-primary' : ''}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              tryCapture(e);
+              onPointerPumpDown();
+            }}
+            onPointerUp={onPointerPumpUp}
+            onPointerCancel={onPointerPumpUp}
+            onLostPointerCapture={onPointerPumpUp}
+            disabled={live.snagged || live.overheated || move.shockStunRemaining > 0}
+          >
+            Pump [{pumpKey}]
+          </button>
+
+          <button
+            type="button"
+            className={`v2-btn v2-btn-sm ${
+              live.playerPull === 1
+                ? 'v2-btn-active'
+                : !isShockActive && counterPullDir === 1
+                  ? 'v2-btn-gold'
+                  : ''
+            }`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              tryCapture(e);
+              onPointerPull(1);
+            }}
+            onPointerUp={() => onPointerPull(0)}
+            onPointerCancel={() => onPointerPull(0)}
+            onLostPointerCapture={() => onPointerPull(0)}
+          >
+            Pull Right [{pullRightKey}]
+          </button>
         </div>
       </div>
     </div>
