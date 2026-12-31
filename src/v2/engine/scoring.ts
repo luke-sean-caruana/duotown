@@ -1,4 +1,4 @@
-import type { CatchPerformance, ComboResult, FishFamily, ScoringStep } from '../../types/game';
+import type { CatchPerformance, FishFamily, ScoringStep } from '../../types/game';
 import { detectCombos } from '../../game/scoring';
 import { evaluateHatAndRodEffects, getForcedEdition, isMultBonusSuppressed } from '../../expansion/bossUnlocks';
 import { getLocation, getLure, getTackleMod, getTideChart } from '../content/registry';
@@ -9,6 +9,7 @@ import type { Edition } from '../types/ids';
 import type {
   EffectOp,
   HookPhase,
+  V2ComboResult,
   V2FishSpecies,
   V2MetaProfile,
   V2RunState,
@@ -23,7 +24,8 @@ export interface CatchInput {
   species: V2FishSpecies;
   weightKg: number;
   edition: Edition;
-  performance: CatchPerformance;
+  performance: CatchPerformance & { isChampion?: boolean };
+  isChampion?: boolean;
   echoActive?: boolean;
   waterMatchedBait?: boolean;
   aberrant?: boolean;
@@ -75,27 +77,44 @@ export function catchContext(input: CatchInput): EvalContext {
       dread: r.narrative.dread,
       debtOwed: r.debt.principal,
     },
-    luckyPower: equipped.filter((x) => x.id === 'lucky_clover').length,
+    luckyPower: countLuckyLures(r),
     rng: input.rng ?? makeLocalRng(0),
   };
 }
-function combos(r: V2RunState, s: V2FishSpecies, c: EvalContext) {
+function countLuckyLures(r: V2RunState) {
+  const slots = r.lures.slice(0, lureLimit(r));
+  function hasLuck(i: number, visited: number[]): boolean {
+    const lure = slots[i];
+    if (!lure || lure.rusted || visited.includes(i)) return false;
+    return getLure(lure.id).rules.some(
+      (rule) =>
+        rule.tags?.includes('lucky_power') ||
+        (rule.phase === 'score_lure' &&
+          rule.when.kind === 'always' &&
+          rule.ops.some(
+            (op) => op.op === 'copy_slot' && hasLuck(i + (op.target === 'left' ? -1 : 1), [...visited, i]),
+          )),
+    );
+  }
+  return slots.filter((_, i) => hasLuck(i, [])).length;
+}
+function combos(r: V2RunState, s: V2FishSpecies, c: EvalContext): V2ComboResult[] {
   // The frozen v1 combo API only compares IDs and never indexes the v1 catalog.
-  const result = detectCombos(
+  const result: V2ComboResult[] = detectCombos(
     r.livewell as Parameters<typeof detectCombos>[0],
     { speciesId: s.id, family: s.family, rarity: s.rarity, weightKg: c.weightKg } as Parameters<
       typeof detectCombos
     >[1],
   );
   function add(
-    id: string,
+    id: V2ComboResult['id'],
     name: string,
     scoreBonus: number,
     multBonus: number,
     multFactor: number,
     shortDesc: string,
   ) {
-    result.push({ id: id as ComboResult['id'], name, scoreBonus, multBonus, multFactor, shortDesc });
+    result.push({ id, name, scoreBonus, multBonus, multFactor, shortDesc });
   }
   if (c.traits.some((t) => r.livewell.filter((x) => x.traits.includes(t)).length >= 2))
     add('trait_pack', 'Trait Pack', 35, 3, 1, 'Three fish share a trait');
@@ -261,12 +280,7 @@ export function scoreCatch(input: CatchInput) {
           case 'dread_add':
             effects.push({
               ...op,
-              value:
-                src.type === 'mod' && op.value > 0
-                  ? 2
-                  : src.type === 'curse'
-                    ? rollFraction(op.value * curseScale)
-                    : op.value,
+              value: src.type === 'curse' ? rollFraction(op.value * curseScale) : op.value,
             });
             break;
           default:
@@ -287,7 +301,7 @@ export function scoreCatch(input: CatchInput) {
     }
     const visited = [...path, i];
     apply(getLure(l.id), 'score_lure', i, visited, depth);
-    if (copy) return;
+    if (copy || depth > 0) return;
     for (const id of l.sockets)
       apply({ ...getTackleMod(id), type: 'mod' }, 'score_lure', i, visited, depth, 1 + tank.socket_power);
     if (l.corrupted) emit('lure', l.instanceId, 'Corruption', 0, 0, 1.4);
@@ -357,6 +371,9 @@ export function scoreCatch(input: CatchInput) {
     gear.pearlDelta,
   );
   for (const src of all) apply(src, 'score_finisher');
+  if (input.isChampion ?? p.isChampion) emit('skill', 'champion_haul', 'Champion Bonus', 0, 0, 1.35, 0, 1);
+  if (r.tide === 10 && r.bossFight && r.narrative.flags.includes('angler_clues_seen'))
+    emit('skill', 'angler_clues_seen', 'Angler Clues', 0, 0, 1.2);
   if (c.flags.waterMatched) emit('skill', 'water_match', 'Matched Bait', 0, 0, 1.25);
   if (p.castTier === 3) emit('skill', 'trophy', 'Trophy Cast', 0, 0, 1.25);
   if (c.edition === 'polychrome') emit('edition', 'polychrome', 'Polychrome', 0, 0, 1.35);
@@ -375,19 +392,17 @@ export function scoreCatch(input: CatchInput) {
         rng: c.rng,
       })
     : null;
-  // Release non-boss quota in stages. Earlier misses never reduce the points
-  // available on the last cast, and a short rod can always finish its quota.
   const node = r.chart.nodes.find((x) => x.id === r.activeNodeId);
-  const stages = Math.min(r.maxCasts, node?.kind === 'fishing_standard' ? 3 : 4);
+  const ordinaryWater = node?.kind === 'fishing_standard' || node?.kind === 'fishing_choppy';
   const quota =
-    node?.targetScore && !hit && c.castIndex > 0 && c.castIndex < stages
-      ? Math.max(0, Math.ceil((r.targetScore * c.castIndex) / stages) - r.roundScore)
+    ordinaryWater && !hit && c.castIndex === 1 && !c.isLastCast
+      ? Math.ceil(r.targetScore * 0.65)
       : Infinity;
   if (totalPoints > quota)
     steps.push({
       sourceType: 'skill',
       sourceId: 'quota',
-      label: `Quota after cast ${c.castIndex} of ${stages} · +${quota} points`,
+      label: `First cast quota · +${quota} points`,
       runningScore: score,
       runningMult: mult,
     });

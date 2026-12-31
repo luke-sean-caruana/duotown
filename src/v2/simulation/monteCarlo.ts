@@ -7,13 +7,20 @@ const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
 export function summarize(rows: Result[]) {
   const groups = (Object.keys(policies) as Policy[]).map((policy) => {
     const runs = rows.filter((x) => x.policy === policy);
-    const wins = runs.filter((x) => x.won);
+    const wins = runs.filter((x) => x.won && !x.invalid);
+    const coverage = { debtPayments: 0, amendments: 0, merges: 0, tankDrafts: 0, saltCleanses: 0 };
+    for (const key of Object.keys(coverage) as (keyof typeof coverage)[])
+      coverage[key] = runs.reduce((sum, x) => sum + x.coverage[key], 0);
     return {
       policy,
       count: runs.length,
-      winRate: mean(runs.map((x) => Number(x.won))),
+      coverage,
+      meanActivePlaySeconds: mean(runs.map((x) => x.activePlaySeconds)),
+      meanTotalSeconds: mean(runs.map((x) => x.totalSeconds)),
+      winRate: wins.length / runs.length,
       winMinutes: wins.length ? mean(wins.map((x) => x.minutes)) : null,
-      castsPerNode: runs.reduce((sum, x) => sum + x.casts, 0) / runs.reduce((sum, x) => sum + x.fishingNodes, 0),
+      castsPerNode:
+        runs.reduce((sum, x) => sum + x.casts, 0) / runs.reduce((sum, x) => sum + x.fishingNodes, 0),
       meanMinutes: mean(runs.map((x) => x.minutes)),
       meanTide: mean(runs.map((x) => x.tide)),
       meanCatches: mean(runs.map((x) => x.catches)),
@@ -28,6 +35,7 @@ export function summarize(rows: Result[]) {
     zeroInvalidStates: rows.every((x) => !x.invalid),
     equalSamples: groups.every((g) => g.count === skilled.count && g.count > 0),
     finiteDuration: rows.every((x) => Number.isFinite(x.minutes) && x.minutes > 0),
+    activeTimeBounds: rows.every((x) => x.activePlaySeconds >= 0 && x.activePlaySeconds <= x.totalSeconds),
     boundedCommands: rows.every((x) => x.commands > 0 && x.commands < 40000),
     catchAccounting: rows.every((x) => x.catches + x.snaps <= x.casts),
     campaignBounds: rows.every((x) => x.tide >= 1 && x.tide <= 10),
@@ -42,7 +50,9 @@ export function summarize(rows: Result[]) {
   return {
     groups,
     checks,
-    failures: rows.filter((x) => x.invalid).map((x) => ({ seed: x.seed, policy: x.policy, error: x.invalid })),
+    failures: rows
+      .filter((x) => x.invalid)
+      .map((x) => ({ seed: x.seed, rodId: x.rodId, policy: x.policy, error: x.invalid })),
   };
 }
 export function runMonteCarlo(count = 100, firstSeed = 0) {

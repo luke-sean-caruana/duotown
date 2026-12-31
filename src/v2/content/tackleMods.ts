@@ -527,10 +527,13 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
         id: 'coat_ichor_xmult',
         phase: 'score_lure',
         when: { kind: 'rarity_at_least', min: 'rare' },
-        ops: [
-          { op: 'mult_x', value: 1.3 },
-          { op: 'dread_add', value: 3 },
-        ],
+        ops: [{ op: 'mult_x', value: 1.3 }],
+      },
+      {
+        id: 'coat_ichor_dread',
+        phase: 'score_lure',
+        when: { kind: 'always' },
+        ops: [{ op: 'dread_add', value: 3 }],
       },
       {
         id: 'coat_ichor_wear',

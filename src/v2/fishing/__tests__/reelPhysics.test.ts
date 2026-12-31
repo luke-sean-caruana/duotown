@@ -116,6 +116,12 @@ describe('progressive unlocks', () => {
     expect(getMechanicRevealCaption(10)).toBeNull();
   });
 
+  it('shows the Brake key and the actual Hot Drag range', () => {
+    expect([HOT_DRAG_MIN, HOT_DRAG_MAX]).toEqual([0.6, 0.9]);
+    expect(MECHANIC_REVEAL_CAPTIONS.heatAndSlack).toContain('Brake [Shift]');
+    expect(MECHANIC_REVEAL_CAPTIONS.heatAndSlack).toContain('60–90%');
+  });
+
   it('names the real Tackle Skill keys Q/E/R in reveal captions (never 1/2/3)', () => {
     expect(MECHANIC_REVEAL_CAPTIONS.currentsAndAnchor).toContain('Anchor [Q]');
     expect(MECHANIC_REVEAL_CAPTIONS.lungeParryAndSonar).toContain('Sonar [E]');
@@ -733,6 +739,36 @@ describe('Audit 2 fixes: heat & brake, parry, hold-to-pump, sonar, steam, ink, p
     const parried = stepV2Reel(s, DT, stepInput({ parryPressed: true }), config, MID);
     expect(parried.lunge.phase).toBe('stunned');
     expect(parried.parryCount).toBe(1);
+  });
+
+  it('reports the charge of the most imminent warning to the canvas', () => {
+    const config = makeConfig({ tide: 9, creatureMoves: ['shock'] });
+    const state = makeState({ riptideTelegraphRemaining: 0.4 }, config);
+    expect(toV2ReelLiveState(state, 0, config).warningProgress).toBeCloseTo(0.5);
+    state.move = { ...state.move, phase: 'telegraph', activeKind: 'shock', phaseRemaining: 0.175 };
+    expect(toV2ReelLiveState(state, 0, config).warningProgress).toBeCloseTo(0.75);
+  });
+
+  it('buffers the first held press until exactly 0.20s without charging for a wrong pull', () => {
+    expect(HOLD_PUMP_COOLDOWN).toBe(0.2);
+    const config = makeConfig({ tide: 3 });
+    const start = makeState({ elapsed: 1.10, lastPumpElapsed: 1, progress: 40 }, config);
+    const held = stepInput({ holdToPump: true });
+    const queued = stepV2Reel(start, 0.05, { ...held, pumpPressed: true }, config, MID);
+    expect(queued.bufferedPumpRemaining).toBe(PUMP_BUFFER_TIME);
+    expect(queued.validPumps).toBe(0);
+    // Subsequent frames may omit the option supplied on the original press.
+    const early = stepV2Reel(queued, 0.04, stepInput(), config, MID);
+    expect(early.validPumps).toBe(0);
+    const fired = stepV2Reel(queued, 0.05, stepInput(), config, MID);
+    expect(fired.validPumps).toBe(1);
+    expect(fired.bufferedPumpRemaining).toBe(0);
+
+    const wrong = stepV2Reel(queued, 0.05, { ...held, pull: 1 }, config, MID);
+    const idle = stepV2Reel({ ...queued, bufferedPumpRemaining: 0 }, 0.05, { ...held, pull: 1 }, config, MID);
+    expect(wrong.wrongPumps).toBe(0);
+    expect(wrong.progress).toBe(idle.progress);
+    expect(wrong.lineHeat).toBe(idle.lineHeat);
   });
 
   it('Hold-to-Pump on a wrong or neutral pull is skipped without slip, heat, or wrongPumps', () => {

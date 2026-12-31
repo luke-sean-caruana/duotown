@@ -21,7 +21,7 @@ import {
 import { getDailyChallenge } from '../../systems/seededRng';
 import type { ArtSpriteId, CastTier, GachaPullResult } from '../../types/game';
 import { soundEngine, type SoundBus, type SoundCue } from '../audio/soundEngine';
-import { V2_FISH_BY_ID, V2_LURE_BY_ID } from '../content/registry';
+import { V2_BAIT_BY_ID, V2_FISH_BY_ID, V2_LURE_BY_ID } from '../content/registry';
 import {
   dispatchV2,
   legalV2Actions,
@@ -41,6 +41,7 @@ import type {
   CrewId,
   HeatLevel,
   RodId,
+  V2BaitId,
   V2FishId,
 } from '../types/ids';
 import type {
@@ -187,6 +188,7 @@ export function V2App() {
 
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>(null);
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('aquarium');
+  const [selectedLureId, setSelectedLureId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<WhisperToast[]>([]);
   const [lastGachaResults, setLastGachaResults] = useState<GachaPullResult[]>([]);
   const [activeMechanicBanner, setActiveMechanicBanner] = useState<ReelMechanicKey | null>(null);
@@ -208,6 +210,7 @@ export function V2App() {
   stateRef.current = gameState;
   const toastIdRef = useRef(1);
   const audioStartedRef = useRef(false);
+  const audioStartingRef = useRef(false);
 
   const pushToast = useCallback((text: string, tone: 'gold' | 'red' | 'blue') => {
     const id = toastIdRef.current++;
@@ -218,9 +221,20 @@ export function V2App() {
   }, []);
 
   const ensureAudioStarted = useCallback(() => {
-    if (audioStartedRef.current) return;
-    audioStartedRef.current = true;
-    void soundEngine.start();
+    if (audioStartedRef.current || audioStartingRef.current) return;
+    audioStartingRef.current = true;
+    Promise.resolve(soundEngine.start())
+      .then((started) => {
+        if (started !== false) {
+          audioStartedRef.current = true;
+        }
+      })
+      .catch(() => {
+        // Retry on next user gesture if audio context resume fails
+      })
+      .finally(() => {
+        audioStartingRef.current = false;
+      });
   }, []);
 
   const handleEngineEvents = useCallback(
@@ -232,9 +246,13 @@ export function V2App() {
           pushToast(`${evt.name} (+${formatPearls(evt.pearls)})`, 'gold');
           soundEngine.play('stinger', 0.8);
         } else if (evt.type === 'sfx') {
-          const cue = evt.cue as SoundCue;
-          if (VALID_SOUND_CUES.has(cue)) {
-            soundEngine.play(cue, evt.value ?? 1);
+          if (evt.cue === 'catch') {
+            soundEngine.play('stinger', evt.value ?? 0.65);
+          } else {
+            const cue = evt.cue as SoundCue;
+            if (VALID_SOUND_CUES.has(cue)) {
+              soundEngine.play(cue, evt.value ?? 1);
+            }
           }
         } else if (evt.type === 'phase_change') {
           if (evt.phaseKind === 'victory' || evt.phaseKind === 'gameover') {
@@ -254,6 +272,17 @@ export function V2App() {
       if (result.ok) {
         stateRef.current = result.state;
         setGameState(result.state);
+
+        if (command.type === 'fishing.start_cast') {
+          soundEngine.play('cast', 0.9);
+        }
+        if (
+          prevState.session &&
+          result.state.session &&
+          result.state.session.run.snapCount > prevState.session.run.snapCount
+        ) {
+          soundEngine.play('snap', 0.95);
+        }
 
         // Throttle persistence: NEVER save on 60fps tick commands
         const isTick =
@@ -292,6 +321,15 @@ export function V2App() {
     },
     [ensureAudioStarted, handleEngineEvents],
   );
+
+  // Dispose WebAudio resources cleanly on unmount
+  useEffect(() => {
+    return () => {
+      audioStartedRef.current = false;
+      audioStartingRef.current = false;
+      void soundEngine.dispose();
+    };
+  }, []);
 
   // Persist latest state cleanly on tab close / reload
   useEffect(() => {
@@ -390,6 +428,9 @@ export function V2App() {
       seed: daily.seed,
       heat: selectedHeat,
       dailyTargetMult: daily.targetMult,
+      startingMoneyBonus: daily.startingMoneyBonus,
+      startingPearlsBonus: daily.startingPearlsBonus,
+      startingLureId: daily.startingLureId,
     });
     if (res.ok) setOnTitle(false);
   };
@@ -489,6 +530,29 @@ export function V2App() {
     phase.kind === 'victory' ||
     phase.kind === 'gameover';
 
+  // Dynamic per-bait gating matching engine legality in fishing.ts and shop
+  const canUseBaitItem = useCallback(
+    (baitId: V2BaitId): boolean => {
+      if (!run || modalBlockingInput) return false;
+      const def = V2_BAIT_BY_ID[baitId];
+      const usableLimit = Math.max(0, run.lureSlots - run.debt.lockedLureSlots);
+      const hasActiveLure = run.lures.slice(0, usableLimit).some((l) => !l.rusted);
+      if (phase.kind === 'fishing' && phase.stage.kind === 'idle') {
+        if (def.targetable === 'lure' && baitId !== 'clone_jar') return hasActiveLure;
+        return true;
+      }
+      if (phase.kind === 'shop') {
+        return (
+          def.targetable === 'market' ||
+          def.targetable === 'instant' ||
+          (def.targetable === 'lure' && (baitId === 'clone_jar' || hasActiveLure))
+        );
+      }
+      return false;
+    },
+    [modalBlockingInput, phase, run],
+  );
+
   // Dynamic per-ability crew gating matching engine legality in fishing.ts
   const canUseCrewMember = useCallback(
     (crewId: CrewId): boolean => {
@@ -551,6 +615,7 @@ export function V2App() {
         <div className="v2-shell">
           <SidebarHud
             run={run}
+            phaseKind={phase.kind}
             displayScore={displayScore}
             displayMult={displayMult}
             canUseChum={isFishingIdle}
@@ -611,6 +676,11 @@ export function V2App() {
                   run={run}
                   profile={gameState.profile}
                   shop={phase.shop}
+                  selectedLureId={selectedLureId}
+                  onSelectLure={setSelectedLureId}
+                  onUseBait={(slotIdx, targetInstanceId) =>
+                    dispatchCommand({ type: 'fishing.use_bait', slotIdx, targetInstanceId })
+                  }
                   onBuyOffer={(offerId) => dispatchCommand({ type: 'shop.buy', offerId })}
                   onRecruitCrew={(crewId) => dispatchCommand({ type: 'shop.recruit_crew', crewId })}
                   onReroll={() => dispatchCommand({ type: 'shop.reroll' })}
@@ -655,10 +725,14 @@ export function V2App() {
 
             <LureAndCrewTray
               run={run}
-              canUseBait={isFishingIdle}
+              selectedLureId={selectedLureId}
+              onSelectLure={setSelectedLureId}
+              canUseBait={canUseBaitItem}
               canUseCrew={canUseCrewMember}
               canManageLures={canManageLures}
-              onUseBait={(slotIdx) => dispatchCommand({ type: 'fishing.use_bait', slotIdx })}
+              onUseBait={(slotIdx, targetInstanceId) =>
+                dispatchCommand({ type: 'fishing.use_bait', slotIdx, targetInstanceId })
+              }
               onUseCrew={(crewIdx) => dispatchCommand({ type: 'fishing.use_crew', crewIdx })}
               onReorderLures={(fromIdx, toIdx) =>
                 dispatchCommand({ type: 'shop.reorder_lures', fromIdx, toIdx })
@@ -679,6 +753,10 @@ export function V2App() {
           onSetAquariumSlot={(slotIdx, speciesId) =>
             dispatchCommand({ type: 'meta.set_aquarium', slotIdx, speciesId })
           }
+          onEquipCharm={(charmId, slotIdx) =>
+            dispatchCommand({ type: 'meta.equip_charm', charmId, slotIdx })
+          }
+          onMarkLogRead={() => dispatchCommand({ type: 'narrative.mark_log_read' })}
           onClose={() => setActiveOverlay(null)}
         />
       ) : activeOverlay === 'menu' ? (
@@ -709,6 +787,9 @@ export function V2App() {
           profile={gameState.profile}
           lastResults={lastGachaResults}
           onPull={handlePullGacha}
+          onEquipCharm={(charmId, slotIdx) =>
+            dispatchCommand({ type: 'meta.equip_charm', charmId, slotIdx })
+          }
           onClose={() => setActiveOverlay(null)}
         />
       ) : run && phase.kind === 'encounter_clear' ? (
@@ -752,6 +833,7 @@ export function V2App() {
           onRespool={(paidUpgrade) => dispatchCommand({ type: 'drydock.respool', paidUpgrade })}
           onShoreLeave={() => dispatchCommand({ type: 'drydock.shore_leave' })}
           onExpandHold={() => dispatchCommand({ type: 'drydock.expand_hold' })}
+          onCleanseSaltMark={() => dispatchCommand({ type: 'drydock.cleanse_salt_mark' })}
           onLeave={() => dispatchCommand({ type: 'drydock.leave' })}
         />
       ) : run && phase.kind === 'limp_home' ? (

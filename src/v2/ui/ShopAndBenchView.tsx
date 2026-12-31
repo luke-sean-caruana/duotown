@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   findMergeRecipe,
   V2_AMENDMENT_BY_ID,
+  V2_BAIT_BY_ID,
   V2_CREW_BY_ID,
   V2_CURSE_BY_ID,
   V2_FAMILY_LABELS,
@@ -11,16 +12,27 @@ import {
   V2_RELIC_BY_ID,
   V2_TACKLE_MOD_BY_ID,
 } from '../content/registry';
-import { FACTION_NAMES, getNpcBark, NPCS } from '../narrative/npcs';
-import type { CrewId, CurseId, TackleModId } from '../types/ids';
+import {
+  collectBarks,
+  FACTION_NAMES,
+  NPCS,
+  type NpcBark,
+  type NpcBarkContext,
+} from '../narrative/npcs';
+import type { CrewId, CurseId, NpcId, TackleModId, V2BaitId } from '../types/ids';
 import type { V2MetaProfile, V2RunState, V2ShopState } from '../types/state';
 import type { ShopRightTab } from '../types/ui';
 import { V2Sprite } from './V2Sprite';
+
+const LURE_TARGET_BAITS = new Set<V2BaitId>(['polishing_cloth', 'forge_spark', 'corrupt_ichor']);
 
 export interface ShopAndBenchViewProps {
   run: V2RunState;
   profile: V2MetaProfile;
   shop: V2ShopState;
+  selectedLureId?: string | null;
+  onSelectLure?: (instanceId: string | null) => void;
+  onUseBait?: (slotIdx: number, targetInstanceId?: string) => void;
   onBuyOffer: (offerId: string) => void;
   onRecruitCrew: (crewId: CrewId) => void;
   onReroll: () => void;
@@ -48,10 +60,26 @@ function formatPearls(count: number): string {
   return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
 }
 
+function selectRotatingNpcBark(
+  npcId: NpcId,
+  ctx: NpcBarkContext,
+  seed: number,
+): NpcBark | null {
+  const pool = collectBarks(npcId, ctx);
+  if (pool.length === 0) return null;
+  const maxWeight = Math.max(...pool.map((p) => p.weight));
+  const prioritized = maxWeight >= 3 ? pool.filter((p) => p.weight >= maxWeight) : pool;
+  const idx = ((seed % prioritized.length) + prioritized.length) % prioritized.length;
+  return prioritized[idx]?.bark ?? pool[0].bark;
+}
+
 export function ShopAndBenchView({
   run,
   profile,
   shop,
+  selectedLureId: controlledSelectedLureId,
+  onSelectLure,
+  onUseBait,
   onBuyOffer,
   onRecruitCrew,
   onReroll,
@@ -68,19 +96,25 @@ export function ShopAndBenchView({
   onLeaveShop,
 }: ShopAndBenchViewProps) {
   const [rightTab, setRightTab] = useState<ShopRightTab>('market');
-  const [selectedLureId, setSelectedLureId] = useState<string | null>(
+  const [internalSelectedLureId, setInternalSelectedLureId] = useState<string | null>(
     run.lures[0]?.instanceId ?? null,
   );
 
+  const activeSelectedLureId =
+    controlledSelectedLureId !== undefined ? controlledSelectedLureId : internalSelectedLureId;
+  const setSelectedLureId = (id: string | null) => {
+    if (onSelectLure) onSelectLure(id);
+    else setInternalSelectedLureId(id);
+  };
+
   const selectedLure =
-    run.lures.find((l) => l.instanceId === selectedLureId) ?? run.lures[0] ?? null;
+    run.lures.find((l) => l.instanceId === activeSelectedLureId) ?? run.lures[0] ?? null;
 
   const loc = V2_LOCATION_BY_ID[run.chart.selectedLocationId];
   const recruitedIds = useMemo(() => new Set(run.crew.map((c) => c.id)), [run.crew]);
 
-  // Deterministic NPC bark from Old Marrow
-  const marrowBark = useMemo(() => {
-    const ctx = {
+  const barkCtx = useMemo<NpcBarkContext>(
+    () => ({
       originId: run.rodId,
       hatId: run.equippedHatId,
       dread: run.narrative.dread,
@@ -89,23 +123,44 @@ export function ShopAndBenchView({
       money: run.money,
       lastRun: profile.lastRunSummary,
       flags: run.narrative.flags,
-    };
-    return (
-      (run.narrative.dreadTier >= 2 ? getNpcBark('marrow', ctx, 'dread') : null) ??
-      getNpcBark('marrow', ctx, 'debt') ??
-      getNpcBark('marrow', ctx, 'origin')
-    );
-  }, [
-    profile.lastRunSummary,
-    run.debt.currentTideDue,
-    run.debt.principal,
-    run.equippedHatId,
-    run.money,
-    run.narrative.dread,
-    run.narrative.dreadTier,
-    run.narrative.flags,
-    run.rodId,
-  ]);
+    }),
+    [
+      profile.lastRunSummary,
+      run.debt.currentTideDue,
+      run.debt.principal,
+      run.equippedHatId,
+      run.money,
+      run.narrative.dread,
+      run.narrative.flags,
+      run.rodId,
+    ],
+  );
+
+  const barkSeed = run.tide + shop.rerollsUsed;
+  const marrowBark = useMemo(
+    () => selectRotatingNpcBark('marrow', barkCtx, barkSeed),
+    [barkCtx, barkSeed],
+  );
+  const finchBark = useMemo(
+    () => selectRotatingNpcBark('finch', barkCtx, barkSeed + 1),
+    [barkCtx, barkSeed],
+  );
+  const magsBark = useMemo(
+    () => selectRotatingNpcBark('mags', barkCtx, barkSeed + 2),
+    [barkCtx, barkSeed],
+  );
+  const oonaBark = useMemo(
+    () => selectRotatingNpcBark('oona', barkCtx, barkSeed + 3),
+    [barkCtx, barkSeed],
+  );
+
+  const benchTargetBaits = useMemo(
+    () =>
+      run.baits
+        .map((baitId, slotIdx) => ({ baitId, slotIdx }))
+        .filter((item) => LURE_TARGET_BAITS.has(item.baitId)),
+    [run.baits],
+  );
 
   // Detect valid Mythic merge pairs currently owned in run.lures
   const mergeCandidates = useMemo(() => {
@@ -208,7 +263,7 @@ export function ShopAndBenchView({
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
-                    className={`v2-btn v2-btn-sm ${!offer.sold && affordable ? 'v2-btn-gold' : ''}`}
+                    className="v2-btn v2-btn-sm"
                     disabled={offer.sold || !affordable}
                     onClick={() => onBuyOffer(offer.offerId)}
                   >
@@ -251,9 +306,9 @@ export function ShopAndBenchView({
                 type="button"
                 className="v2-btn v2-btn-sm v2-btn-ghost-danger"
                 onClick={onTakeLoan}
-                title="Borrow $12 cash now; adds $18 to Syndicate principal and +5 Dread"
+                title="Borrow +$15 cash now; adds +$25 principal and +8 Dread"
               >
-                Loan Shark (+$12)
+                Loan Shark (+$15)
               </button>
             )}
           </div>
@@ -290,20 +345,28 @@ export function ShopAndBenchView({
         {/* MARKET TAB */}
         {rightTab === 'market' && (
           <div className="v2-scroll v2-tab-body">
+            {finchBark && (
+              <div className="v2-npc-bark">
+                <V2Sprite id={NPCS.finch.spriteId} size={28} alt={NPCS.finch.name} />
+                <span>
+                  <strong className="v2-teal">{NPCS.finch.name}: </strong>“{finchBark.text}”
+                </span>
+              </div>
+            )}
+
             <div className="v2-list-row">
               <div>
-                <div className="v2-display" style={{ fontSize: '1.02rem' }}>
-                  {loc.name} Fish Market
+                <div className="v2-display" style={{ fontSize: '0.98rem' }}>
+                  {loc.name} Demand
                 </div>
                 <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
-                  High demand: {V2_FAMILY_LABELS[loc.marketDemandFamily]} (×
-                  {loc.marketPriceMult.toFixed(2)})
+                  {V2_FAMILY_LABELS[loc.marketDemandFamily]} (×{loc.marketPriceMult.toFixed(2)})
                 </div>
               </div>
               {run.iceHold.length > 0 && (
                 <button
                   type="button"
-                  className="v2-btn v2-btn-sm v2-btn-gold"
+                  className="v2-btn v2-btn-sm"
                   onClick={onSellAllHold}
                 >
                   Sell All (${totalHoldValue})
@@ -314,7 +377,7 @@ export function ShopAndBenchView({
             {run.iceHold.length === 0 ? (
               <div className="v2-well" style={{ padding: '0.8rem', color: 'var(--v2-ink-muted)' }}>
                 Pack fish after clearing a blind to sell them here for extra cash or release them
-                for Pearls.
+                for -5 Dread (+1 Pearl for Mythics).
               </div>
             ) : (
               run.iceHold.map((fish) => (
@@ -333,17 +396,18 @@ export function ShopAndBenchView({
                   <div className="v2-list-actions">
                     <button
                       type="button"
-                      className="v2-btn v2-btn-sm v2-btn-gold"
+                      className="v2-btn v2-btn-sm"
                       onClick={() => onSellHoldFish(fish.uid)}
                     >
                       Sell ${fish.baseSellPrice}
                     </button>
                     <button
                       type="button"
-                      className="v2-btn v2-btn-sm"
+                      className="v2-btn v2-btn-sm v2-btn-ghost"
                       onClick={() => onReleaseHoldFish(fish.uid)}
+                      title="Release (-5 Dread; +1 Pearl for Mythics)"
                     >
-                      +{formatPearls(fish.pearlValue)}
+                      {fish.rarity === 'mythic' ? 'Release (+1 Pearl)' : 'Release (-5 Dread)'}
                     </button>
                   </div>
                 </div>
@@ -355,6 +419,15 @@ export function ShopAndBenchView({
         {/* TACKLE BENCH TAB */}
         {rightTab === 'tackle' && (
           <div className="v2-scroll v2-tab-body">
+            {oonaBark && (
+              <div className="v2-npc-bark">
+                <V2Sprite id={NPCS.oona.spriteId} size={28} alt={NPCS.oona.name} />
+                <span>
+                  <strong className="v2-pearl">{NPCS.oona.name}: </strong>“{oonaBark.text}”
+                </span>
+              </div>
+            )}
+
             {/* 1. Socket / Unsocket Mods */}
             <div className="v2-display v2-teal" style={{ fontSize: '1.02rem' }}>
               Socket Tackle Mods
@@ -417,6 +490,38 @@ export function ShopAndBenchView({
                   </div>
                 )}
 
+                {selectedLure && benchTargetBaits.length > 0 && onUseBait && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
+                    {benchTargetBaits.map(({ baitId, slotIdx }) => {
+                      const bait = V2_BAIT_BY_ID[baitId];
+                      return (
+                        <div key={`${baitId}-${slotIdx}`} className="v2-list-row">
+                          <div className="v2-list-main">
+                            <V2Sprite id={baitId} size={22} alt={bait.name} />
+                            <div>
+                              <div className="v2-display" style={{ fontSize: '0.96rem' }}>
+                                {bait.name}
+                              </div>
+                              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                                {bait.shortDesc}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="v2-btn v2-btn-sm"
+                            disabled={selectedLure.rusted}
+                            onClick={() => onUseBait(slotIdx, selectedLure.instanceId)}
+                            title={`Apply ${bait.name} to ${V2_LURE_BY_ID[selectedLure.id].name}`}
+                          >
+                            Apply
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {run.looseMods.length > 0 && selectedLure && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
                     {run.looseMods.map((modId, idx) => {
@@ -437,7 +542,7 @@ export function ShopAndBenchView({
                           </div>
                           <button
                             type="button"
-                            className="v2-btn v2-btn-sm v2-btn-blue"
+                            className="v2-btn v2-btn-sm"
                             disabled={!hasRoom}
                             onClick={() => onSocketMod(selectedLure.instanceId, modId)}
                           >
@@ -480,7 +585,7 @@ export function ShopAndBenchView({
                     </div>
                     <button
                       type="button"
-                      className="v2-btn v2-btn-sm v2-btn-pearl"
+                      className="v2-btn v2-btn-sm"
                       disabled={run.pearls < pearlCost}
                       onClick={() => onMergeLures(pair.leftId, pair.rightId)}
                     >
@@ -524,9 +629,10 @@ export function ShopAndBenchView({
                     <button
                       type="button"
                       className="v2-btn v2-btn-sm v2-btn-ghost-danger"
+                      disabled={run.money < 6}
                       onClick={() => onCleanseCurse(curseId)}
                     >
-                      Cleanse
+                      Cleanse ($6)
                     </button>
                   </div>
                 );
@@ -538,6 +644,15 @@ export function ShopAndBenchView({
         {/* TAVERN CREW TAB */}
         {rightTab === 'tavern' && (
           <div className="v2-scroll v2-tab-body">
+            {magsBark && (
+              <div className="v2-npc-bark">
+                <V2Sprite id={NPCS.mags.spriteId} size={28} alt={NPCS.mags.name} />
+                <span>
+                  <strong className="v2-gold">{NPCS.mags.name}: </strong>“{magsBark.text}”
+                </span>
+              </div>
+            )}
+
             {shop.crewOffers.length === 0 ? (
               <div className="v2-well" style={{ padding: '0.7rem', color: 'var(--v2-ink-muted)' }}>
                 No crew available at this port.
@@ -577,7 +692,7 @@ export function ShopAndBenchView({
                     </div>
                     <button
                       type="button"
-                      className={`v2-btn v2-btn-sm ${canHire ? 'v2-btn-gold' : ''}`}
+                      className="v2-btn v2-btn-sm"
                       disabled={!canHire}
                       onClick={() => onRecruitCrew(crewId)}
                     >

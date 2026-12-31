@@ -1,7 +1,7 @@
 // Pure data-driven ModifierRule evaluator and PhysicsMod aggregator.
 
 import { RARITY_ORDER } from '../../data/fish';
-import type { CastTier, ComboResult, Edition, Rarity } from '../../types/game';
+import type { CastTier, Edition, Rarity } from '../../types/game';
 import type { FishTrait, V2FishFamily, WaterType } from '../types/ids';
 import type {
   ConditionExpr,
@@ -11,6 +11,7 @@ import type {
   ModifierRule,
   PhysicsMod,
   ScaledValue,
+  V2ComboResult,
 } from '../types/state';
 
 export interface EvalContext {
@@ -23,7 +24,7 @@ export interface EvalContext {
   isLastCast: boolean;
   castTier: CastTier;
   waterType: WaterType;
-  combos: ComboResult[];
+  combos: V2ComboResult[];
   flags: {
     echoActive: boolean;
     perfectHook: boolean;

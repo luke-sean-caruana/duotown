@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CHARM_BY_ID,
   CHARM_LIST,
   EPIC_PITY_LIMIT,
   GACHA_PULL_COST_1,
@@ -22,6 +23,7 @@ import type { AchievementState } from '../../systems/types';
 import type { GachaPullResult } from '../../types/game';
 import type { SoundBus } from '../audio/soundEngine';
 import {
+  V2_AMENDMENT_BY_ID,
   V2_AMENDMENT_LIST,
   V2_FAMILY_LABELS,
   V2_FISH_BY_ID,
@@ -34,8 +36,8 @@ import {
 } from '../fishing/unlocks';
 import { ENDINGS, ENDING_PRIORITY } from '../narrative/campaign';
 import { buildEntryZeroFromProfile, displayLogEntry } from '../narrative/journal';
-import { getNpcBark, NPCS } from '../narrative/npcs';
-import type { AmendmentId, EndingId, V2FishId } from '../types/ids';
+import { FACTION_NAMES, getNpcBark, NPCS } from '../narrative/npcs';
+import type { AmendmentId, CharmId, EndingId, V2FishId } from '../types/ids';
 import type {
   V2ActiveEventState,
   V2EncounterClearSummary,
@@ -106,8 +108,15 @@ export function EncounterClearModal({
         </div>
 
         <div className="v2-modal-body v2-scroll">
-          <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
-            Livewell Haul
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
+              Livewell Haul
+            </div>
+            {summary.fieldActionUsed && (
+              <span className="v2-dim" style={{ fontSize: '0.86rem' }}>
+                Field action used
+              </span>
+            )}
           </div>
           {run.livewell.length === 0 ? (
             <div className="v2-well" style={{ padding: '0.6rem', color: 'var(--v2-ink-dim)' }}>
@@ -131,7 +140,7 @@ export function EncounterClearModal({
                   <button
                     type="button"
                     className="v2-btn v2-btn-sm"
-                    disabled={holdFull}
+                    disabled={summary.fieldActionUsed || holdFull}
                     onClick={() => onPackFish(fish.uid)}
                     title="Pack into Ice Hold to sell at the Fish Market"
                   >
@@ -140,6 +149,7 @@ export function EncounterClearModal({
                   <button
                     type="button"
                     className="v2-btn v2-btn-sm"
+                    disabled={summary.fieldActionUsed}
                     onClick={() => onGutFish(fish.uid)}
                     title="Gut for bonus Chum on the next blind"
                   >
@@ -148,8 +158,9 @@ export function EncounterClearModal({
                   <button
                     type="button"
                     className="v2-btn v2-btn-sm"
+                    disabled={summary.fieldActionUsed}
                     onClick={() => onReleaseFish(fish.uid)}
-                    title="Release back to the water for Pearls"
+                    title="Release (-5 Dread; +1 Pearl for Mythics)"
                   >
                     Release
                   </button>
@@ -483,6 +494,7 @@ export interface DrydockModalProps {
   onRespool: (paidUpgrade: boolean) => void;
   onShoreLeave: () => void;
   onExpandHold: () => void;
+  onCleanseSaltMark?: () => void;
   onLeave: () => void;
 }
 
@@ -494,8 +506,12 @@ export function DrydockModal({
   onRespool,
   onShoreLeave,
   onExpandHold,
+  onCleanseSaltMark,
   onLeave,
 }: DrydockModalProps) {
+  const holdAtMax = run.iceHoldSlots >= 6;
+  const noSaltMarks = run.narrative.saltMarks <= 0;
+
   return (
     <div className="v2-modal-backdrop" data-testid="modal-drydock">
       <div className="v2-panel v2-modal-card v2-modal-card-sm">
@@ -541,7 +557,7 @@ export function DrydockModal({
           <button
             type="button"
             className="v2-choice-btn"
-            disabled={rested}
+            disabled={rested || run.money < 3}
             onClick={onShoreLeave}
           >
             <div>
@@ -549,16 +565,27 @@ export function DrydockModal({
                 Shore Leave
               </div>
               <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
-                Rest at the Gutted Gull to reduce Dread.
+                Rest at the Gutted Gull to shed -18 Dread.
               </div>
             </div>
-            <span className="v2-teal">{rested ? 'Done' : '-15 Dread'}</span>
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              {rested ? (
+                <span className="v2-teal">Done</span>
+              ) : (
+                <>
+                  <div className="v2-gold">$3</div>
+                  <div className="v2-teal" style={{ fontSize: '0.82rem' }}>
+                    -18 Dread
+                  </div>
+                </>
+              )}
+            </div>
           </button>
 
           <button
             type="button"
             className="v2-choice-btn"
-            disabled={expandedHold || run.money < 8}
+            disabled={expandedHold || holdAtMax || run.money < 8}
             onClick={onExpandHold}
           >
             <div>
@@ -566,10 +593,32 @@ export function DrydockModal({
                 Expand Ice Hold
               </div>
               <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
-                Add +2 Ice Hold capacity for packed catches.
+                Add +1 Ice Hold capacity for packed catches ({run.iceHoldSlots}/6).
               </div>
             </div>
-            <span className="v2-gold">{expandedHold ? 'Done' : '$8'}</span>
+            <span className="v2-gold">
+              {expandedHold ? 'Done' : holdAtMax ? 'Max' : '$8'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="v2-choice-btn"
+            disabled={noSaltMarks || run.money < 6}
+            onClick={onCleanseSaltMark}
+            data-testid="btn-drydock-cleanse-salt"
+          >
+            <div>
+              <div className="v2-display" style={{ fontSize: '1.02rem' }}>
+                Cleanse Salt Mark
+              </div>
+              <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
+                Scrub 1 Salt Mark from your hull ({run.narrative.saltMarks}/3 active).
+              </div>
+            </div>
+            <span className={noSaltMarks ? 'v2-dim' : 'v2-gold'}>
+              {noSaltMarks ? 'None' : '$6'}
+            </span>
           </button>
         </div>
 
@@ -658,6 +707,8 @@ export interface LibraryModalProps {
   achievements: AchievementState;
   initialTab: LibraryTab;
   onSetAquariumSlot: (slotIdx: number, speciesId: V2FishId | null) => void;
+  onEquipCharm?: (charmId: CharmId, slotIdx: number) => void;
+  onMarkLogRead?: () => void;
   onClose: () => void;
 }
 
@@ -675,10 +726,21 @@ export function LibraryModal({
   achievements,
   initialTab,
   onSetAquariumSlot,
+  onEquipCharm,
+  onMarkLogRead,
   onClose,
 }: LibraryModalProps) {
   const [tab, setTab] = useState<LibraryTab>(initialTab);
   const [activeSlot, setActiveSlot] = useState(0);
+  const [activeCharmSlot, setActiveCharmSlot] = useState(0);
+
+  // Mark unread Captain's Log entries read as soon as the journal tab is viewed
+  const unreadLogCount = run?.narrative.unreadLogCount ?? 0;
+  useEffect(() => {
+    if (tab === 'journal' && unreadLogCount > 0) {
+      onMarkLogRead?.();
+    }
+  }, [tab, unreadLogCount, onMarkLogRead]);
 
   const auras = useMemo(
     () => (run ? computeV2ShipboardAuras(run, profile) : null),
@@ -840,13 +902,51 @@ export function LibraryModal({
         {tab === 'locker' && (
           <div className="v2-modal-body v2-scroll">
             <div className="v2-well" style={{ padding: '0.5rem 0.65rem', fontSize: '0.92rem' }}>
-              Charm Bonuses: +${charmBonuses.startingMoney} start, +
+              Equipped Charm Bonuses: +${charmBonuses.startingMoney} start, +
               {Math.round(charmBonuses.rarityLuck * 100)}% luck, ×{charmBonuses.multX.toFixed(2)}{' '}
               Mult
             </div>
+
+            <div className="v2-grid-3">
+              {[0, 1, 2].map((slotIdx) => {
+                const eqId = profile.equippedCharms[slotIdx];
+                const eqDef = eqId ? CHARM_BY_ID[eqId] : null;
+                const eqRank = eqId ? (profile.charms[eqId] ?? 0) : 0;
+                return (
+                  <button
+                    key={slotIdx}
+                    type="button"
+                    className={`v2-choice-btn ${activeCharmSlot === slotIdx ? 'v2-btn-active' : ''}`}
+                    style={{ padding: '0.45rem 0.55rem' }}
+                    onClick={() => setActiveCharmSlot(slotIdx)}
+                  >
+                    {eqDef ? (
+                      <div className="v2-list-main">
+                        <V2Sprite id={eqDef.spriteId} size={24} alt={eqDef.name} />
+                        <div style={{ minWidth: 0 }}>
+                          <div className="v2-display" style={{ fontSize: '0.92rem' }}>
+                            {eqDef.name}
+                          </div>
+                          <div className="v2-dim" style={{ fontSize: '0.8rem' }}>
+                            Slot {slotIdx + 1} (Rank {eqRank})
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="v2-dim" style={{ fontSize: '0.86rem' }}>
+                        Charm Slot {slotIdx + 1}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="v2-grid-2">
               {CHARM_LIST.map((charm) => {
                 const rank = profile.charms[charm.id] ?? 0;
+                const equippedSlot = profile.equippedCharms.indexOf(charm.id);
+                const isEquipped = equippedSlot >= 0;
                 return (
                   <div key={charm.id} className="v2-list-row">
                     <div className="v2-list-main">
@@ -863,6 +963,16 @@ export function LibraryModal({
                         </div>
                       </div>
                     </div>
+                    {rank > 0 && onEquipCharm && (
+                      <button
+                        type="button"
+                        className={`v2-btn v2-btn-sm ${isEquipped ? 'v2-btn-ghost' : ''}`}
+                        disabled={isEquipped && equippedSlot === activeCharmSlot}
+                        onClick={() => onEquipCharm(charm.id, activeCharmSlot)}
+                      >
+                        {isEquipped ? `Slot ${equippedSlot + 1}` : `Equip #${activeCharmSlot + 1}`}
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -977,6 +1087,59 @@ export function LibraryModal({
         {/* CAPTAIN'S LOG JOURNAL TAB */}
         {tab === 'journal' && (
           <div className="v2-modal-body v2-scroll" data-testid="v2-captains-log">
+            {run && (() => {
+              const pagesFound = (['page_1', 'page_2', 'page_3'] as const).filter((f) =>
+                run.narrative.flags.includes(f),
+              ).length;
+              const amendmentsTooltip =
+                run.narrative.amendments.length > 0
+                  ? run.narrative.amendments.map((id) => V2_AMENDMENT_BY_ID[id].name).join(', ')
+                  : 'No Ledger Amendments signed';
+              const fmtStanding = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+              return (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                    gap: '0.35rem',
+                  }}
+                  data-testid="v2-ledger-status"
+                >
+                  <div className="v2-res-cell" title="Missing Ledger pages recovered this voyage">
+                    <span className="v2-res-label">Pages</span>
+                    <span className="v2-res-val v2-gold">{pagesFound} / 3</span>
+                  </div>
+                  <div
+                    className="v2-res-cell"
+                    title={`${FACTION_NAMES.syndicate} ${fmtStanding(run.narrative.factionStanding.syndicate)}, ${FACTION_NAMES.smugglers} ${fmtStanding(run.narrative.factionStanding.smugglers)}, ${FACTION_NAMES.choir} ${fmtStanding(run.narrative.factionStanding.choir)}`}
+                  >
+                    <span className="v2-res-label">Factions</span>
+                    <span className="v2-res-val" style={{ fontSize: '0.9rem' }}>
+                      Syn {fmtStanding(run.narrative.factionStanding.syndicate)}{' '}
+                      Smg {fmtStanding(run.narrative.factionStanding.smugglers)}{' '}
+                      Chr {fmtStanding(run.narrative.factionStanding.choir)}
+                    </span>
+                  </div>
+                  <div className="v2-res-cell" title="Salt Marks raise shop prices by 15% each">
+                    <span className="v2-res-label">Salt Marks</span>
+                    <span
+                      className={`v2-res-val ${run.narrative.saltMarks > 0 ? 'v2-crimson' : ''}`}
+                    >
+                      {run.narrative.saltMarks} / 3
+                    </span>
+                  </div>
+                  <div className="v2-res-cell" title={amendmentsTooltip}>
+                    <span className="v2-res-label">Amendments</span>
+                    <span
+                      className={`v2-res-val ${run.narrative.amendments.length > 0 ? 'v2-crimson' : ''}`}
+                    >
+                      {run.narrative.amendments.length}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
             {journalEntries.map((entry) => {
               const rendered = displayLogEntry(entry, currentDread);
               return (
@@ -1225,10 +1388,17 @@ export interface GachaModalV2Props {
   profile: V2MetaProfile;
   lastResults: GachaPullResult[];
   onPull: (count: 1 | 3) => void;
+  onEquipCharm?: (charmId: CharmId, slotIdx: number) => void;
   onClose: () => void;
 }
 
-export function GachaModalV2({ profile, lastResults, onPull, onClose }: GachaModalV2Props) {
+export function GachaModalV2({
+  profile,
+  lastResults,
+  onPull,
+  onEquipCharm,
+  onClose,
+}: GachaModalV2Props) {
   const canPull1 = profile.pearls >= GACHA_PULL_COST_1 || profile.goldenTickets > 0;
   const canPull3 = profile.pearls >= GACHA_PULL_COST_3;
 
@@ -1256,31 +1426,47 @@ export function GachaModalV2({ profile, lastResults, onPull, onClose }: GachaMod
             </div>
           ) : (
             <div className="v2-grid-3">
-              {lastResults.map((res, idx) => (
-                <div
-                  key={`${res.itemId}-${idx}`}
-                  className="v2-well"
-                  style={{
-                    padding: '0.6rem',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.35rem',
-                    alignItems: 'center',
-                    textAlign: 'center',
-                  }}
-                >
-                  <V2Sprite id={res.spriteId} size={42} alt={res.title} />
+              {lastResults.map((res, idx) => {
+                const charmId = res.kind === 'charm' ? (res.itemId as CharmId) : null;
+                const isEquipped = charmId ? profile.equippedCharms.includes(charmId) : false;
+                const nextSlot =
+                  profile.equippedCharms.length < 3 ? profile.equippedCharms.length : 0;
+                return (
                   <div
-                    className="v2-display"
-                    style={{ fontSize: '1.02rem', color: `var(--rarity-${res.rarity})` }}
+                    key={`${res.itemId}-${idx}`}
+                    className="v2-well"
+                    style={{
+                      padding: '0.6rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.35rem',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                    }}
                   >
-                    {res.title}
+                    <V2Sprite id={res.spriteId} size={42} alt={res.title} />
+                    <div
+                      className="v2-display"
+                      style={{ fontSize: '1.02rem', color: `var(--rarity-${res.rarity})` }}
+                    >
+                      {res.title}
+                    </div>
+                    <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                      {res.subtitle}
+                    </div>
+                    {charmId && onEquipCharm && (
+                      <button
+                        type="button"
+                        className={`v2-btn v2-btn-sm ${isEquipped ? 'v2-btn-ghost' : ''}`}
+                        disabled={isEquipped}
+                        onClick={() => onEquipCharm(charmId, nextSlot)}
+                      >
+                        {isEquipped ? 'Equipped' : `Equip Slot ${nextSlot + 1}`}
+                      </button>
+                    )}
                   </div>
-                  <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
-                    {res.subtitle}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

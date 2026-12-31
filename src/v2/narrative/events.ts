@@ -559,7 +559,7 @@ export const V2_EVENT_LIST: V2EventDef[] = [
       },
       {
         id: 'whistle',
-        label: "Whistle your father's tune",
+        label: "Whistle your grandfather's tune",
         badge: 'ORIGIN',
         rewardText: '+$8 and +3 Pearls',
         visible: isOrigin('bamboo'),
@@ -780,7 +780,7 @@ export const V2_EVENT_LIST: V2EventDef[] = [
       },
       {
         id: 'dad',
-        label: 'Ask what your father bought',
+        label: 'Ask what your grandfather bought',
         badge: 'ORIGIN',
         riskText: '+5 Dread',
         rewardText: 'Cursed Lure, free',
@@ -798,12 +798,12 @@ export const V2_EVENT_LIST: V2EventDef[] = [
         label: 'Ask about the false bottom',
         badge: 'TRUTH',
         riskText: '+10 Dread',
-        rewardText: 'A Ledger page',
+        rewardText: 'A Ledger page, cursed stock unlocked',
         visible: hasFlags('page_1'),
         canAfford: always,
         resolve: () => ({
           summary: "Marrow goes pale and pries it up. Page two. 'Take it. It whispers prices.'",
-          addFlags: ['page_2'],
+          addFlags: ['page_2', 'marrow_cursed_unlocked'],
           dreadDelta: 10,
         }),
       },

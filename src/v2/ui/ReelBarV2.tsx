@@ -98,8 +98,13 @@ export function ReelBarV2({
         ? 'var(--v2-emerald)'
         : 'var(--v2-gold)';
 
-  const inkWipeFactor = Math.max(0.35, 1 - (live.inkWipeBoost ?? 0) * 0.45);
-  const showInkOverlay = unlocks.inkAndHarpoon && move.inkRemaining > 0 && inkOpacity > 0;
+  const showInkOverlay = unlocks.inkAndHarpoon && move.inkRemaining > 0;
+  const effectiveInkOpacity = showInkOverlay
+    ? Math.max(
+        0.28,
+        Math.min(0.94, inkOpacity > 0 ? inkOpacity : 0.28 + (move.inkRemaining / 3) * 0.66),
+      )
+    : 0;
   const hasMechanicsStrip =
     unlocks.depthAndSnags ||
     unlocks.heatAndSlack ||
@@ -136,7 +141,7 @@ export function ReelBarV2({
           {showInkOverlay && (
             <div
               className="v2-reel-ink-overlay"
-              style={{ opacity: Math.min(0.94, inkOpacity * inkWipeFactor) }}
+              style={{ opacity: effectiveInkOpacity }}
               data-testid="v2-reel-ink-overlay"
             >
               Inked: Sonar [E] or wiggle A/D
@@ -218,7 +223,7 @@ export function ReelBarV2({
           {unlocks.heatAndSlack && (
             <div
               className="v2-mech-slot"
-              title="Hold Shift to Brake. Keep Heat in 65-90% for Hot Drag bonus."
+              title="Hold Shift to Brake. Keep Heat in 60-90% for Hot Drag bonus."
             >
               <span className={live.overheated ? 'v2-crimson' : inHotDrag ? 'v2-gold' : 'v2-muted'}>
                 {live.overheated ? 'Overheat' : `Heat ${heatPct}%`}
@@ -247,7 +252,9 @@ export function ReelBarV2({
                   tryCapture(e);
                   onPointerBrake(true);
                 }}
-                onPointerUp={() => onPointerBrake(false)}
+                onPointerUp={(e) => {
+                  if (e.button === 0) onPointerBrake(false);
+                }}
                 onPointerCancel={() => onPointerBrake(false)}
                 onLostPointerCapture={() => onPointerBrake(false)}
               >
@@ -371,7 +378,9 @@ export function ReelBarV2({
               tryCapture(e);
               onPointerPull(-1);
             }}
-            onPointerUp={() => onPointerPull(0)}
+            onPointerUp={(e) => {
+              if (e.button === 0) onPointerPull(0);
+            }}
             onPointerCancel={() => onPointerPull(0)}
             onLostPointerCapture={() => onPointerPull(0)}
           >
@@ -386,7 +395,9 @@ export function ReelBarV2({
               tryCapture(e);
               onPointerPumpDown();
             }}
-            onPointerUp={onPointerPumpUp}
+            onPointerUp={(e) => {
+              if (e.button === 0) onPointerPumpUp();
+            }}
             onPointerCancel={onPointerPumpUp}
             onLostPointerCapture={onPointerPumpUp}
             disabled={live.snagged || live.overheated || move.shockStunRemaining > 0}
@@ -408,7 +419,9 @@ export function ReelBarV2({
               tryCapture(e);
               onPointerPull(1);
             }}
-            onPointerUp={() => onPointerPull(0)}
+            onPointerUp={(e) => {
+              if (e.button === 0) onPointerPull(0);
+            }}
             onPointerCancel={() => onPointerPull(0)}
             onLostPointerCapture={() => onPointerPull(0)}
           >
