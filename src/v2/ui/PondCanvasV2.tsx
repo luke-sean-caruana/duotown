@@ -290,7 +290,13 @@ export function PondCanvasV2({
     onClickCast(pos.x, bobberY, spotBonus, headSweetSpot, targetedSpeciesId);
   };
 
-  const handlePointerUpOrCancel = () => {
+  const handlePointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 0 && fishingStage.kind === 'reeling') {
+      onReelPumpUp?.();
+    }
+  };
+
+  const handlePointerCancel = () => {
     if (fishingStage.kind === 'reeling') {
       onReelPumpUp?.();
     }
@@ -304,9 +310,9 @@ export function PondCanvasV2({
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onPointerDown={handlePointerDown}
-        onPointerUp={handlePointerUpOrCancel}
-        onPointerCancel={handlePointerUpOrCancel}
-        onLostPointerCapture={handlePointerUpOrCancel}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handlePointerCancel}
       />
     </div>
   );

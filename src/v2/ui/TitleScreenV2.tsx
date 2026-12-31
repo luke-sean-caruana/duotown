@@ -159,9 +159,10 @@ export function TitleScreenV2({
             type="button"
             className="v2-btn"
             onClick={onStartDaily}
+            data-testid="btn-daily-challenge"
             title={`${daily.title}: ${daily.ruleDesc} (${formatSeedCode(daily.seed)})`}
           >
-            Daily Challenge ({formatSeedCode(daily.seed)})
+            Daily: {daily.title} ({formatSeedCode(daily.seed)})
           </button>
 
           {hasSavedRun && (

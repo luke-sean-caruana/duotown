@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatKeyCode, matchesHotkey, type HotkeyMap } from '../../systems/hotkeys';
 import type { CastTier } from '../../types/game';
+import { soundEngine } from '../audio/soundEngine';
 import {
   getActiveBossPhaseSpec,
   MINI_BOSS_BY_ID,
@@ -46,6 +47,7 @@ export interface FishingStageProps {
     brakeHeld: boolean;
     parryPressed: boolean;
     pumpPressed: boolean;
+    holdToPump?: boolean;
     skillPressed?: TackleSkillId | null;
   }) => void;
   onBailCast: () => void;
@@ -54,7 +56,7 @@ export interface FishingStageProps {
 }
 
 const CAST_TIERS: readonly CastTier[] = [1, 2, 3];
-const INK_WIGGLE_CLEAR_COUNT = 3;
+const MAX_INK_DURATION_SEC = 3.0;
 
 function formatPearls(count: number): string {
   return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
@@ -81,27 +83,58 @@ export function FishingStage({
 }: FishingStageProps) {
   const [castTier, setCastTier] = useState<CastTier>(1);
   const [visibleSteps, setVisibleSteps] = useState(0);
-  const [inkWiggles, setInkWiggles] = useState(0);
 
-  // Live input refs for 60fps reeling loop without re-binding RAF
-  const keyPullLeftRef = useRef(false);
-  const keyPullRightRef = useRef(false);
+  // Live input refs for 60fps reeling loop without re-binding RAF or key listeners.
+  // Key holds use Sets so pressing both A+ArrowLeft or ShiftLeft+ShiftRight never cancels on one keyup.
+  const heldPullLeftKeysRef = useRef<Set<string>>(new Set());
+  const heldPullRightKeysRef = useRef<Set<string>>(new Set());
+  const heldDepthUpKeysRef = useRef<Set<string>>(new Set());
+  const heldDepthDownKeysRef = useRef<Set<string>>(new Set());
+  const heldBrakeKeysRef = useRef<Set<string>>(new Set());
+  const heldPumpKeysRef = useRef<Set<string>>(new Set());
+
   const pointerPullRef = useRef<-1 | 0 | 1>(0);
-  const depthUpRef = useRef(false);
-  const depthDownRef = useRef(false);
   const pointerDepthYRef = useRef<number | null>(null);
-  const keyBrakeRef = useRef(false);
   const pointerBrakeRef = useRef(false);
+  const pointerPumpHeldRef = useRef(false);
+  const keyPumpHeldRef = useRef(false);
+
   const pumpQueuedRef = useRef(false);
-  const pumpHeldRef = useRef(false);
   const holdPumpAccumRef = useRef(0);
   const parryQueuedRef = useRef(false);
   const skillQueuedRef = useRef<TackleSkillId | null>(null);
 
-  // Ink A/D wiggle tracker (per ink cloud sequence)
-  const inkSeqRef = useRef(0);
-  const inkWiggleCountRef = useRef(0);
-  const lastNonZeroPullRef = useRef<-1 | 0 | 1>(0);
+  // Transition trackers for reel audio cues
+  const prevReelAudioRef = useRef({
+    parrySeq: 0,
+    shockSeq: 0,
+    inkSeq: 0,
+    snagged: false,
+  });
+
+  // Stable refs for callbacks & render values read inside RAF and key listeners
+  const callbacksRef = useRef({
+    onUseChum,
+    onStartCast,
+    onJigTap,
+    onHookBite,
+    onTickWait,
+    onTickReel,
+    onBailCast,
+    onCollectCatch,
+    onTensionChange,
+  });
+  callbacksRef.current = {
+    onUseChum,
+    onStartCast,
+    onJigTap,
+    onHookBite,
+    onTickWait,
+    onTickReel,
+    onBailCast,
+    onCollectCatch,
+    onTensionChange,
+  };
 
   const stageRef = useRef(stage);
   stageRef.current = stage;
@@ -111,21 +144,27 @@ export function FishingStage({
   holdToPumpRef.current = holdToPump;
   const modalOpenRef = useRef(modalOpen);
   modalOpenRef.current = modalOpen;
+  const chumRemainingRef = useRef(run.chumRemaining);
+  chumRemainingRef.current = run.chumRemaining;
+  const visibleStepsRef = useRef(visibleSteps);
+  visibleStepsRef.current = visibleSteps;
 
   const act = actForTide(run.tide);
   const canCast = stage.kind === 'idle' && run.castsRemaining > 0 && !modalOpen;
 
   const clearHeldInputs = useCallback(() => {
-    keyPullLeftRef.current = false;
-    keyPullRightRef.current = false;
+    heldPullLeftKeysRef.current.clear();
+    heldPullRightKeysRef.current.clear();
+    heldDepthUpKeysRef.current.clear();
+    heldDepthDownKeysRef.current.clear();
+    heldBrakeKeysRef.current.clear();
+    heldPumpKeysRef.current.clear();
+    keyPumpHeldRef.current = false;
     pointerPullRef.current = 0;
-    depthUpRef.current = false;
-    depthDownRef.current = false;
     pointerDepthYRef.current = null;
-    keyBrakeRef.current = false;
     pointerBrakeRef.current = false;
+    pointerPumpHeldRef.current = false;
     pumpQueuedRef.current = false;
-    pumpHeldRef.current = false;
     holdPumpAccumRef.current = 0;
     parryQueuedRef.current = false;
     skillQueuedRef.current = null;
@@ -134,8 +173,10 @@ export function FishingStage({
   const clearPointerHolds = useCallback(() => {
     pointerPullRef.current = 0;
     pointerBrakeRef.current = false;
-    pumpHeldRef.current = false;
-    holdPumpAccumRef.current = 0;
+    pointerPumpHeldRef.current = false;
+    if (!keyPumpHeldRef.current) {
+      holdPumpAccumRef.current = 0;
+    }
   }, []);
 
   const getTierAffordable = useCallback(
@@ -145,6 +186,8 @@ export function FishingStage({
     },
     [run.line.durability, run.money, run.rodId],
   );
+  const getTierAffordableRef = useRef(getTierAffordable);
+  getTierAffordableRef.current = getTierAffordable;
 
   // Fall back to tier 1 if current tier is no longer affordable
   useEffect(() => {
@@ -153,7 +196,7 @@ export function FishingStage({
     }
   }, [castTier, getTierAffordable]);
 
-  // Quick Cast (Space) targets nearest shadow for spotBonus but requires mouse aim for headSweetSpot
+  // Quick Cast targets nearest shadow for spotBonus but requires mouse aim for headSweetSpot
   const handleQuickCast = useCallback(() => {
     if (!canCast) return;
     const tier: CastTier = getTierAffordable(castTier) ? castTier : 1;
@@ -162,8 +205,17 @@ export function FishingStage({
       ? Math.max(0.15, Math.min(0.85, targetFish.x + targetFish.dir * 0.04))
       : 0.5;
     const bobberY = targetFish ? Math.max(0.32, Math.min(0.84, targetFish.y)) : 0.55;
-    onStartCast(tier, bobberX, bobberY, Boolean(targetFish), false, targetFish?.speciesId);
-  }, [canCast, castTier, getTierAffordable, onStartCast, run.pondFish]);
+    callbacksRef.current.onStartCast(
+      tier,
+      bobberX,
+      bobberY,
+      Boolean(targetFish),
+      false,
+      targetFish?.speciesId,
+    );
+  }, [canCast, castTier, getTierAffordable, run.pondFish]);
+  const handleQuickCastRef = useRef(handleQuickCast);
+  handleQuickCastRef.current = handleQuickCast;
 
   // Reset reveal step cascade whenever a new catch is revealed
   const revealUid = stage.kind === 'reveal' ? stage.caught.uid : null;
@@ -193,14 +245,44 @@ export function FishingStage({
     if (stage.kind !== 'reeling' || modalOpen) {
       clearHeldInputs();
       if (stage.kind !== 'reeling') {
-        inkSeqRef.current = 0;
-        inkWiggleCountRef.current = 0;
-        lastNonZeroPullRef.current = 0;
-        setInkWiggles(0);
-        onTensionChange?.(0);
+        callbacksRef.current.onTensionChange?.(0);
       }
     }
-  }, [stage.kind, modalOpen, clearHeldInputs, onTensionChange]);
+  }, [stage.kind, modalOpen, clearHeldInputs]);
+
+  // Fire reel audio cues on state sequence / snag transitions
+  useEffect(() => {
+    if (stage.kind !== 'reeling') {
+      prevReelAudioRef.current = {
+        parrySeq: 0,
+        shockSeq: 0,
+        inkSeq: 0,
+        snagged: false,
+      };
+      return;
+    }
+    const prev = prevReelAudioRef.current;
+    const { reel } = stage;
+    if (reel.parrySeq > prev.parrySeq) {
+      soundEngine.play('parry', 0.9);
+    }
+    if (reel.shockSeq > prev.shockSeq) {
+      soundEngine.play('shock', 0.9);
+    }
+    if (reel.inkSeq > prev.inkSeq) {
+      soundEngine.play('ink', 0.85);
+    }
+    const isSnagged = reel.snagLockRemaining > 0;
+    if (isSnagged && !prev.snagged) {
+      soundEngine.play('snag', 0.85);
+    }
+    prevReelAudioRef.current = {
+      parrySeq: reel.parrySeq,
+      shockSeq: reel.shockSeq,
+      inkSeq: reel.inkSeq,
+      snagged: isSnagged,
+    };
+  }, [stage]);
 
   // Clear stuck inputs on window blur, tab hide, or global pointerup/pointercancel
   useEffect(() => {
@@ -208,96 +290,102 @@ export function FishingStage({
     const onVisibility = () => {
       if (document.hidden) clearHeldInputs();
     };
-    const onWindowPointerUp = () => clearPointerHolds();
+    const onWindowPointerUp = (e: PointerEvent) => {
+      if (e.button === 0) clearPointerHolds();
+    };
+    const onWindowPointerCancel = () => clearPointerHolds();
 
     window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pointerup', onWindowPointerUp);
-    window.addEventListener('pointercancel', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
     return () => {
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointerup', onWindowPointerUp);
-      window.removeEventListener('pointercancel', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerCancel);
     };
   }, [clearHeldInputs, clearPointerHolds]);
 
-  // Keyboard bindings for idle, waiting, bite, reeling, reveal
+  // Stable keyboard bindings for idle, waiting, bite, reeling, reveal (mounts once; never thrashes at 60fps)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (modalOpenRef.current) return;
       const curStage = stageRef.current;
       const hk = hotkeysRef.current;
+      const cbs = callbacksRef.current;
 
       if (curStage.kind === 'idle') {
         if (!e.repeat && matchesHotkey(e.code, hk.castHook)) {
           e.preventDefault();
-          handleQuickCast();
+          handleQuickCastRef.current();
         } else if (!e.repeat && matchesHotkey(e.code, hk.useChum)) {
           e.preventDefault();
-          if (run.chumRemaining > 0) onUseChum();
+          if (chumRemainingRef.current > 0) cbs.onUseChum();
         } else if (matchesHotkey(e.code, hk.bet1)) {
           setCastTier(1);
-        } else if (matchesHotkey(e.code, hk.bet2) && getTierAffordable(2)) {
+        } else if (matchesHotkey(e.code, hk.bet2) && getTierAffordableRef.current(2)) {
           setCastTier(2);
-        } else if (matchesHotkey(e.code, hk.bet3) && getTierAffordable(3)) {
+        } else if (matchesHotkey(e.code, hk.bet3) && getTierAffordableRef.current(3)) {
           setCastTier(3);
         }
         return;
       }
 
       if (curStage.kind === 'waiting') {
-        if (!e.repeat && (e.code === 'Space' || matchesHotkey(e.code, hk.castHook))) {
+        if (!e.repeat && matchesHotkey(e.code, hk.castHook)) {
           e.preventDefault();
-          onJigTap();
+          cbs.onJigTap();
         }
         return;
       }
 
       if (curStage.kind === 'bite') {
-        if (!e.repeat && (e.code === 'Space' || matchesHotkey(e.code, hk.castHook))) {
+        if (!e.repeat && matchesHotkey(e.code, hk.castHook)) {
           e.preventDefault();
-          onHookBite();
+          cbs.onHookBite();
         }
         return;
       }
 
       if (curStage.kind === 'reveal') {
-        if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) {
+        if (!e.repeat && (matchesHotkey(e.code, hk.castHook) || e.code === 'Enter')) {
           e.preventDefault();
-          if (visibleSteps < curStage.breakdown.steps.length) {
+          if (visibleStepsRef.current < curStage.breakdown.steps.length) {
             setVisibleSteps(curStage.breakdown.steps.length);
           } else {
-            onCollectCatch();
+            cbs.onCollectCatch();
           }
         }
         return;
       }
 
       if (curStage.kind === 'reeling') {
+        // Check rebound hotkeys FIRST so custom bindings always win over hardcoded W/S/Shift/F/Q/E/R defaults
         if (matchesHotkey(e.code, hk.pullLeft)) {
           e.preventDefault();
-          keyPullLeftRef.current = true;
+          heldPullLeftKeysRef.current.add(e.code);
         } else if (matchesHotkey(e.code, hk.pullRight)) {
           e.preventDefault();
-          keyPullRightRef.current = true;
+          heldPullRightKeysRef.current.add(e.code);
+        } else if (matchesHotkey(e.code, hk.reelPump)) {
+          e.preventDefault();
+          // Guard with !e.repeat so a key held during bite never carries into pump hold
+          if (!e.repeat) {
+            pumpQueuedRef.current = true;
+            heldPumpKeysRef.current.add(e.code);
+            keyPumpHeldRef.current = true;
+          }
         } else if (e.code === 'KeyW' || e.code === 'ArrowUp') {
           e.preventDefault();
-          depthUpRef.current = true;
+          heldDepthUpKeysRef.current.add(e.code);
           pointerDepthYRef.current = null;
         } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
           e.preventDefault();
-          depthDownRef.current = true;
+          heldDepthDownKeysRef.current.add(e.code);
           pointerDepthYRef.current = null;
         } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-          keyBrakeRef.current = true;
-        } else if (matchesHotkey(e.code, hk.reelPump)) {
-          e.preventDefault();
-          // Guard with !e.repeat so Space held during bite never carries into pumpHeldRef
-          if (!e.repeat) {
-            pumpQueuedRef.current = true;
-            pumpHeldRef.current = true;
-          }
+          heldBrakeKeysRef.current.add(e.code);
         } else if (!e.repeat && e.code === 'KeyF') {
           e.preventDefault();
           parryQueuedRef.current = true;
@@ -315,15 +403,16 @@ export function FishingStage({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      const hk = hotkeysRef.current;
-      if (matchesHotkey(e.code, hk.pullLeft)) keyPullLeftRef.current = false;
-      if (matchesHotkey(e.code, hk.pullRight)) keyPullRightRef.current = false;
-      if (e.code === 'KeyW' || e.code === 'ArrowUp') depthUpRef.current = false;
-      if (e.code === 'KeyS' || e.code === 'ArrowDown') depthDownRef.current = false;
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keyBrakeRef.current = false;
-      if (matchesHotkey(e.code, hk.reelPump)) {
-        pumpHeldRef.current = false;
-        holdPumpAccumRef.current = 0;
+      heldPullLeftKeysRef.current.delete(e.code);
+      heldPullRightKeysRef.current.delete(e.code);
+      heldDepthUpKeysRef.current.delete(e.code);
+      heldDepthDownKeysRef.current.delete(e.code);
+      heldBrakeKeysRef.current.delete(e.code);
+      if (heldPumpKeysRef.current.delete(e.code)) {
+        keyPumpHeldRef.current = heldPumpKeysRef.current.size > 0;
+        if (!keyPumpHeldRef.current && !pointerPumpHeldRef.current) {
+          holdPumpAccumRef.current = 0;
+        }
       }
     };
 
@@ -333,18 +422,9 @@ export function FishingStage({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [
-    getTierAffordable,
-    handleQuickCast,
-    onCollectCatch,
-    onHookBite,
-    onJigTap,
-    onUseChum,
-    run.chumRemaining,
-    visibleSteps,
-  ]);
+  }, []);
 
-  // Fixed-bound simulation RAF loop for waiting, bite, and reeling
+  // Fixed-bound simulation RAF loop for waiting, bite, and reeling (depends ONLY on [stage.kind])
   useEffect(() => {
     if (stage.kind !== 'waiting' && stage.kind !== 'bite' && stage.kind !== 'reeling') {
       return;
@@ -359,47 +439,27 @@ export function FishingStage({
 
       if (!modalOpenRef.current) {
         const cur = stageRef.current;
+        const cbs = callbacksRef.current;
         if (cur.kind === 'waiting' || cur.kind === 'bite') {
-          onTickWait(dtMs);
+          cbs.onTickWait(dtMs);
         } else if (cur.kind === 'reeling') {
           const dtSec = dtMs / 1000;
+          const leftHeld = heldPullLeftKeysRef.current.size > 0;
+          const rightHeld = heldPullRightKeysRef.current.size > 0;
           const keyPull: -1 | 0 | 1 =
-            keyPullLeftRef.current && !keyPullRightRef.current
-              ? -1
-              : keyPullRightRef.current && !keyPullLeftRef.current
-                ? 1
-                : 0;
+            leftHeld && !rightHeld ? -1 : rightHeld && !leftHeld ? 1 : 0;
           const pull: -1 | 0 | 1 = pointerPullRef.current !== 0 ? pointerPullRef.current : keyPull;
-          const depthInput: -1 | 0 | 1 =
-            depthUpRef.current && !depthDownRef.current
-              ? -1
-              : depthDownRef.current && !depthUpRef.current
-                ? 1
-                : 0;
-          const brakeHeld = keyBrakeRef.current || pointerBrakeRef.current;
 
-          // Track A/D wiggle to wipe Ink smear on Tide 7+
-          if (cur.reel.move.inkRemaining > 0) {
-            if (cur.reel.inkSeq !== inkSeqRef.current) {
-              inkSeqRef.current = cur.reel.inkSeq;
-              inkWiggleCountRef.current = 0;
-              lastNonZeroPullRef.current = pull;
-              setInkWiggles(0);
-            } else if (pull !== 0) {
-              if (lastNonZeroPullRef.current !== 0 && pull !== lastNonZeroPullRef.current) {
-                inkWiggleCountRef.current += 1;
-                setInkWiggles(inkWiggleCountRef.current);
-              }
-              lastNonZeroPullRef.current = pull;
-            }
-          } else if (inkWiggleCountRef.current > 0) {
-            inkWiggleCountRef.current = 0;
-            lastNonZeroPullRef.current = 0;
-            setInkWiggles(0);
-          }
+          const upHeld = heldDepthUpKeysRef.current.size > 0;
+          const downHeld = heldDepthDownKeysRef.current.size > 0;
+          const depthInput: -1 | 0 | 1 =
+            upHeld && !downHeld ? -1 : downHeld && !upHeld ? 1 : 0;
+          const brakeHeld = heldBrakeKeysRef.current.size > 0 || pointerBrakeRef.current;
 
           let pumpPressed = pumpQueuedRef.current;
           pumpQueuedRef.current = false;
+
+          const pumpHeld = keyPumpHeldRef.current || pointerPumpHeldRef.current;
           // Only auto-fire Hold-to-Pump when actively counter-pulling to prevent wrong-pump penalties
           const canAutoHoldPump =
             pull !== 0 &&
@@ -407,13 +467,13 @@ export function FishingStage({
             cur.reel.snagLockRemaining <= 0 &&
             cur.reel.overheatRemaining <= 0 &&
             cur.reel.move.shockStunRemaining <= 0;
-          if (holdToPumpRef.current && pumpHeldRef.current && canAutoHoldPump) {
+          if (holdToPumpRef.current && pumpHeld && canAutoHoldPump) {
             holdPumpAccumRef.current += dtSec;
             if (holdPumpAccumRef.current >= HOLD_PUMP_COOLDOWN) {
               holdPumpAccumRef.current -= HOLD_PUMP_COOLDOWN;
               pumpPressed = true;
             }
-          } else if (!pumpHeldRef.current) {
+          } else if (!pumpHeld) {
             holdPumpAccumRef.current = 0;
           }
 
@@ -422,7 +482,7 @@ export function FishingStage({
           const skillPressed = skillQueuedRef.current;
           skillQueuedRef.current = null;
 
-          onTickReel({
+          cbs.onTickReel({
             dtSec,
             pull,
             depthInput,
@@ -433,11 +493,12 @@ export function FishingStage({
             brakeHeld,
             parryPressed,
             pumpPressed,
+            holdToPump: holdToPumpRef.current,
             skillPressed,
           });
 
           const tension = Math.max(cur.reel.lineHeat, (100 - cur.reel.progress) / 100);
-          onTensionChange?.(tension);
+          cbs.onTensionChange?.(tension);
         }
       }
 
@@ -446,27 +507,28 @@ export function FishingStage({
 
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [stage.kind, onTickReel, onTickWait, onTensionChange]);
+  }, [stage.kind]);
 
   const reelLive = useMemo(() => {
     if (stage.kind !== 'reeling') return null;
+    const leftHeld = heldPullLeftKeysRef.current.size > 0;
+    const rightHeld = heldPullRightKeysRef.current.size > 0;
     const keyPull: -1 | 0 | 1 =
-      keyPullLeftRef.current && !keyPullRightRef.current
-        ? -1
-        : keyPullRightRef.current && !keyPullLeftRef.current
-          ? 1
-          : 0;
+      leftHeld && !rightHeld ? -1 : rightHeld && !leftHeld ? 1 : 0;
     const pull = pointerPullRef.current !== 0 ? pointerPullRef.current : keyPull;
-    const brakeHeld = keyBrakeRef.current || pointerBrakeRef.current;
+    const brakeHeld = heldBrakeKeysRef.current.size > 0 || pointerBrakeRef.current;
     return toV2ReelLiveState(stage.reel, pull, stage.config, brakeHeld);
   }, [stage]);
 
+  // Smoothly fade ink opacity directly from real engine inkRemaining; never vanishes while penalty persists
   const inkOpacity =
     stage.kind === 'reeling' &&
     stage.config.unlocks.inkAndHarpoon &&
-    stage.reel.move.inkRemaining > 0 &&
-    inkWiggles < INK_WIGGLE_CLEAR_COUNT
-      ? Math.max(0, 1 - inkWiggles / INK_WIGGLE_CLEAR_COUNT)
+    stage.reel.move.inkRemaining > 0
+      ? Math.max(
+          0.28,
+          Math.min(0.94, 0.28 + (stage.reel.move.inkRemaining / MAX_INK_DURATION_SEC) * 0.66),
+        )
       : 0;
 
   // Boss / Mini-Boss bar metadata
@@ -474,6 +536,9 @@ export function FishingStage({
   const bossDef = bossFight ? V2_BOSS_BY_ID[bossFight.bossId] : null;
   const miniDef = bossFight?.miniBossId ? MINI_BOSS_BY_ID[bossFight.miniBossId] : null;
   const bossPhase = bossFight ? getActiveBossPhaseSpec(bossFight) : null;
+  const miniPortraitId = miniDef
+    ? ((miniDef as { portraitId?: string }).portraitId ?? miniDef.id)
+    : null;
   const maxArmorForPhase = bossFight
     ? Math.max(
         bossFight.armorPlatesRemaining,
@@ -485,10 +550,15 @@ export function FishingStage({
     <div
       className="v2-fishing-stage"
       data-testid="v2-fishing-stage"
+      onPointerDown={(e) => {
+        if (e.button === 2 && stage.kind === 'reeling' && !modalOpen) {
+          e.preventDefault();
+          parryQueuedRef.current = true;
+        }
+      }}
       onContextMenu={(e) => {
         if (stage.kind === 'reeling') {
           e.preventDefault();
-          parryQueuedRef.current = true;
         }
       }}
     >
@@ -516,7 +586,7 @@ export function FishingStage({
         <header className="v2-panel v2-boss-bar" data-testid="v2-boss-bar">
           <div className="v2-boss-id">
             <V2Sprite
-              id={bossDef.portraitId}
+              id={miniPortraitId ?? bossDef.portraitId}
               size={36}
               alt={miniDef ? miniDef.name : bossDef.name}
             />
@@ -525,7 +595,9 @@ export function FishingStage({
                 {miniDef ? miniDef.name : bossDef.name}
               </div>
               <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
-                Phase {bossPhase.phaseIndex}/{bossDef.phases.length} {bossPhase.name}
+                {miniDef
+                  ? `Phase ${Math.min(2, bossFight.currentPhaseIndex + 1)}/2 ${miniDef.title}`
+                  : `Phase ${bossPhase.phaseIndex}/${bossDef.phases.length} ${bossPhase.name}`}
               </div>
             </div>
           </div>
@@ -536,7 +608,7 @@ export function FishingStage({
                 className="v2-teal"
                 title={miniDef ? miniDef.weakPoint.desc : bossDef.weakPoint.desc}
               >
-                Weak Point: {bossPhase.weakPointDesc}
+                Weak Point: {miniDef ? miniDef.weakPoint.desc : bossPhase.weakPointDesc}
               </span>
               {bossFight.currentDecreeFamily && (
                 <span className="v2-tag v2-tag-evolved">
@@ -613,11 +685,13 @@ export function FishingStage({
         }}
         onReelPumpDown={() => {
           pumpQueuedRef.current = true;
-          pumpHeldRef.current = true;
+          pointerPumpHeldRef.current = true;
         }}
         onReelPumpUp={() => {
-          pumpHeldRef.current = false;
-          holdPumpAccumRef.current = 0;
+          pointerPumpHeldRef.current = false;
+          if (!keyPumpHeldRef.current) {
+            holdPumpAccumRef.current = 0;
+          }
         }}
       />
 
@@ -635,11 +709,13 @@ export function FishingStage({
           }}
           onPointerPumpDown={() => {
             pumpQueuedRef.current = true;
-            pumpHeldRef.current = true;
+            pointerPumpHeldRef.current = true;
           }}
           onPointerPumpUp={() => {
-            pumpHeldRef.current = false;
-            holdPumpAccumRef.current = 0;
+            pointerPumpHeldRef.current = false;
+            if (!keyPumpHeldRef.current) {
+              holdPumpAccumRef.current = 0;
+            }
           }}
           onPointerBrake={(held) => {
             pointerBrakeRef.current = held;
@@ -721,7 +797,7 @@ export function FishingStage({
                   }}
                   data-testid="btn-jig-tap"
                 >
-                  Jig Ripple [Space]
+                  Jig Ripple [{formatKeyCode(hotkeys.castHook.primary)}]
                 </button>
               </div>
             );
@@ -762,7 +838,7 @@ export function FishingStage({
               }}
               data-testid="btn-set-hook"
             >
-              Set Hook [Space]
+              Set Hook [{formatKeyCode(hotkeys.castHook.primary)}]
             </button>
           </div>
         </div>
@@ -864,7 +940,14 @@ export function FishingStage({
                 </div>
                 <div
                   className="v2-muted"
-                  style={{ fontSize: '0.94rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}
+                  style={{
+                    fontSize: '0.94rem',
+                    display: 'flex',
+                    gap: '0.7rem',
+                    rowGap: '0.18rem',
+                    flexWrap: 'wrap',
+                    marginTop: '0.14rem',
+                  }}
                 >
                   <span>{stage.caught.weightKg.toFixed(1)} kg</span>
                   <span>{V2_FAMILY_LABELS[stage.caught.family]}</span>
@@ -875,7 +958,10 @@ export function FishingStage({
                     </span>
                   ))}
                 </div>
-                <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.24rem', flexWrap: 'wrap' }}>
+                  {stage.caught.isChampion && (
+                    <span className="v2-tag v2-tag-evolved">Champion</span>
+                  )}
                   {stage.caught.isNewSpecies && (
                     <span className="v2-tag v2-tag-evolved">New Species</span>
                   )}
@@ -896,9 +982,16 @@ export function FishingStage({
             </div>
 
             <div className="v2-scroll v2-reveal-steps">
-              {stage.breakdown.steps.slice(0, visibleSteps).map((step, idx) => (
+              {stage.breakdown.steps.slice(0, visibleSteps).map((step, idx) => {
+                const stepLabel =
+                  step.sourceType === 'fish' && step.sourceId === stage.caught.speciesId
+                    ? 'Base Catch'
+                    : step.sourceType === 'fish' && step.sourceId === 'weight'
+                      ? 'Weight Bonus'
+                      : step.label;
+                return (
                 <div key={`${step.sourceId}-${idx}`} className="v2-reveal-step">
-                  <span className="v2-muted">{step.label}</span>
+                  <span className="v2-muted">{stepLabel}</span>
                   <span
                     className="v2-display"
                     style={{ fontSize: '0.96rem', display: 'flex', gap: '0.45rem' }}
@@ -928,7 +1021,8 @@ export function FishingStage({
                     ) : null}
                   </span>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {stage.breakdown.combos.length > 0 && (
@@ -959,12 +1053,26 @@ export function FishingStage({
                   <div className="v2-display v2-emerald" style={{ fontSize: '1.25rem' }}>
                     +{stage.breakdown.cappedPoints.toLocaleString()} pts
                   </div>
-                  <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
-                    +${stage.breakdown.moneyEarned}
-                    {stage.breakdown.pearlsEarned > 0
-                      ? `  +${formatPearls(stage.breakdown.pearlsEarned)}`
-                      : ''}
-                  </div>
+                  {(stage.breakdown.moneyEarned > 0 || stage.breakdown.pearlsEarned > 0) && (
+                    <div
+                      className="v2-muted"
+                      style={{
+                        fontSize: '0.88rem',
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        gap: '0.5rem',
+                      }}
+                    >
+                      {stage.breakdown.moneyEarned > 0 && (
+                        <span className="v2-gold">+${stage.breakdown.moneyEarned}</span>
+                      )}
+                      {stage.breakdown.pearlsEarned > 0 && (
+                        <span className="v2-pearl">
+                          +{formatPearls(stage.breakdown.pearlsEarned)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <button

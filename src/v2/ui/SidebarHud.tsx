@@ -6,11 +6,12 @@ import {
 } from '../content/registry';
 import { ACTS, actForTide } from '../narrative/campaign';
 import { DREAD_TIER_NAMES } from '../narrative/npcs';
-import type { V2RunState } from '../types/state';
+import type { V2Phase, V2RunState } from '../types/state';
 import { V2Sprite } from './V2Sprite';
 
 export interface SidebarHudProps {
   run: V2RunState;
+  phaseKind?: V2Phase['kind'];
   displayScore: number;
   displayMult: number;
   canUseChum: boolean;
@@ -27,6 +28,7 @@ function formatCompact(n: number): string {
 
 export function SidebarHud({
   run,
+  phaseKind,
   displayScore,
   displayMult,
   canUseChum,
@@ -69,24 +71,39 @@ export function SidebarHud({
         </div>
       </div>
 
-      {/* 2. Single Quota Progress Row */}
-      <div className="v2-well v2-progress-row">
-        <div className="v2-progress-meta">
-          <span className="v2-dim">Quota</span>
-          <span className="v2-display" style={{ fontSize: '1rem' }}>
-            {formatCompact(run.roundScore)} / {formatCompact(run.targetScore)}
-          </span>
+      {/* 2. Single Quota Progress Row (Charting status when on Sea Chart / no active target) */}
+      {phaseKind === 'chart' || run.targetScore <= 0 ? (
+        <div className="v2-well v2-progress-row">
+          <div className="v2-progress-meta">
+            <span className="v2-dim">Course</span>
+            <span className="v2-display v2-teal" style={{ fontSize: '0.98rem' }}>
+              {phaseKind === 'shop'
+                ? 'Harbor Market'
+                : phaseKind === 'drydock'
+                  ? 'Harbor Drydock'
+                  : `Charting Tide ${run.tide}`}
+            </span>
+          </div>
         </div>
-        <div
-          className="v2-bar-track"
-          role="progressbar"
-          aria-valuenow={progressPct}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <div className="v2-bar-fill" style={{ width: `${progressPct}%` }} />
+      ) : (
+        <div className="v2-well v2-progress-row">
+          <div className="v2-progress-meta">
+            <span className="v2-dim">Quota</span>
+            <span className="v2-display" style={{ fontSize: '1rem' }}>
+              {formatCompact(run.roundScore)} / {formatCompact(run.targetScore)}
+            </span>
+          </div>
+          <div
+            className="v2-bar-track"
+            role="progressbar"
+            aria-valuenow={progressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div className="v2-bar-fill" style={{ width: `${progressPct}%` }} />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 3. Balatro Score x Mult Readout */}
       <div className="v2-score-mult" aria-label="Catch score multiplier">
@@ -192,22 +209,16 @@ export function SidebarHud({
           <span className="v2-dim">Livewell</span>
           <span className="v2-muted">{run.livewell.length}</span>
         </div>
-        <div className="v2-livewell-sprites">
-          {run.livewell.length === 0 ? (
-            <span className="v2-dim" style={{ fontSize: '0.84rem' }}>
-              Empty
-            </span>
-          ) : (
-            run.livewell.slice(-8).map((fish) => (
-              <V2Sprite
-                key={fish.uid}
-                id={fish.speciesId}
-                size={22}
-                edition={fish.edition}
-                title={`${fish.name} (${fish.weightKg.toFixed(1)} kg, ${fish.scoreValue.toLocaleString()} pts)`}
-              />
-            ))
-          )}
+        <div className="v2-livewell-sprites" aria-label={`Livewell catches: ${run.livewell.length}`}>
+          {run.livewell.slice(-8).map((fish) => (
+            <V2Sprite
+              key={fish.uid}
+              id={fish.speciesId}
+              size={22}
+              edition={fish.edition}
+              title={`${fish.name} (${fish.weightKg.toFixed(1)} kg, ${fish.scoreValue.toLocaleString()} pts)`}
+            />
+          ))}
         </div>
       </div>
 

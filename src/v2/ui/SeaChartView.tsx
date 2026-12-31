@@ -3,8 +3,8 @@ import { TIDE_TAG_BY_ID } from '../../data/catalog';
 import { MINI_BOSS_BY_ID, V2_BOSS_BY_ID } from '../bosses/bosses';
 import { V2_LOCATION_BY_ID, V2_WATER_TYPE_LABELS } from '../content/registry';
 import { NPCS } from '../narrative/npcs';
-import type { V2LocationId } from '../types/ids';
-import type { ChartNode, V2RunState } from '../types/state';
+import type { V2BossRuleId, V2LocationId } from '../types/ids';
+import type { ChartNode, ChartNodeKind, V2RunState } from '../types/state';
 import { V2Sprite } from './V2Sprite';
 
 export interface SeaChartViewProps {
@@ -18,6 +18,42 @@ export interface SeaChartViewProps {
 }
 
 const CAMPAIGN_PIPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+const NODE_KIND_FALLBACK_COPY: Record<ChartNodeKind, { heading: string; desc: string }> = {
+  water_choice: { heading: 'Starting Waters', desc: 'Chart your opening waters for this tide.' },
+  fishing_standard: {
+    heading: 'Standard Encounter',
+    desc: 'Meet the quota to advance along the chart.',
+  },
+  fishing_choppy: {
+    heading: 'Choppy Waters',
+    desc: 'Higher quota and stronger currents for better pay.',
+  },
+  fishing_elite: {
+    heading: 'Elite Encounter',
+    desc: 'Face a harbor mini-boss with armor plates and weak points.',
+  },
+  fishing_trophy: {
+    heading: 'Trophy Shoals',
+    desc: 'High-stakes blind with heavy payout and Pearl bonus.',
+  },
+  harbor_outpost: {
+    heading: 'Harbor Services',
+    desc: 'Buy lures, socket tackle mods, sell your Ice Hold, or hire crew.',
+  },
+  drydock: {
+    heading: 'Vessel Refit',
+    desc: 'Respool line, take shore leave, expand hold, or cleanse Salt Marks.',
+  },
+  event_shrine: {
+    heading: 'Harbor Encounter',
+    desc: 'Make a pact, gather missing ledger pages, or bargain with locals.',
+  },
+  tide_boss: {
+    heading: 'Tide Boss',
+    desc: 'Defeat the tide boss to face the Syndicate audit and advance.',
+  },
+};
 
 function cleanSeparators(text: string): string {
   return text.replace(/\s*[·—]\s*/g, ': ');
@@ -34,9 +70,13 @@ function nodeCenter(node: ChartNode): { x: number; y: number } {
   };
 }
 
-function getNodeSpriteId(node: ChartNode): string {
-  if (node.kind === 'tide_boss' && node.bossId) {
-    return V2_BOSS_BY_ID[node.bossId].portraitId;
+function getNodeSpriteId(node: ChartNode, effectiveBossId?: V2BossRuleId): string {
+  if (node.kind === 'tide_boss' && effectiveBossId) {
+    return V2_BOSS_BY_ID[effectiveBossId].portraitId;
+  }
+  if (node.miniBossId) {
+    const mini = MINI_BOSS_BY_ID[node.miniBossId];
+    return (mini as { portraitId?: string }).portraitId ?? mini.id;
   }
   return node.kind;
 }
@@ -110,23 +150,34 @@ export function SeaChartView({
     return result;
   }, [chart.nodes, nodeById]);
 
+  const secretBossUnlocked =
+    run.tide === 10 &&
+    run.narrative.flags.includes('page_1') &&
+    run.narrative.flags.includes('page_2') &&
+    run.narrative.flags.includes('page_3') &&
+    run.narrative.flags.includes('tagged_fish_burned');
+
+  const resolveBossId = (node: ChartNode): V2BossRuleId | undefined =>
+    node.kind === 'tide_boss' && secretBossUnlocked ? 'abyssal_angler' : node.bossId;
+
   const currentBeatLine = pendingBeat?.lines[0] ?? null;
   const beatSpeakerSprite =
     currentBeatLine && currentBeatLine.speaker !== 'narrator' && currentBeatLine.speaker !== 'boss'
       ? NPCS[currentBeatLine.speaker].spriteId
       : 'ui_chart_shoreline';
 
+  const selectedBossId = selectedNode ? resolveBossId(selectedNode) : undefined;
   const selectedLoc = selectedNode?.locationId
     ? V2_LOCATION_BY_ID[selectedNode.locationId]
     : null;
-  const selectedBoss = selectedNode?.bossId ? V2_BOSS_BY_ID[selectedNode.bossId] : null;
+  const selectedBoss = selectedBossId ? V2_BOSS_BY_ID[selectedBossId] : null;
   const selectedMini = selectedNode?.miniBossId ? MINI_BOSS_BY_ID[selectedNode.miniBossId] : null;
   const selectedSkipTag = selectedNode?.skipTagId ? TIDE_TAG_BY_ID[selectedNode.skipTagId] : null;
 
   const handleEnterSelected = (node: ChartNode) => {
     if (node.state !== 'reachable' || pendingBeat) return;
     if (
-      node.kind === 'water_choice' &&
+      (node.col === 0 || node.kind === 'water_choice') &&
       node.locationId &&
       node.locationId !== chart.selectedLocationId
     ) {
@@ -182,13 +233,14 @@ export function SeaChartView({
           {edges.map(({ key, from, to }) => {
             const p1 = nodeCenter(from);
             const p2 = nodeCenter(to);
-            const stroke =
-              from.state === 'cleared' && to.state === 'reachable'
-                ? '#3dc7b5'
-                : from.state === 'cleared' && to.state === 'cleared'
-                  ? '#2ec96e'
-                  : '#294057';
-            const strokeWidth = from.state === 'cleared' && to.state === 'reachable' ? 0.65 : 0.4;
+            const isActivePath = from.state === 'cleared' && to.state === 'reachable';
+            const isClearedPath = from.state === 'cleared' && to.state === 'cleared';
+            const stroke = isActivePath
+              ? '#3dc7b5'
+              : isClearedPath
+                ? '#2ec96e'
+                : '#4a6b8c';
+            const strokeOpacity = isActivePath ? 0.72 : isClearedPath ? 0.55 : 0.28;
             return (
               <line
                 key={key}
@@ -197,7 +249,9 @@ export function SeaChartView({
                 x2={p2.x}
                 y2={p2.y}
                 stroke={stroke}
-                strokeWidth={strokeWidth}
+                strokeWidth={1}
+                strokeOpacity={strokeOpacity}
+                vectorEffect="non-scaling-stroke"
               />
             );
           })}
@@ -206,8 +260,13 @@ export function SeaChartView({
         <div className="v2-chart-grid">
           {chart.nodes.map((node) => {
             const isSelected = node.id === selectedNode?.id;
-            const spriteId = getNodeSpriteId(node);
-            const displayTitle = cleanSeparators(node.title);
+            const effectiveBossId = resolveBossId(node);
+            const spriteId = getNodeSpriteId(node, effectiveBossId);
+            const isSecretAnglerNode =
+              node.kind === 'tide_boss' && effectiveBossId === 'abyssal_angler';
+            const displayTitle = isSecretAnglerNode
+              ? 'Abyssal Angler'
+              : cleanSeparators(node.title);
             return (
               <button
                 key={node.id}
@@ -273,18 +332,25 @@ export function SeaChartView({
           <>
             <div className="v2-footer-left">
               <V2Sprite
-                id={getNodeSpriteId(selectedNode)}
+                id={getNodeSpriteId(selectedNode, selectedBossId)}
                 size={40}
-                alt={cleanSeparators(selectedNode.title)}
+                alt={
+                  selectedBossId === 'abyssal_angler'
+                    ? 'Abyssal Angler'
+                    : cleanSeparators(selectedNode.title)
+                }
               />
               <div className="v2-footer-copy">
                 <div className="v2-footer-title">
-                  <span>{cleanSeparators(selectedNode.title)}</span>
-                  {selectedNode.targetScore ? (
-                    <span className="v2-emerald" style={{ fontSize: '0.92rem' }}>
-                      Goal {selectedNode.targetScore.toLocaleString()}
-                    </span>
-                  ) : null}
+                  <span className={selectedBossId === 'abyssal_angler' ? 'v2-crimson' : ''}>
+                    {selectedLoc
+                      ? V2_WATER_TYPE_LABELS[selectedLoc.waterType]
+                      : selectedMini
+                        ? cleanSeparators(selectedMini.title)
+                        : selectedBoss
+                          ? cleanSeparators(selectedBoss.title)
+                          : NODE_KIND_FALLBACK_COPY[selectedNode.kind].heading}
+                  </span>
                   {selectedNode.moneyReward ? (
                     <span className="v2-gold" style={{ fontSize: '0.92rem' }}>
                       +${selectedNode.moneyReward}
@@ -304,12 +370,13 @@ export function SeaChartView({
 
                 <div className="v2-footer-text">
                   {selectedLoc
-                    ? `${V2_WATER_TYPE_LABELS[selectedLoc.waterType]}: ${selectedLoc.shortDesc}`
-                    : selectedBoss
-                      ? `${cleanSeparators(selectedBoss.title)}. ${selectedBoss.shortDesc}`
-                      : selectedMini
-                        ? `${cleanSeparators(selectedMini.title)}. ${selectedMini.shortDesc}`
-                        : cleanSeparators(selectedNode.subtitle)}
+                    ? selectedLoc.shortDesc
+                    : selectedMini
+                      ? selectedMini.shortDesc
+                      : selectedBoss
+                        ? selectedBoss.shortDesc
+                        : cleanSeparators(selectedNode.subtitle) ||
+                          NODE_KIND_FALLBACK_COPY[selectedNode.kind].desc}
                 </div>
               </div>
             </div>
@@ -340,7 +407,7 @@ export function SeaChartView({
                     ? 'Skipped'
                     : selectedNode.state === 'locked'
                       ? 'Locked'
-                      : selectedNode.kind === 'water_choice'
+                      : selectedNode.col === 0 || selectedNode.kind === 'water_choice'
                         ? 'Chart Water'
                         : 'Sail Here'}
               </button>

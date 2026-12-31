@@ -5,16 +5,20 @@ import {
   V2_LURE_BY_ID,
   V2_TACKLE_MOD_BY_ID,
 } from '../content/registry';
-import type { CrewId } from '../types/ids';
+import type { CrewId, V2BaitId } from '../types/ids';
 import type { V2RunState } from '../types/state';
 import { V2Sprite } from './V2Sprite';
 
+const LURE_TARGET_BAITS = new Set<V2BaitId>(['polishing_cloth', 'forge_spark', 'corrupt_ichor']);
+
 export interface LureAndCrewTrayProps {
   run: V2RunState;
-  canUseBait: boolean;
+  selectedLureId?: string | null;
+  onSelectLure?: (instanceId: string | null) => void;
+  canUseBait: boolean | ((baitId: V2BaitId) => boolean);
   canUseCrew: boolean | ((crewId: CrewId) => boolean);
   canManageLures: boolean;
-  onUseBait: (slotIdx: number) => void;
+  onUseBait: (slotIdx: number, targetInstanceId?: string) => void;
   onUseCrew: (crewIdx: number) => void;
   onReorderLures: (fromIdx: number, toIdx: number) => void;
   onSellLure: (instanceId: string) => void;
@@ -22,6 +26,8 @@ export interface LureAndCrewTrayProps {
 
 export function LureAndCrewTray({
   run,
+  selectedLureId: controlledSelectedLureId,
+  onSelectLure,
   canUseBait,
   canUseCrew,
   canManageLures,
@@ -30,13 +36,25 @@ export function LureAndCrewTray({
   onReorderLures,
   onSellLure,
 }: LureAndCrewTrayProps) {
-  const [selectedLureId, setSelectedLureId] = useState<string | null>(null);
+  const [internalSelectedLureId, setInternalSelectedLureId] = useState<string | null>(null);
+  const selectedLureId =
+    controlledSelectedLureId !== undefined ? controlledSelectedLureId : internalSelectedLureId;
+  const setSelectedLureId = (id: string | null) => {
+    if (onSelectLure) onSelectLure(id);
+    else setInternalSelectedLureId(id);
+  };
 
   const selectedIndex = run.lures.findIndex((l) => l.instanceId === selectedLureId);
   const selectedLure = selectedIndex >= 0 ? run.lures[selectedIndex] : null;
   const selectedDef = selectedLure ? V2_LURE_BY_ID[selectedLure.id] : null;
 
   const usableLureSlots = Math.max(0, run.lureSlots - run.debt.lockedLureSlots);
+  const activeLures = run.lures.slice(0, usableLureSlots);
+  const activeTargetLure =
+    (selectedLure && selectedIndex < usableLureSlots && !selectedLure.rusted
+      ? selectedLure
+      : activeLures.find((l) => !l.rusted)) ?? null;
+  const hasLureTargetBait = run.baits.some((id) => LURE_TARGET_BAITS.has(id));
   const emptyLureCount = Math.max(0, usableLureSlots - run.lures.length);
   const emptyBaitCount = Math.max(0, run.baitSlots - run.baits.length);
   const emptyCrewCount = Math.max(0, run.crewSlots - run.crew.length);
@@ -92,11 +110,13 @@ export function LureAndCrewTray({
           {run.lures.map((lure) => {
             const def = V2_LURE_BY_ID[lure.id];
             const isSelected = lure.instanceId === selectedLureId;
+            const isBaitTarget =
+              hasLureTargetBait && activeTargetLure?.instanceId === lure.instanceId;
             const modSummary =
               lure.sockets.length > 0
                 ? ` Mods: ${lure.sockets.map((m) => V2_TACKLE_MOD_BY_ID[m].name).join(', ')}`
                 : '';
-            const tooltip = `${def.name}: ${def.shortDesc}${lure.scalingValue > 0 ? ` (Current: +${lure.scalingValue})` : ''}${modSummary}`;
+            const tooltip = `${def.name}: ${def.shortDesc}${lure.scalingValue > 0 ? ` (Current: +${lure.scalingValue})` : ''}${modSummary}${isBaitTarget ? ' [Active bait target]' : ''}`;
             const badgeText = def.isEvolved
               ? 'Evo'
               : def.isCursed || lure.corrupted
@@ -110,7 +130,7 @@ export function LureAndCrewTray({
               <button
                 key={lure.instanceId}
                 type="button"
-                className={`v2-slot-card ${isSelected ? 'selected' : ''}`}
+                className={`v2-slot-card ${isSelected ? 'selected' : ''} ${isBaitTarget && !isSelected ? 'target' : ''}`}
                 onClick={() => setSelectedLureId(isSelected ? null : lure.instanceId)}
                 title={tooltip}
                 aria-pressed={isSelected}
@@ -136,11 +156,7 @@ export function LureAndCrewTray({
           })}
 
           {Array.from({ length: emptyLureCount }, (_, i) => (
-            <div key={`empty-lure-${i}`} className="v2-slot-card empty" aria-hidden="true">
-              <span className="v2-dim" style={{ fontSize: '0.78rem', margin: 'auto' }}>
-                Empty
-              </span>
-            </div>
+            <div key={`empty-lure-${i}`} className="v2-slot-card empty" aria-hidden="true" />
           ))}
 
           {Array.from({ length: run.debt.lockedLureSlots }, (_, i) => (
@@ -168,14 +184,26 @@ export function LureAndCrewTray({
         <div className="v2-tray-slots">
           {run.baits.map((baitId, idx) => {
             const bait = V2_BAIT_BY_ID[baitId];
+            const baitEnabled =
+              typeof canUseBait === 'function' ? canUseBait(baitId) : canUseBait;
+            const targetsLure = LURE_TARGET_BAITS.has(baitId);
+            const targetName = activeTargetLure
+              ? V2_LURE_BY_ID[activeTargetLure.id].name
+              : null;
+            const tooltip =
+              targetsLure && targetName
+                ? `${bait.name}: ${bait.shortDesc} (Target: ${targetName} — select a lure first to switch target)`
+                : `${bait.name}: ${bait.shortDesc}`;
             return (
               <button
                 key={`${baitId}-${idx}`}
                 type="button"
                 className="v2-slot-card"
-                disabled={!canUseBait}
-                onClick={() => onUseBait(idx)}
-                title={`${bait.name}: ${bait.shortDesc}`}
+                disabled={!baitEnabled}
+                onClick={() =>
+                  onUseBait(idx, targetsLure ? activeTargetLure?.instanceId : undefined)
+                }
+                title={tooltip}
               >
                 <V2Sprite id={baitId} size={22} alt={bait.name} />
                 <span className="v2-slot-name">{bait.name}</span>
@@ -184,11 +212,7 @@ export function LureAndCrewTray({
           })}
 
           {Array.from({ length: emptyBaitCount }, (_, i) => (
-            <div key={`empty-bait-${i}`} className="v2-slot-card empty" aria-hidden="true">
-              <span className="v2-dim" style={{ fontSize: '0.78rem', margin: 'auto' }}>
-                Empty
-              </span>
-            </div>
+            <div key={`empty-bait-${i}`} className="v2-slot-card empty" aria-hidden="true" />
           ))}
         </div>
       </div>
@@ -245,11 +269,7 @@ export function LureAndCrewTray({
           })}
 
           {Array.from({ length: emptyCrewCount }, (_, i) => (
-            <div key={`empty-crew-${i}`} className="v2-slot-card empty" aria-hidden="true">
-              <span className="v2-dim" style={{ fontSize: '0.78rem', margin: 'auto' }}>
-                Empty
-              </span>
-            </div>
+            <div key={`empty-crew-${i}`} className="v2-slot-card empty" aria-hidden="true" />
           ))}
         </div>
       </div>
