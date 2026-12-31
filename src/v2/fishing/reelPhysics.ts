@@ -24,6 +24,8 @@ export const MAX_X = 0.92;
 export const MIN_Y = 0.12;
 export const MAX_Y = 0.88;
 export const TELEGRAPH_TIME = 0.18;
+const RIPTIDE_WARNING_TIME = 0.8;
+const MOVE_WARNING_TIME = 0.7;
 export const SNAG_LOCK_TIME = 0.36;
 export const PUMP_COOLDOWN = 0.12;
 export const HOLD_PUMP_COOLDOWN = 0.20;
@@ -42,7 +44,7 @@ export const HOT_DRAG_FATIGUE_MULT = 1.2;
 export const PUMP_HEAT = 0.045;
 export const SNAG_PUMP_HEAT = 0.03;
 export const WRONG_PUMP_HEAT = 0.1;
-/** Holding Brake cools the line and slows passive drain (Tide 3+). */
+/** Holding Brake [Shift] cools the line and slows passive drain (Tide 3+). */
 export const BRAKE_COOL_RATE = 0.52;
 export const BRAKE_DRAIN_MULT = 0.65;
 export const OVERHEAT_DURATION = 1.4;
@@ -122,6 +124,8 @@ const clamp = (value: number, min: number, max: number): number => Math.min(max,
  * states built from the shared `V2ReelState` contract (saves, tests) stay valid.
  */
 interface ReelInternals {
+  /** Keep the original press mode across frames while the pump is queued. */
+  bufferedHoldToPump?: boolean;
   /** Last non-neutral pull direction, used to detect A/D flips. */
   lastPullDir?: -1 | 0 | 1;
   /** 0..1 Ink Cloud wipe boost built by rapid A/D flips. */
@@ -132,6 +136,8 @@ type InternalReelState = V2ReelState & ReelInternals;
 
 /** Extra UI signals layered on top of the shared `V2ReelLiveState` contract. */
 export interface V2ReelLiveExtras {
+  /** Charge of the most imminent riptide or shock warning. */
+  warningProgress: number;
   /** True while Sonar exposes an in-progress Mimic feint telegraph. */
   feintExposed: boolean;
   /** True only when a Steam Parry (Tide 9+) would actually land. */
@@ -532,7 +538,8 @@ export function applyV2Pump(
     return { nextState: state, pumped: false, reason: 'cooldown' };
   }
   const cooldown = options.holdToPump ? HOLD_PUMP_COOLDOWN : PUMP_COOLDOWN;
-  if (state.elapsed - state.lastPumpElapsed < cooldown) {
+  // Fixed steps can land a fraction of a nanosecond below the cooldown.
+  if (state.elapsed - state.lastPumpElapsed + 1e-9 < cooldown) {
     return { nextState: state, pumped: false, reason: 'cooldown' };
   }
   if (state.snagLockRemaining > 0) {
@@ -892,7 +899,7 @@ function stepCreatureMoves(
         const idx = Math.min(available.length - 1, Math.floor(rng() * available.length));
         next.move.activeKind = available[idx];
         next.move.phase = 'telegraph';
-        next.move.phaseRemaining = 0.7;
+        next.move.phaseRemaining = MOVE_WARNING_TIME;
       }
     }
     return;
@@ -987,7 +994,7 @@ function stepCurrentsAndRiptide(
     } else {
       next.riptideTimer = Math.max(0, next.riptideTimer - step);
       if (next.riptideTimer === 0) {
-        next.riptideTelegraphRemaining = 0.8;
+        next.riptideTelegraphRemaining = RIPTIDE_WARNING_TIME;
       }
     }
   }
@@ -1004,7 +1011,7 @@ export function stepV2Reel(
   if (state.outcome !== 'active' || !(dt > 0) || !Number.isFinite(dt)) return state;
 
   const step = Math.min(dt, MAX_STEP);
-  let next = cloneState(state);
+  let next: InternalReelState = cloneState(state);
   next.elapsed += step;
   next.totalTime += step;
 
@@ -1175,13 +1182,14 @@ export function stepV2Reel(
   // Pump input buffer (0.10s) and pump execution.
   if (input.pumpPressed) {
     next.bufferedPumpRemaining = PUMP_BUFFER_TIME;
+    next.bufferedHoldToPump = input.holdToPump;
   } else if (next.bufferedPumpRemaining > 0) {
     next.bufferedPumpRemaining = Math.max(0, next.bufferedPumpRemaining - step);
   }
 
   if (next.bufferedPumpRemaining > 0) {
     const pumpRes = applyV2Pump(next, playerPull, config, {
-      holdToPump: input.holdToPump,
+      holdToPump: next.bufferedHoldToPump ?? input.holdToPump,
       brakeHeld,
     });
     if (pumpRes.pumped) {
@@ -1193,6 +1201,7 @@ export function stepV2Reel(
     }
   }
 
+  if (next.bufferedPumpRemaining === 0) delete next.bufferedHoldToPump;
   return next;
 }
 
@@ -1268,6 +1277,10 @@ export function toV2ReelLiveState(
     currentVx: state.currentVx,
     currentVy: state.currentVy,
     riptideTelegraphing: state.riptideTelegraphRemaining > 0,
+    warningProgress: Math.max(
+      state.riptideTelegraphRemaining > 0 ? 1 - state.riptideTelegraphRemaining / RIPTIDE_WARNING_TIME : 0,
+      shockParryReady ? 1 - state.move.phaseRemaining / MOVE_WARNING_TIME : 0,
+    ),
     lunge: state.lunge,
     move: state.move,
     mimicDecoyX: state.move.mimicDecoyX,

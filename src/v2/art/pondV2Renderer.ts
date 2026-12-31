@@ -32,11 +32,13 @@ export interface PondV2RenderState {
   fish?: readonly PondV2Fish[];
   bobber?: Point | null;
   rodTip?: Point;
-  reel?: V2ReelLiveState | null;
+  reel?: (V2ReelLiveState & { warningProgress?: number }) | null;
   hookedFishId?: V2FishId;
   championId?: ChampionId;
   waitJig?: Pick<WaitJigState, 'bobberOffset'>;
   weather?: Pick<WeatherCurrent, 'vx' | 'vy'>;
+  /** Explicit wave or current warning. Steady drift alone is not a warning. */
+  weatherWarning?: boolean;
   cannonWarnings?: readonly CannonWarning[];
 }
 
@@ -250,10 +252,19 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   }
 
   const target = state.bobber;
-  const bobberX = live ? fishX : target ? clamp(target.x + (state.waitJig?.bobberOffset.dx ?? 0)) * w : 0;
-  const bobberY = live ? waterY(live.lineY) : target
-    ? Math.max(surface + 3, clamp(target.y + (state.waitJig?.bobberOffset.dy ?? 0)) * h + Math.sin(t * 4) * 1.4)
-    : 0;
+  let bobberX = live ? fishX : 0;
+  let bobberY = live ? waterY(live.lineY) : 0;
+  if (!live && target) {
+    if (state.waitJig) {
+      // Match PondCanvasV2's ripple center, including its edge limits and rounding.
+      const { dx, dy } = state.waitJig.bobberOffset;
+      bobberX = Math.round(Math.max(0.05, Math.min(0.95, target.x + dx * 0.005)) * w);
+      bobberY = Math.round(Math.max(surface + 4, Math.max(0.28, Math.min(0.94, target.y + dy * 0.005)) * h));
+    } else {
+      bobberX = clamp(target.x) * w;
+      bobberY = Math.max(surface + 3, clamp(target.y) * h + Math.sin(t * 4) * 1.4);
+    }
+  }
   const champion = state.championId && bossChampions[state.championId];
   const fishSize = Math.max(20, h * (champion ? 0.3 : 0.19));
   const anchor = (x: number, y: number) => ({
@@ -330,9 +341,7 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   };
   for (const band of live?.snagBands ?? []) snag(band);
 
-  const cannonWarnings = state.cannonWarnings ?? (state.act === 3 && live?.riptideTelegraphing
-    ? [{ x: live.fishX, radius: 0.11, progress: 0.6 }] : []);
-  for (const warning of cannonWarnings) {
+  const drawWarning = (warning: CannonWarning) => {
     const x = clamp(warning.x) * w;
     const rx = Math.max(4, clamp(warning.radius) * w);
     const color = warning.progress >= 0.8 ? '#fff0cc' : '#ff825d';
@@ -346,6 +355,15 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
     rect(color, x - rx, y, rx * 2 * clamp(warning.progress), 3);
     line(color, x - 4, y + 9, x, y + 13);
     line(color, x, y + 13, x + 4, y + 9);
+  };
+  for (const warning of state.cannonWarnings ?? []) drawWarning(warning);
+  const shockWarning = live?.move.activeKind === 'shock' && live.move.phase === 'telegraph';
+  if (state.weatherWarning || live?.riptideTelegraphing || shockWarning) {
+    drawWarning({
+      x: live?.fishX ?? target?.x ?? 0.5,
+      radius: 0.11,
+      progress: live?.warningProgress ?? 0.6,
+    });
   }
 
   if (live && fx) {

@@ -34,7 +34,7 @@ export const MECHANIC_REVEAL_CAPTIONS: Record<ReelMechanicKey, string> = {
   depthAndSnags:
     'Tide 2 — 2D Depth & Snag Bands: Steer with W/S or pointer to stay aligned with the fish and dodge thorny Snag Bands.',
   heatAndSlack:
-    'Tide 3 — Line Heat & Drag Brake: Pumping heats the line; hold Brake to cool it and slow the run. Ride the Hot Drag sweet-spot (60–90%) for stronger pumps, but hit 100% and the line overheats.',
+    'Tide 3 — Line Heat & Drag Brake: Pump at 60–90% heat for stronger Hot Drag pumps. Hold Brake [Shift] to cool the line and slow the run. At 100% the line overheats.',
   currentsAndAnchor:
     'Tide 4 — Weather Currents & Anchor: Drift currents push fish and line; trigger Anchor [Q] to hold your ground and lock progress.',
   lungeParryAndSonar:

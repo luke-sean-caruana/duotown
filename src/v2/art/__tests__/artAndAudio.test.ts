@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { palette, type Matrix } from '../../../art/palette';
 import { V2SoundEngine } from '../../audio/soundEngine';
+import { renderPondV2, type PondV2RenderState } from '../pondV2Renderer';
+import * as sprites from '../spriteCache';
 import { getActTheme } from '../actThemes';
 import {
   baitMatrices, bossChampions, bossPortraitMatrices, crewMatrices, curseMatrices,
@@ -101,4 +103,117 @@ it('allows audio preferences and lifecycle calls without browser audio', async (
   engine.play('stinger');
   engine.stop();
   await engine.dispose();
+});
+
+describe('pond signals', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  function draw(state: PondV2RenderState) {
+    const sprite = vi.spyOn(sprites, 'drawV2Sprite').mockReturnValue(true);
+    const line: number[][] = [];
+    const warnings: number[] = [];
+    const ctx = {
+      canvas: { width: 400, height: 200 },
+      save() {}, restore() {}, fillStyle: '',
+      fillRect(x: number, y: number) {
+        if (this.fillStyle === '#e8f6d9') line.push([x, y]);
+        if (this.fillStyle === '#9e304342') warnings.push(x);
+      },
+    };
+    renderPondV2(ctx as unknown as CanvasRenderingContext2D, state, 0.4);
+    return { sprite, line, warnings };
+  }
+
+  it.each([
+    [0.5, 0.5, 6, -7, 212, 93],
+    [0.06, 0.29, -6, -7, 20, 56],
+    [0.94, 0.94, 6, 1, 380, 188],
+  ])('aligns the line and sprite with the jig ring at (%s, %s)', (x, y, dx, dy, bx, by) => {
+    const { sprite, line } = draw({ act: 1, bobber: { x, y }, waitJig: { bobberOffset: { dx, dy } } });
+    expect(line.at(-1)).toEqual([bx, by]);
+    expect(sprite).toHaveBeenCalledWith(expect.anything(), 'ui_bobber', bx - 7, by - 11, 14);
+  });
+
+  it('draws explicit wave warnings without a hooked fish', () => {
+    expect(draw({ act: 3, weatherWarning: true }).warnings).toEqual([156]);
+  });
+
+  it.each([
+    [5, true, 'idle', 1],
+    [3, false, 'telegraph', 1],
+    [3, false, 'active', 0],
+  ] as const)('shows only active warnings in act %i, riptide %s, shock %s', (act, riptideTelegraphing, phase, count) => {
+    const reel = {
+      fishX: 0.5, fishY: 0.5, lineY: 0.5, lineHeat: 0, currentVx: 0.1, currentVy: 0,
+      riptideTelegraphing, lunge: { phase: 'idle' },
+      move: { activeKind: 'shock', phase, phaseRemaining: 0.2, inkRemaining: 0 },
+    } as PondV2RenderState['reel'];
+    expect(draw({ act, reel, cannonWarnings: [] }).warnings).toHaveLength(count);
+  });
+});
+
+describe('browser audio', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function audioFixture() {
+    vi.useFakeTimers();
+    const start = vi.fn();
+    const param = () => ({
+      value: 0, cancelScheduledValues() {}, setTargetAtTime() {},
+      setValueAtTime() {}, exponentialRampToValueAtTime() {},
+    });
+    const node = () => ({
+      gain: param(), frequency: param(), Q: param(), start, stop() {},
+      connect(target: unknown) { return target; },
+    });
+    class Context {
+      state = 'suspended';
+      currentTime = 0;
+      sampleRate = 100;
+      createGain = node;
+      createOscillator = node;
+      createDynamicsCompressor = node;
+      createBufferSource = node;
+      createBiquadFilter = node;
+      createBuffer = () => ({ duration: 3.5, getChannelData: () => new Float32Array(350) });
+      resume = vi.fn(async () => {});
+      close = vi.fn(async () => { this.state = 'closed'; });
+    }
+    const context = new Context();
+    vi.stubGlobal('window', { AudioContext: class { constructor() { return context; } } });
+    return { engine: new V2SoundEngine(), context, start };
+  }
+
+  it('retries blocked unlocks, schedules each cue and releases the single scheduler and context', async () => {
+    const { engine, context, start } = audioFixture();
+    context.resume.mockRejectedValueOnce(new Error('blocked'));
+    expect(await engine.start()).toBe(false);
+    expect(await engine.start()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    context.resume.mockImplementationOnce(async () => { context.state = 'running'; });
+    expect(await engine.start()).toBe(true);
+    expect(await engine.start()).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+    for (const cue of ['cast', 'bite', 'catch', 'parry', 'shock', 'ink', 'snag', 'snap', 'tension', 'win', 'lose'] as const) {
+      start.mockClear();
+      engine.play(cue);
+      expect(start, cue).toHaveBeenCalled();
+    }
+    await engine.dispose();
+    await engine.dispose();
+    expect(context.close).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not restart the scheduler if disposed during resume', async () => {
+    const { engine, context } = audioFixture();
+    context.resume.mockImplementationOnce(async () => { context.state = 'running'; });
+    const pending = engine.start();
+    await engine.dispose();
+    expect(await pending).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

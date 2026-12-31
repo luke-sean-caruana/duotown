@@ -1,7 +1,7 @@
 import type { ActId, DreadTier } from '../types/ids';
 
 export type SoundBus = 'music' | 'ambience' | 'sfx';
-export type SoundCue = 'cast' | 'bite' | 'parry' | 'shock' | 'ink' | 'snag' | 'snap' | 'creak' | 'stinger';
+export type SoundCue = 'cast' | 'bite' | 'catch' | 'parry' | 'shock' | 'ink' | 'snag' | 'snap' | 'tension' | 'win' | 'lose' | 'creak' | 'stinger';
 type MusicBar = readonly [root: number, third: 3 | 4, melody: readonly (number | null)[]];
 
 interface ActScore {
@@ -75,6 +75,7 @@ export class V2SoundEngine {
   private graph: AudioGraph | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private active = false;
+  private generation = 0;
   private muted = { master: readMute('master'), music: readMute('music'), ambience: readMute('ambience'), sfx: readMute('sfx') };
   private act: ActId = 1;
   private dread: DreadTier = 0;
@@ -152,7 +153,7 @@ export class V2SoundEngine {
   async start(): Promise<boolean> {
     const graph = this.ensureGraph();
     if (!graph) return false;
-    this.active = true;
+    const generation = this.generation;
     if (graph.context.state !== 'running') {
       try {
         await graph.context.resume();
@@ -160,7 +161,8 @@ export class V2SoundEngine {
         return false;
       }
     }
-    if (!this.active || this.graph !== graph) return false;
+    if (generation !== this.generation || graph.context.state !== 'running') return false;
+    this.active = true;
     if (this.timer === null) {
       this.nextStep = graph.context.currentTime + 0.025;
       this.nextCreak = graph.context.currentTime;
@@ -172,6 +174,7 @@ export class V2SoundEngine {
   }
 
   stop(): void {
+    this.generation++;
     this.active = false;
     this.step = 0;
     this.tension = 0;
@@ -185,7 +188,7 @@ export class V2SoundEngine {
     this.stop();
     const graph = this.graph;
     this.graph = null;
-    await graph?.context.close();
+    if (graph && graph.context.state !== 'closed') await graph.context.close();
   }
 
   setScene(act: ActId, dread: DreadTier): void {
@@ -336,6 +339,10 @@ export class V2SoundEngine {
       case 'bite':
         tone('triangle', 360, 0.13, 0.18, 620);
         tone('sine', 800, 0.12, 0.14, 1160, 0.045); break;
+      case 'catch':
+        this.noise(920, now, 0.15, amp * 0.18);
+        tone('triangle', 465, 0.18, 0.18, 930);
+        tone('sine', 1170, 0.22, 0.13, 1170, 0.08); break;
       case 'parry':
         this.duck(0.42, 0.12);
         tone('triangle', 720, 0.18, 0.2, 1310);
@@ -359,9 +366,15 @@ export class V2SoundEngine {
         this.duck(0.42, 0.15);
         this.noise(2900, now, 0.1, amp * 0.44);
         tone('triangle', 420, 0.12, 0.2, 54); break;
+      case 'tension':
       case 'creak':
         this.noise(430 + amp * 360, now, 0.22, amp * 0.1, 4.8);
         tone('triangle', 92 + amp * 40, 0.23, 0.065, 69); break;
+      case 'lose':
+        this.duck(0.55, 0.35);
+        tone('triangle', 275, 0.46, 0.22, 82);
+        this.noise(240, now, 0.35, amp * 0.15); break;
+      case 'win':
       case 'stinger':
         this.duck(0.7, 0.48);
         for (const [i, note] of [45, 52, 58, 57].entries()) {
