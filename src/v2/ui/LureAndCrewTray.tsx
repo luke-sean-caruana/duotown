@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   V2_BAIT_BY_ID,
   V2_CREW_BY_ID,
@@ -37,12 +37,18 @@ export function LureAndCrewTray({
   onSellLure,
 }: LureAndCrewTrayProps) {
   const [internalSelectedLureId, setInternalSelectedLureId] = useState<string | null>(null);
+  const [confirmSellId, setConfirmSellId] = useState<string | null>(null);
   const selectedLureId =
     controlledSelectedLureId !== undefined ? controlledSelectedLureId : internalSelectedLureId;
   const setSelectedLureId = (id: string | null) => {
+    setConfirmSellId(null);
     if (onSelectLure) onSelectLure(id);
     else setInternalSelectedLureId(id);
   };
+
+  useEffect(() => {
+    setConfirmSellId(null);
+  }, [selectedLureId, canManageLures]);
 
   const selectedIndex = run.lures.findIndex((l) => l.instanceId === selectedLureId);
   const selectedLure = selectedIndex >= 0 ? run.lures[selectedIndex] : null;
@@ -92,15 +98,31 @@ export function LureAndCrewTray({
               </button>
               <button
                 type="button"
-                className="v2-btn v2-btn-sm v2-btn-ghost-danger"
+                className={`v2-btn v2-btn-sm ${
+                  confirmSellId === selectedLure.instanceId
+                    ? 'v2-btn-danger'
+                    : 'v2-btn-ghost-danger'
+                }`}
                 style={{ padding: '0.08rem 0.34rem', fontSize: '0.82rem' }}
                 onClick={() => {
+                  if (confirmSellId !== selectedLure.instanceId) {
+                    setConfirmSellId(selectedLure.instanceId);
+                    return;
+                  }
                   onSellLure(selectedLure.instanceId);
+                  setConfirmSellId(null);
                   setSelectedLureId(null);
                 }}
-                title={`Sell ${selectedDef.name} for $${selectedDef.sellValue}`}
+                title={
+                  confirmSellId === selectedLure.instanceId
+                    ? `Click again to confirm selling ${selectedDef.name} for $${selectedDef.sellValue}`
+                    : `Sell ${selectedDef.name} for $${selectedDef.sellValue} (click twice to confirm)`
+                }
+                data-testid="btn-sell-lure"
               >
-                Sell ${selectedDef.sellValue}
+                {confirmSellId === selectedLure.instanceId
+                  ? `Confirm $${selectedDef.sellValue}`
+                  : `Sell $${selectedDef.sellValue}`}
               </button>
             </div>
           ) : null}

@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createV2Game, dispatchV2, validateV2State } from '../../engine';
-import { loadV2GameState, saveV2GameState, resetV2Save, exportV2SaveJson } from '../saveManager';
+import {
+  loadV2GameState,
+  loadV2GameStateWithReport,
+  hasContinuableV2Session,
+  saveV2GameState,
+  resetV2Save,
+  exportV2SaveJson,
+} from '../saveManager';
 
 const data = new Map<string, string>();
 const storage = {
@@ -94,5 +101,70 @@ describe('save journal', () => {
     vi.stubGlobal('localStorage', undefined);
     expect(loadV2GameState()).toEqual(createV2Game());
     expect(saveV2GameState(createV2Game())).toBe(false);
+  });
+  it('flags corrupt double-buffer loads as degraded and preserves buffers until user action', () => {
+    data.set('baitro_save_v2_head', 'a');
+    data.set('baitro_save_v2_a', '{corrupt-a');
+    data.set('baitro_save_v2_b', '{"schemaVersion":999}');
+
+    const report = loadV2GameStateWithReport();
+    expect(report.degraded).toBe(true);
+    expect(report.reason).toBe('corrupt_v2_buffers');
+    expect(report.canContinue).toBe(false);
+    expect(report.state).toEqual(createV2Game());
+
+    // Passive revision-0 save must not clobber corrupt data before an explicit user action
+    expect(saveV2GameState(report.state)).toBe(false);
+    expect(data.get('baitro_save_v2_a')).toBe('{corrupt-a');
+    expect(data.get('baitro_save_v2_b')).toBe('{"schemaVersion":999}');
+
+    // An explicit user action (revision > 0) saves cleanly and clears degraded state
+    const started = dispatchV2(report.state, { type: 'run.start', seed: 42, rodId: 'bamboo' }).state;
+    expect(saveV2GameState(started)).toBe(true);
+    const reloaded = loadV2GameStateWithReport();
+    expect(reloaded.degraded).toBe(false);
+    expect(reloaded.canContinue).toBe(true);
+    expect(reloaded.state.session?.run.runId).toBe(started.session?.run.runId);
+  });
+  it('writes fresh reset save before removing backup so failed resets keep the prior save', () => {
+    const started = dispatchV2(createV2Game(), { type: 'run.start', seed: 11, rodId: 'bamboo' }).state;
+    expect(saveV2GameState(started)).toBe(true);
+
+    vi.spyOn(storage, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    resetV2Save();
+    vi.restoreAllMocks();
+
+    // Prior valid save must remain intact after a failed reset write
+    expect(loadV2GameState().session?.run.runId).toBe(started.session?.run.runId);
+
+    // A successful reset commits fresh state first and removes the old backup slot
+    resetV2Save();
+    expect(loadV2GameState()).toEqual(createV2Game());
+    const activeHead = data.get('baitro_save_v2_head');
+    const backupKey = 'baitro_save_v2_' + (activeHead === 'a' ? 'b' : 'a');
+    expect(data.has(backupKey)).toBe(false);
+  });
+  it('excludes persisted title, victory, and gameover sessions from Continue Run', () => {
+    const active = dispatchV2(createV2Game(), { type: 'run.start', seed: 77, rodId: 'bamboo' }).state;
+    expect(hasContinuableV2Session(active)).toBe(true);
+
+    for (const phase of [
+      { kind: 'title' } as const,
+      { kind: 'victory', endingId: 'paid_in_full', secretUnlocked: false } as const,
+      { kind: 'gameover', reason: 'quota_shortfall' } as const,
+    ]) {
+      const terminal = {
+        ...active,
+        revision: active.revision + 1,
+        session: active.session ? { ...active.session, phase } : null,
+      };
+      expect(hasContinuableV2Session(terminal)).toBe(false);
+      expect(saveV2GameState(terminal, { force: true })).toBe(true);
+      const report = loadV2GameStateWithReport();
+      expect(report.degraded).toBe(false);
+      expect(report.canContinue).toBe(false);
+    }
   });
 });

@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   CHARM_BY_ID,
   CHARM_LIST,
@@ -45,7 +54,117 @@ import type {
   V2RunState,
 } from '../types/state';
 import type { LibraryTab } from '../types/ui';
+import { formatCompact } from './SidebarHud';
 import { V2Sprite } from './V2Sprite';
+
+const FOCUSABLE_SELECTOR = [
+  'button:not([disabled])',
+  '[href]',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) =>
+      !el.hasAttribute('disabled') &&
+      el.getAttribute('aria-hidden') !== 'true' &&
+      el.tabIndex >= 0 &&
+      window.getComputedStyle(el).display !== 'none' &&
+      window.getComputedStyle(el).visibility !== 'hidden',
+  );
+}
+
+function useModalFocusTrap(dialogRef: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const prevFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const focusables = getFocusableElements(dialog);
+    const preferred =
+      focusables.find((el) => el.dataset.autofocus === 'true') ??
+      focusables.find(
+        (el) =>
+          !el.classList.contains('v2-btn-danger') &&
+          !el.classList.contains('v2-btn-ghost-danger'),
+      ) ??
+      focusables[0] ??
+      dialog;
+    preferred.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const items = getFocusableElements(dialog);
+      if (items.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    dialog.addEventListener('keydown', onKeyDown);
+    return () => {
+      dialog.removeEventListener('keydown', onKeyDown);
+      if (
+        prevFocus &&
+        prevFocus.isConnected &&
+        typeof prevFocus.focus === 'function' &&
+        !document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        prevFocus.focus();
+      }
+    };
+  }, [dialogRef]);
+}
+
+function ModalDialog({
+  testId,
+  cardClassName = '',
+  labelledBy,
+  onBackdropClick,
+  children,
+}: {
+  testId: string;
+  cardClassName?: string;
+  labelledBy: string;
+  onBackdropClick?: () => void;
+  children: ReactNode;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(dialogRef);
+
+  return (
+    <div className="v2-modal-backdrop" data-testid={testId} onClick={onBackdropClick}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
+        tabIndex={-1}
+        className={`v2-panel v2-modal-card ${cardClassName}`.trim()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 function formatPearls(count: number): string {
   return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
@@ -79,17 +198,17 @@ export function EncounterClearModal({
   onReleaseFish,
   onContinue,
 }: EncounterClearModalProps) {
+  const titleId = useId();
   const holdFull = run.iceHold.length >= run.iceHoldSlots;
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-encounter-clear">
-      <div className="v2-panel v2-modal-card">
+    <ModalDialog testId="modal-encounter-clear" labelledBy={titleId}>
         <div className="v2-modal-header">
           <div>
-            <h2 className="v2-modal-title">{summary.nodeTitle} Cleared</h2>
+            <h2 id={titleId} className="v2-modal-title">{summary.nodeTitle} Cleared</h2>
             <div className="v2-muted" style={{ fontSize: '0.92rem' }}>
-              Score {summary.achievedScore.toLocaleString()} /{' '}
-              {summary.targetScore.toLocaleString()}
+              Score {formatCompact(summary.achievedScore)} /{' '}
+              {formatCompact(summary.targetScore)}
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -175,13 +294,13 @@ export function EncounterClearModal({
             type="button"
             className="v2-btn v2-btn-primary"
             onClick={onContinue}
+            data-autofocus="true"
             data-testid="btn-clear-continue"
           >
             Continue
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -194,12 +313,12 @@ export interface TankDraftModalProps {
 }
 
 export function TankDraftModal({ options, onPick }: TankDraftModalProps) {
+  const titleId = useId();
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-tank-draft">
-      <div className="v2-panel v2-modal-card">
+    <ModalDialog testId="modal-tank-draft" labelledBy={titleId}>
         <div className="v2-modal-header">
           <div>
-            <h2 className="v2-modal-title">Shipboard Tank Draft</h2>
+            <h2 id={titleId} className="v2-modal-title">Shipboard Tank Draft</h2>
             <div className="v2-muted">
               Choose one specimen to live in your hull tank and grant its aura for this voyage.
             </div>
@@ -247,8 +366,7 @@ export function TankDraftModal({ options, onPick }: TankDraftModalProps) {
             Skip Draft
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -269,16 +387,16 @@ const BADGE_LABELS: Record<'ORIGIN' | 'DREAD' | 'DEBT' | 'TRUTH', string> = {
 };
 
 export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props) {
+  const titleId = useId();
   const spriteId = event.spriteId || NPCS[event.speakerNpc].spriteId;
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-event-v2">
-      <div className="v2-panel v2-modal-card">
+    <ModalDialog testId="modal-event-v2" labelledBy={titleId}>
         <div className="v2-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <V2Sprite id={spriteId} size={44} alt={event.speakerName} />
             <div>
-              <h2 className="v2-modal-title">{event.title}</h2>
+              <h2 id={titleId} className="v2-modal-title">{event.title}</h2>
               <div className="v2-muted">{event.speakerName}</div>
             </div>
           </div>
@@ -343,14 +461,14 @@ export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props)
               type="button"
               className="v2-btn v2-btn-primary"
               onClick={onContinue}
+              data-autofocus="true"
               data-testid="btn-event-continue"
             >
               Continue
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -376,6 +494,7 @@ export function DebtAuditModal({
   onSignAmendment,
   onForfeit,
 }: DebtAuditModalProps) {
+  const titleId = useId();
   const canPay = run.money >= dueAmount;
   const availableAmendments = V2_AMENDMENT_LIST.filter(
     (am) => !run.narrative.amendments.includes(am.id),
@@ -408,13 +527,12 @@ export function DebtAuditModal({
   );
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-debt-audit">
-      <div className="v2-panel v2-modal-card">
+    <ModalDialog testId="modal-debt-audit" labelledBy={titleId}>
         <div className="v2-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <V2Sprite id={NPCS.vane.spriteId} size={44} alt={NPCS.vane.name} />
             <div>
-              <h2 className="v2-modal-title">Syndicate Debt Audit</h2>
+              <h2 id={titleId} className="v2-modal-title">Syndicate Debt Audit</h2>
               <div className="v2-muted">
                 Payment due: <strong className="v2-gold">${dueAmount}</strong>
               </div>
@@ -465,7 +583,17 @@ export function DebtAuditModal({
         </div>
 
         <div className="v2-modal-footer">
-          <button type="button" className="v2-btn v2-btn-ghost-danger" onClick={onForfeit}>
+          <button
+            type="button"
+            className="v2-btn v2-btn-ghost-danger"
+            disabled={dueAmount <= 0}
+            onClick={onForfeit}
+            title={
+              dueAmount <= 0
+                ? 'No payment is due on this audit'
+                : 'Default on this audit and take Syndicate penalties'
+            }
+          >
             Forfeit Boat
           </button>
           <button
@@ -473,13 +601,13 @@ export function DebtAuditModal({
             className="v2-btn v2-btn-primary"
             disabled={!canPay}
             onClick={onPayDebt}
+            data-autofocus="true"
             data-testid="btn-pay-debt"
           >
             Pay ${dueAmount}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -509,14 +637,14 @@ export function DrydockModal({
   onCleanseSaltMark,
   onLeave,
 }: DrydockModalProps) {
+  const titleId = useId();
   const holdAtMax = run.iceHoldSlots >= 6;
   const noSaltMarks = run.narrative.saltMarks <= 0;
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-drydock">
-      <div className="v2-panel v2-modal-card v2-modal-card-sm">
+    <ModalDialog testId="modal-drydock" cardClassName="v2-modal-card-sm" labelledBy={titleId}>
         <div className="v2-modal-header">
-          <h2 className="v2-modal-title">Harbor Drydock</h2>
+          <h2 id={titleId} className="v2-modal-title">Harbor Drydock</h2>
         </div>
 
         <div className="v2-modal-body">
@@ -632,8 +760,7 @@ export function DrydockModal({
             Depart Drydock
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -657,11 +784,11 @@ export function LimpHomeModal({
   onAccept,
   onDecline,
 }: LimpHomeModalProps) {
+  const titleId = useId();
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-limp-home">
-      <div className="v2-panel v2-modal-card v2-modal-card-sm">
+    <ModalDialog testId="modal-limp-home" cardClassName="v2-modal-card-sm" labelledBy={titleId}>
         <div className="v2-modal-header">
-          <h2 className="v2-modal-title">Limp Home from {bossName}?</h2>
+          <h2 id={titleId} className="v2-modal-title">Limp Home from {bossName}?</h2>
         </div>
 
         <div className="v2-modal-body">
@@ -689,12 +816,16 @@ export function LimpHomeModal({
           <button type="button" className="v2-btn v2-btn-ghost-danger" onClick={onDecline}>
             Accept Defeat
           </button>
-          <button type="button" className="v2-btn v2-btn-primary" onClick={onAccept}>
+          <button
+            type="button"
+            className="v2-btn v2-btn-primary"
+            onClick={onAccept}
+            data-autofocus="true"
+          >
             Limp Home
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -730,9 +861,32 @@ export function LibraryModal({
   onMarkLogRead,
   onClose,
 }: LibraryModalProps) {
+  const titleId = useId();
   const [tab, setTab] = useState<LibraryTab>(initialTab);
   const [activeSlot, setActiveSlot] = useState(0);
   const [activeCharmSlot, setActiveCharmSlot] = useState(0);
+  const tabRefs = useRef<Map<LibraryTab, HTMLButtonElement | null>>(new Map());
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const handleLibraryTabKeyDown = (
+    e: ReactKeyboardEvent<HTMLButtonElement>,
+    currentIdx: number,
+  ) => {
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % LIBRARY_TABS.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (currentIdx - 1 + LIBRARY_TABS.length) % LIBRARY_TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = LIBRARY_TABS.length - 1;
+    if (nextIdx < 0) return;
+    e.preventDefault();
+    const nextTab = LIBRARY_TABS[nextIdx].id;
+    setTab(nextTab);
+    tabRefs.current.get(nextTab)?.focus();
+  };
 
   // Mark unread Captain's Log entries read as soon as the journal tab is viewed
   const unreadLogCount = run?.narrative.unreadLogCount ?? 0;
@@ -761,13 +915,14 @@ export function LibraryModal({
   const currentDread = run?.narrative.dread ?? 0;
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-library" onClick={onClose}>
-      <div
-        className="v2-panel v2-modal-card v2-modal-card-wide"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalDialog
+      testId="modal-library"
+      cardClassName="v2-modal-card-wide"
+      labelledBy={titleId}
+      onBackdropClick={onClose}
+    >
         <div className="v2-modal-header">
-          <h2 className="v2-modal-title">Harbor Library</h2>
+          <h2 id={titleId} className="v2-modal-title">Harbor Library</h2>
           <button type="button" className="v2-btn v2-btn-sm v2-btn-ghost" onClick={onClose}>
             Close
           </button>
@@ -777,15 +932,22 @@ export function LibraryModal({
           className="v2-tabs"
           style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}
           role="tablist"
+          aria-label="Harbor Library sections"
         >
-          {LIBRARY_TABS.map((t) => (
+          {LIBRARY_TABS.map((t, idx) => (
             <button
               key={t.id}
+              ref={(el) => {
+                if (el) tabRefs.current.set(t.id, el);
+                else tabRefs.current.delete(t.id);
+              }}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
+              tabIndex={tab === t.id ? 0 : -1}
               className={`v2-tab-btn ${tab === t.id ? 'active' : ''}`}
               onClick={() => setTab(t.id)}
+              onKeyDown={(e) => handleLibraryTabKeyDown(e, idx)}
               data-testid={`library-tab-${t.id}`}
             >
               {t.label}
@@ -1158,8 +1320,7 @@ export function LibraryModal({
             })}
           </div>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -1199,6 +1360,7 @@ export function MenuModal({
   onAbandonRun,
   onClose,
 }: MenuModalProps) {
+  const titleId = useId();
   const [capturingAction, setCapturingAction] = useState<HotkeyActionId | null>(null);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
 
@@ -1217,10 +1379,9 @@ export function MenuModal({
   }, [capturingAction, onRebindHotkey]);
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-menu" onClick={onClose}>
-      <div className="v2-panel v2-modal-card" onClick={(e) => e.stopPropagation()}>
+    <ModalDialog testId="modal-menu" labelledBy={titleId} onBackdropClick={onClose}>
         <div className="v2-modal-header">
-          <h2 className="v2-modal-title">Settings & Controls</h2>
+          <h2 id={titleId} className="v2-modal-title">Settings & Controls</h2>
           <button type="button" className="v2-btn v2-btn-sm v2-btn-ghost" onClick={onClose}>
             Resume
           </button>
@@ -1376,8 +1537,7 @@ export function MenuModal({
             Done
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -1399,15 +1559,15 @@ export function GachaModalV2({
   onEquipCharm,
   onClose,
 }: GachaModalV2Props) {
+  const titleId = useId();
   const canPull1 = profile.pearls >= GACHA_PULL_COST_1 || profile.goldenTickets > 0;
   const canPull3 = profile.pearls >= GACHA_PULL_COST_3;
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-gacha-v2" onClick={onClose}>
-      <div className="v2-panel v2-modal-card" onClick={(e) => e.stopPropagation()}>
+    <ModalDialog testId="modal-gacha-v2" labelledBy={titleId} onBackdropClick={onClose}>
         <div className="v2-modal-header">
           <div>
-            <h2 className="v2-modal-title">Pearl Capsule Gacha</h2>
+            <h2 id={titleId} className="v2-modal-title">Pearl Capsule Gacha</h2>
             <div className="v2-muted">
               {formatPearls(profile.pearls)}, Golden Tickets {profile.goldenTickets}, Epic Pity{' '}
               {profile.epicPity}/{EPIC_PITY_LIMIT}, Gold Pity {profile.goldPity}/{GOLD_PITY_LIMIT}
@@ -1492,8 +1652,7 @@ export function GachaModalV2({
             Pull ×3 ({formatPearls(GACHA_PULL_COST_3)})
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -1535,24 +1694,46 @@ const GAMEOVER_REASONS: Record<
 };
 
 export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2Props) {
+  const titleId = useId();
   const ending = mode.kind === 'victory' ? ENDINGS[mode.endingId] : null;
   const defeat = mode.kind === 'gameover' ? GAMEOVER_REASONS[mode.reason] : null;
+  const isEndlessConcluded =
+    mode.kind === 'gameover' &&
+    (run.narrative.chosenEndingId !== null || run.tide > 10 || run.endless);
+  const tide10Ending =
+    isEndlessConcluded && run.narrative.chosenEndingId
+      ? ENDINGS[run.narrative.chosenEndingId]
+      : null;
+
+  const headerTitle = ending
+    ? ending.title
+    : isEndlessConcluded
+      ? `Endless Voyage Concluded · Tide ${run.tide}`
+      : defeat?.title;
+  const headerSubtitle = ending
+    ? ending.epitaph
+    : isEndlessConcluded && defeat
+      ? `${defeat.title}: ${defeat.copy}`
+      : defeat?.copy;
+  const headerColor =
+    mode.kind === 'victory' || isEndlessConcluded ? 'var(--v2-gold)' : 'var(--v2-crimson)';
 
   return (
-    <div className="v2-modal-backdrop" data-testid="modal-run-end">
-      <div className="v2-panel v2-modal-card">
+    <ModalDialog testId="modal-run-end" labelledBy={titleId}>
         <div className="v2-modal-header">
           <div>
-            <h2
-              className="v2-modal-title"
-              style={{ color: mode.kind === 'victory' ? 'var(--v2-gold)' : 'var(--v2-crimson)' }}
-            >
-              {ending ? ending.title : defeat?.title}
+            <h2 id={titleId} className="v2-modal-title" style={{ color: headerColor }}>
+              {headerTitle}
             </h2>
-            <div className="v2-muted">{ending ? ending.epitaph : defeat?.copy}</div>
+            <div className="v2-muted">{headerSubtitle}</div>
           </div>
           {mode.kind === 'victory' && (mode.secretUnlocked || ending?.secret) && (
             <span className="v2-tag v2-tag-evolved">Secret Ending</span>
+          )}
+          {isEndlessConcluded && (
+            <span className="v2-tag v2-tag-evolved" data-testid="endless-victory-badge">
+              {tide10Ending ? `Tide 10 Victory: ${tide10Ending.title}` : 'Tide 10 Cleared'}
+            </span>
           )}
         </div>
 
@@ -1585,7 +1766,9 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
             <div className="v2-res-cell">
               <span className="v2-res-label">Best Catch</span>
               <span className="v2-res-val v2-emerald">
-                {run.bestCatchScore.toLocaleString()}
+                {run.bestCatchScore >= 1_000_000_000
+                  ? formatCompact(run.bestCatchScore)
+                  : run.bestCatchScore.toLocaleString()}
               </span>
             </div>
             <div className="v2-res-cell">
@@ -1618,6 +1801,7 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
                 type="button"
                 className="v2-btn v2-btn-primary"
                 onClick={onEnterEndless}
+                data-autofocus="true"
                 data-testid="btn-enter-endless"
               >
                 Enter Endless Mode
@@ -1628,13 +1812,13 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
               type="button"
               className="v2-btn v2-btn-primary"
               onClick={onReturnTitle}
+              data-autofocus="true"
               data-testid="btn-return-title"
             >
               Return to Title
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

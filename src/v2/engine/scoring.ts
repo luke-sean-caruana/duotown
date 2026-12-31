@@ -393,16 +393,23 @@ export function scoreCatch(input: CatchInput) {
       })
     : null;
   const node = r.chart.nodes.find((x) => x.id === r.activeNodeId);
-  const ordinaryWater = node?.kind === 'fishing_standard' || node?.kind === 'fishing_choppy';
+  // Each checkpoint limits cumulative progress. A missed cast leaves room to catch up.
+  const checkpoints =
+    node?.kind === 'fishing_standard'
+      ? [0.42, 0.8]
+      : node?.kind === 'fishing_choppy' || node?.kind === 'fishing_trophy'
+        ? [0.34, 0.65, 0.88]
+        : [];
+  const checkpoint = checkpoints[c.castIndex - 1];
   const quota =
-    ordinaryWater && !hit && c.castIndex === 1 && !c.isLastCast
-      ? Math.ceil(r.targetScore * 0.65)
+    !hit && !c.isLastCast && checkpoint !== undefined
+      ? Math.max(0, Math.ceil(r.targetScore * checkpoint - r.roundScore))
       : Infinity;
   if (totalPoints > quota)
     steps.push({
       sourceType: 'skill',
       sourceId: 'quota',
-      label: `First cast quota · +${quota} points`,
+      label: `Cast ${c.castIndex} quota · +${quota} points`,
       runningScore: score,
       runningMult: mult,
     });

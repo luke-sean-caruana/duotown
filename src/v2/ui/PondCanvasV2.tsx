@@ -50,6 +50,31 @@ export function PondCanvasV2({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverRef = useRef<{ x: number; y: number } | null>(null);
+  const bossArrivalRef = useRef<{ key: string | null; arrivedAtSec: number | null }>({
+    key: null,
+    arrivedAtSec: null,
+  });
+  const reducedMotionRef = useRef<boolean>(
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  );
+
+  // Track prefers-reduced-motion dynamically
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => {
+      reducedMotionRef.current = e.matches;
+    };
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
 
   const propsRef = useRef({
     act,
@@ -136,16 +161,46 @@ export function PondCanvasV2({
           }
         }
 
+        const reel = stage.kind === 'reeling' ? cur.reelLive : null;
+        const bossKey = cur.bossFight
+          ? `${cur.bossFight.bossId}:${cur.bossFight.miniBossId ?? ''}`
+          : null;
+        if (bossKey !== bossArrivalRef.current.key) {
+          bossArrivalRef.current = {
+            key: bossKey,
+            arrivedAtSec: bossKey ? t : null,
+          };
+        }
+
+        const isGustActive = Boolean(
+          reel?.unlocks.currentsAndAnchor && Math.hypot(reel.currentVx, reel.currentVy) >= 0.1,
+        );
+        const isShockWarning = Boolean(
+          reel?.unlocks.shockMove &&
+            ((reel.move.activeKind === 'shock' && reel.move.phase !== 'idle') ||
+              reel.move.shockStunRemaining > 0),
+        );
+        const weatherWarning = Boolean(
+          reel && (reel.riptideTelegraphing || isGustActive || isShockWarning),
+        );
+        const reducedMotion = reducedMotionRef.current;
+
         const renderState: PondV2RenderState = {
           act: cur.act,
           locationId: cur.locationId,
           dreadTier: cur.dreadTier,
           fish: fishList,
           bobber,
-          reel: stage.kind === 'reeling' ? cur.reelLive : null,
+          reel,
           hookedFishId,
           championId,
           waitJig,
+          weather: reel ? { vx: reel.currentVx, vy: reel.currentVy } : undefined,
+          weatherWarning,
+          bossArrivedAtSec: bossArrivalRef.current.arrivedAtSec,
+          bossPhaseIndex: cur.bossFight?.currentPhaseIndex,
+          bossArmorRemaining: cur.bossFight?.armorPlatesRemaining,
+          reducedMotion,
         };
 
         renderPondV2(ctx, renderState, t);
@@ -193,8 +248,8 @@ export function PondCanvasV2({
           ctx.save();
           ctx.fillStyle = '#fff3bb';
           for (let i = 0; i < 8; i++) {
-            const a = (i * Math.PI) / 4 + t * 4;
-            const r = 8 + (Math.floor(t * 16) % 5);
+            const a = (i * Math.PI) / 4 + (reducedMotion ? 0 : t * 4);
+            const r = reducedMotion ? 10 : 8 + (Math.floor(t * 16) % 5);
             ctx.fillRect(Math.round(bx + Math.cos(a) * r), Math.round(by + Math.sin(a) * r * 0.6), 2, 2);
           }
           ctx.restore();

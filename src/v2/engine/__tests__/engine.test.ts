@@ -20,6 +20,7 @@ import { loadV2GameState, saveV2GameState } from '../../persistence/saveManager'
 import type { V2Command, V2GameState } from '../../types/state';
 import type { CatchInput } from '../scoring';
 import { runSimulation } from '../../simulation/runner';
+import { summarize } from '../../simulation/monteCarlo';
 
 function step(state: V2GameState, c: V2Command) {
   const result = dispatchV2(state, c);
@@ -263,6 +264,15 @@ describe('campaign integration', () => {
 });
 
 describe('balance regressions', () => {
+  it('checks unrounded winning P10 separately for skilled and exploiter runs', () => {
+    const skilled = { ...runSimulation(0, 'skilled'), won: true, minutes: 30 };
+    const exploiter = { ...skilled, policy: 'exploiter' as const };
+    expect(summarize([skilled, exploiter]).checks.winningMinutesP10).toBe(true);
+    expect(summarize([skilled, { ...exploiter, minutes: 29.99 }]).checks.winningMinutesP10).toBe(false);
+    const report = summarize([skilled, { ...exploiter, invalid: 'timeout' }]);
+    expect(report.invalidCount).toBe(1);
+    expect(report.checks.winningMinutesP10).toBe(false);
+  });
   it('preserves raw catch scores and releases the full quota by the last available cast', () => {
     const x = sample();
     x.run.activeNodeId = x.run.chart.nodes[0].id;
@@ -271,9 +281,30 @@ describe('balance regressions', () => {
     x.run.castsRemaining = 1;
     const first = evaluateV2CatchScore(x);
     expect(first.totalPoints).toBeGreaterThan(x.run.targetScore);
-    expect(first.cappedPoints).toBe(8);
+    expect(first.cappedPoints).toBe(6);
     x.run.castsRemaining = 0;
     expect(evaluateV2CatchScore(x).cappedPoints).toBe(first.totalPoints);
+  });
+  it.each([
+    ['fishing_standard', [5, 8]],
+    ['fishing_choppy', [4, 7, 9]],
+    ['fishing_trophy', [4, 7, 9]],
+  ] as const)('releases cumulative quota then allows a full sweep in %s', (kind, checkpoints) => {
+    const x = sample();
+    const r = x.run;
+    r.activeNodeId = r.chart.nodes.find((n) => n.kind === kind)!.id;
+    r.targetScore = 10;
+    r.maxCasts = 5;
+    for (const [i, limit] of checkpoints.entries()) {
+      r.castsRemaining = r.maxCasts - i - 1;
+      const hit = evaluateV2CatchScore(x);
+      expect(r.roundScore + hit.cappedPoints).toBe(limit);
+      // Leave the first catch short to exercise catch-up on the second.
+      r.roundScore = i === 0 ? 1 : limit;
+    }
+    r.castsRemaining--;
+    const sweep = evaluateV2CatchScore(x);
+    expect(sweep.cappedPoints).toBe(sweep.totalPoints);
   });
   it.each(['fishing_standard', 'tide_boss'] as const)('pays interest only at the tide boss (%s)', (kind) => {
     const g = start(),

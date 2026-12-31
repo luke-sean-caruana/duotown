@@ -16,6 +16,7 @@ import type { TackleSkillId, V2FishId } from '../types/ids';
 import type { FishingStage as FishingStageState, V2RunState } from '../types/state';
 import { PondCanvasV2 } from './PondCanvasV2';
 import { ReelBarV2 } from './ReelBarV2';
+import { formatCompact } from './SidebarHud';
 import { V2Sprite } from './V2Sprite';
 
 export interface FishingStageProps {
@@ -311,6 +312,16 @@ export function FishingStage({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (modalOpenRef.current) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const curStage = stageRef.current;
       const hk = hotkeysRef.current;
       const cbs = callbacksRef.current;
@@ -1038,7 +1049,9 @@ export function FishingStage({
             <div className="v2-reveal-totals">
               <div className="v2-score-mult" style={{ width: '13rem' }}>
                 <div className="v2-chip v2-chip-score">
-                  {stage.breakdown.finalScore.toLocaleString()}
+                  {stage.breakdown.finalScore >= 1_000_000_000
+                    ? formatCompact(stage.breakdown.finalScore)
+                    : stage.breakdown.finalScore.toLocaleString()}
                 </div>
                 <span className="v2-chip-x">×</span>
                 <div className="v2-chip v2-chip-mult">
@@ -1051,7 +1064,11 @@ export function FishingStage({
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <div style={{ textAlign: 'right' }}>
                   <div className="v2-display v2-emerald" style={{ fontSize: '1.25rem' }}>
-                    +{stage.breakdown.cappedPoints.toLocaleString()} pts
+                    +
+                    {stage.breakdown.cappedPoints >= 1_000_000_000
+                      ? formatCompact(stage.breakdown.cappedPoints)
+                      : stage.breakdown.cappedPoints.toLocaleString()}{' '}
+                    pts
                   </div>
                   {(stage.breakdown.moneyEarned > 0 || stage.breakdown.pearlsEarned > 0) && (
                     <div

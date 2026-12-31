@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ROD_BY_ID } from '../../data/catalog';
-import { formatSeedCode, getDailyChallenge } from '../../systems/seededRng';
+import { formatSeedCode, getDailyChallenge, getTodayDateKey } from '../../systems/seededRng';
+import type { DailyChallengeConfig } from '../../systems/types';
 import { getHeatModifiers, HEAT_STEPS } from '../bosses/bosses';
 import { V2_ORIGIN_LIST } from '../content/registry';
 import type { HeatLevel, RodId } from '../types/ids';
@@ -19,7 +20,7 @@ export interface TitleScreenV2Props {
   onSelectHeat: (heat: HeatLevel) => void;
   onStartRun: () => void;
   onContinueRun: () => void;
-  onStartDaily: () => void;
+  onStartDaily: (daily: DailyChallengeConfig) => void;
   onOpenGacha: () => void;
   onOpenLibrary: () => void;
   onOpenSettings: () => void;
@@ -40,11 +41,35 @@ export function TitleScreenV2({
   onOpenLibrary,
   onOpenSettings,
 }: TitleScreenV2Props) {
-  const daily = useMemo(() => getDailyChallenge(), []);
+  const [todayKey, setTodayKey] = useState<string>(() => getTodayDateKey());
+
+  // Keep the displayed Daily Challenge synced if the screen stays open across UTC midnight
+  useEffect(() => {
+    const syncDate = () => {
+      const next = getTodayDateKey();
+      setTodayKey((prev) => (prev === next ? prev : next));
+    };
+    const timer = window.setInterval(syncDate, 30_000);
+    window.addEventListener('focus', syncDate);
+    document.addEventListener('visibilitychange', syncDate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncDate);
+      document.removeEventListener('visibilitychange', syncDate);
+    };
+  }, []);
+
+  const daily = useMemo(() => getDailyChallenge(todayKey), [todayKey]);
   const heatMods = useMemo(() => getHeatModifiers(selectedHeat), [selectedHeat]);
   const activeHeatStep = selectedHeat > 0 ? HEAT_STEPS[selectedHeat - 1] : null;
   const selectedOrigin =
     V2_ORIGIN_LIST.find((o) => o.rodId === selectedRodId) ?? V2_ORIGIN_LIST[0];
+
+  const handleClickDaily = () => {
+    const freshKey = getTodayDateKey();
+    if (freshKey !== todayKey) setTodayKey(freshKey);
+    onStartDaily(getDailyChallenge(freshKey));
+  };
 
   return (
     <div className="v2-title-screen" data-testid="v2-title-screen">
@@ -158,7 +183,7 @@ export function TitleScreenV2({
           <button
             type="button"
             className="v2-btn"
-            onClick={onStartDaily}
+            onClick={handleClickDaily}
             data-testid="btn-daily-challenge"
             title={`${daily.title}: ${daily.ruleDesc} (${formatSeedCode(daily.seed)})`}
           >

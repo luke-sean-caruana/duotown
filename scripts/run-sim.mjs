@@ -51,24 +51,14 @@ if (isMainThread) {
   const mc = await vite.ssrLoadModule('/src/v2/simulation/monteCarlo.ts');
   const summary = mc.summarize(results);
 
-  function percentiles(values) {
-    const sorted = values.sort((a, b) => a - b);
-    function at(p) {
-      if (!sorted.length) return null;
-      const index = (sorted.length - 1) * p;
-      const lower = sorted[Math.floor(index)];
-      const upper = sorted[Math.ceil(index)];
-      return +(lower + (upper - lower) * (index % 1)).toFixed(1);
-    }
-    return { p10: at(0.1), p50: at(0.5), p90: at(0.9) };
-  }
+  const rounded = (value) => (value === null ? null : +value.toFixed(1));
 
   const detailed = policies.map((policy) => {
     const rows = results.filter((r) => r.policy === policy);
     const group = summary.groups.find((g) => g.policy === policy);
     const wins = rows.filter((r) => r.won && !r.invalid);
     const losses = rows.filter((r) => !r.won && !r.invalid);
-    const minutes = percentiles(wins.map((w) => w.minutes));
+    const active = mc.percentiles(wins.map((w) => w.activePlaySeconds / 60));
     const reasons = {};
     for (const l of losses) reasons[l.reason] = (reasons[l.reason] ?? 0) + 1;
     const rodWins = {};
@@ -86,11 +76,11 @@ if (isMainThread) {
       coverage: group.coverage,
       meanActivePlaySeconds: +group.meanActivePlaySeconds.toFixed(1),
       meanTotalSeconds: +group.meanTotalSeconds.toFixed(1),
-      winActiveMinutes: percentiles(wins.map((w) => w.activePlaySeconds / 60)),
+      winActiveMinutes: { p10: rounded(active.p10), p50: rounded(active.p50), p90: rounded(active.p90) },
       winRate: +group.winRate.toFixed(3),
-      winMinutesP10: minutes.p10,
-      winMinutesP50: minutes.p50,
-      winMinutesP90: minutes.p90,
+      winMinutesP10: rounded(group.winningMinutesP10),
+      winMinutesP50: rounded(group.winningMinutesP50),
+      winMinutesP90: rounded(group.winningMinutesP90),
       allMeanMin: +(rows.reduce((a, r) => a + r.minutes, 0) / rows.length).toFixed(1),
       meanTide: +(rows.reduce((a, r) => a + r.tide, 0) / rows.length).toFixed(2),
       castsPerNode: group.castsPerNode,
@@ -111,7 +101,7 @@ if (isMainThread) {
         totalRuns: results.length,
         checks: summary.checks,
         detailed,
-        invalidCount: summary.failures.length,
+        invalidCount: summary.invalidCount,
         invalidSample: summary.failures.slice(0, 10),
       },
       null,

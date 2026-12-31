@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { evaluateHatAndRodEffects } from '../../expansion/bossUnlocks';
+import type { FishFamily } from '../../types/game';
 import {
   findMergeRecipe,
   V2_AMENDMENT_BY_ID,
@@ -11,7 +13,15 @@ import {
   V2_LURE_BY_ID,
   V2_RELIC_BY_ID,
   V2_TACKLE_MOD_BY_ID,
+  V2_TIDE_CHART_BY_ID,
 } from '../content/registry';
+import {
+  canSocket,
+  cleanseCursePrice,
+  crewPrice,
+  repairLinePrice,
+} from '../engine/economy';
+import { lureLimit, passive } from '../engine/rules';
 import {
   collectBarks,
   FACTION_NAMES,
@@ -19,12 +29,26 @@ import {
   type NpcBark,
   type NpcBarkContext,
 } from '../narrative/npcs';
-import type { CrewId, CurseId, NpcId, TackleModId, V2BaitId } from '../types/ids';
-import type { V2MetaProfile, V2RunState, V2ShopState } from '../types/state';
+import type {
+  CrewId,
+  CurseId,
+  NpcId,
+  RelicId,
+  TackleModId,
+  TackleModKind,
+  V2BaitId,
+} from '../types/ids';
+import type { IceHoldFish, V2MetaProfile, V2RunState, V2ShopState } from '../types/state';
 import type { ShopRightTab } from '../types/ui';
 import { V2Sprite } from './V2Sprite';
 
 const LURE_TARGET_BAITS = new Set<V2BaitId>(['polishing_cloth', 'forge_spark', 'corrupt_ichor']);
+
+const MOD_KIND_LABELS: Record<TackleModKind, string> = {
+  hook: 'Hook',
+  sinker: 'Sinker',
+  coating: 'Coating',
+};
 
 export interface ShopAndBenchViewProps {
   run: V2RunState;
@@ -96,9 +120,23 @@ export function ShopAndBenchView({
   onLeaveShop,
 }: ShopAndBenchViewProps) {
   const [rightTab, setRightTab] = useState<ShopRightTab>('market');
+  const tabButtonRefs = useRef<Map<ShopRightTab, HTMLButtonElement | null>>(new Map());
   const [internalSelectedLureId, setInternalSelectedLureId] = useState<string | null>(
     run.lures[0]?.instanceId ?? null,
   );
+
+  const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = TABS.length - 1;
+    if (nextIdx < 0) return;
+    e.preventDefault();
+    const nextTab = TABS[nextIdx].id;
+    setRightTab(nextTab);
+    tabButtonRefs.current.get(nextTab)?.focus();
+  };
 
   const activeSelectedLureId =
     controlledSelectedLureId !== undefined ? controlledSelectedLureId : internalSelectedLureId;
@@ -107,8 +145,11 @@ export function ShopAndBenchView({
     else setInternalSelectedLureId(id);
   };
 
+  const usableLureSlots = lureLimit(run);
   const selectedLure =
-    run.lures.find((l) => l.instanceId === activeSelectedLureId) ?? run.lures[0] ?? null;
+    run.lures.slice(0, usableLureSlots).find((l) => l.instanceId === activeSelectedLureId) ??
+    run.lures[0] ??
+    null;
 
   const loc = V2_LOCATION_BY_ID[run.chart.selectedLocationId];
   const recruitedIds = useMemo(() => new Set(run.crew.map((c) => c.id)), [run.crew]);
@@ -196,8 +237,46 @@ export function ShopAndBenchView({
 
   const canReroll = shop.freeRerolls > 0 || run.money >= shop.rerollCost;
   const lineMissing = run.line.maxDurability - run.line.durability;
+  const repairCost = lineMissing > 0 ? repairLinePrice(run, Math.min(25, lineMissing)) : 0;
+  const cleanseCost = cleanseCursePrice(run);
   const prepayAmount = Math.min(10, run.debt.principal, run.money);
-  const totalHoldValue = run.iceHold.reduce((s, f) => s + f.baseSellPrice, 0);
+  const marketMultPassive = passive(run, 'marketPriceMult', 1);
+  const demandBonusPct = Math.round((loc.marketPriceMult - 1) * 100);
+
+  const getHoldFishPayout = useCallback(
+    (fish: IceHoldFish): number => {
+      const gear = evaluateHatAndRodEffects({
+        hatId: run.equippedHatId,
+        relicRodId: run.activeRelicRodId,
+        family: fish.family as FishFamily,
+        rarity: fish.rarity,
+        edition: fish.edition,
+        weightKg: fish.weightKg,
+        money: run.money,
+        sweetStreak: 0,
+        castIndexInBlind: 0,
+        totalCastsThisBlind: run.maxCasts,
+      });
+      return Math.round(
+        fish.baseSellPrice *
+          gear.sellValueMult *
+          marketMultPassive *
+          (loc.marketDemandFamily === fish.family ? loc.marketPriceMult : 1) *
+          (fish.icePacked ? 1.25 : 1),
+      );
+    },
+    [
+      loc.marketDemandFamily,
+      loc.marketPriceMult,
+      marketMultPassive,
+      run.activeRelicRodId,
+      run.equippedHatId,
+      run.maxCasts,
+      run.money,
+    ],
+  );
+
+  const totalHoldValue = run.iceHold.reduce((s, f) => s + getHoldFishPayout(f), 0);
 
   return (
     <div className="v2-shop-view" data-testid="v2-shop-view">
@@ -231,6 +310,20 @@ export function ShopAndBenchView({
         <div className="v2-scroll v2-offer-grid">
           {shop.offers.map((offer) => {
             const affordable = run.money >= offer.price;
+            const modDef =
+              offer.kind === 'mod' ? V2_TACKLE_MOD_BY_ID[offer.refId as TackleModId] : null;
+            const slotFullLabel =
+              offer.kind === 'lure' && run.lures.length >= usableLureSlots
+                ? 'Lures Full'
+                : offer.kind === 'bait' && run.baits.length >= run.baitSlots
+                  ? 'Baits Full'
+                  : offer.kind === 'relic' &&
+                      (run.relics.length >= 6 || run.relics.includes(offer.refId as RelicId))
+                    ? 'Relics Full'
+                    : offer.kind === 'chart' &&
+                        (run.familyLevels[V2_TIDE_CHART_BY_ID[offer.refId]?.family] ?? 1) >= 6
+                      ? 'Max Lv'
+                      : null;
             return (
               <div
                 key={offer.offerId}
@@ -254,7 +347,10 @@ export function ShopAndBenchView({
                     >
                       {offer.name}
                     </div>
-                    {offer.isCursed && <span className="v2-tag v2-tag-cursed">Cursed</span>}
+                    <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap', marginTop: '0.1rem' }}>
+                      {modDef && <span className="v2-tag">{MOD_KIND_LABELS[modDef.kind]}</span>}
+                      {offer.isCursed && <span className="v2-tag v2-tag-cursed">Cursed</span>}
+                    </div>
                   </div>
                 </div>
 
@@ -264,10 +360,11 @@ export function ShopAndBenchView({
                   <button
                     type="button"
                     className="v2-btn v2-btn-sm"
-                    disabled={offer.sold || !affordable}
+                    disabled={offer.sold || !affordable || Boolean(slotFullLabel)}
                     onClick={() => onBuyOffer(offer.offerId)}
+                    title={slotFullLabel ? `${slotFullLabel}: free a slot first` : undefined}
                   >
-                    {offer.sold ? 'Sold' : `Buy $${offer.price}`}
+                    {offer.sold ? 'Sold' : slotFullLabel ?? `Buy $${offer.price}`}
                   </button>
                 </div>
               </div>
@@ -281,11 +378,11 @@ export function ShopAndBenchView({
               <button
                 type="button"
                 className="v2-btn v2-btn-sm"
-                disabled={run.money < 3}
+                disabled={run.money < repairCost}
                 onClick={() => onRepairLine(25)}
-                title="Repair +25% line durability for $3"
+                title={`Repair +25% line durability for $${repairCost}`}
               >
-                Repair Line ($3)
+                Repair Line (${repairCost})
               </button>
             )}
 
@@ -326,15 +423,21 @@ export function ShopAndBenchView({
 
       {/* Right Column: Market / Tackle Bench / Tavern Crew / Ledger */}
       <section className="v2-panel v2-shop-col" aria-label="Harbor services">
-        <div className="v2-tabs" role="tablist">
-          {TABS.map((tab) => (
+        <div className="v2-tabs" role="tablist" aria-label="Harbor service tabs">
+          {TABS.map((tab, idx) => (
             <button
               key={tab.id}
+              ref={(el) => {
+                if (el) tabButtonRefs.current.set(tab.id, el);
+                else tabButtonRefs.current.delete(tab.id);
+              }}
               type="button"
               role="tab"
               aria-selected={rightTab === tab.id}
+              tabIndex={rightTab === tab.id ? 0 : -1}
               className={`v2-tab-btn ${rightTab === tab.id ? 'active' : ''}`}
               onClick={() => setRightTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
               data-testid={`shop-tab-${tab.id}`}
             >
               {tab.label}
@@ -356,8 +459,13 @@ export function ShopAndBenchView({
 
             <div className="v2-list-row">
               <div>
-                <div className="v2-display" style={{ fontSize: '0.98rem' }}>
-                  {loc.name} Demand
+                <div className="v2-display" style={{ fontSize: '0.98rem', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <span>{loc.name} Demand</span>
+                  {demandBonusPct > 0 && (
+                    <span className="v2-tag v2-tag-evolved">
+                      High Demand (+{demandBonusPct}%)
+                    </span>
+                  )}
                 </div>
                 <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
                   {V2_FAMILY_LABELS[loc.marketDemandFamily]} (×{loc.marketPriceMult.toFixed(2)})
@@ -380,38 +488,57 @@ export function ShopAndBenchView({
                 for -5 Dread (+1 Pearl for Mythics).
               </div>
             ) : (
-              run.iceHold.map((fish) => (
-                <div key={fish.uid} className="v2-list-row">
-                  <div className="v2-list-main">
-                    <V2Sprite id={fish.speciesId} size={28} edition={fish.edition} alt={fish.name} />
-                    <div style={{ minWidth: 0 }}>
-                      <div className="v2-display" style={{ fontSize: '0.98rem' }}>
-                        {fish.name}
-                      </div>
-                      <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
-                        {fish.weightKg.toFixed(1)} kg, {V2_FAMILY_LABELS[fish.family]}
+              run.iceHold.map((fish) => {
+                const realPayout = getHoldFishPayout(fish);
+                const isHighDemand = fish.family === loc.marketDemandFamily && demandBonusPct > 0;
+                return (
+                  <div key={fish.uid} className="v2-list-row">
+                    <div className="v2-list-main">
+                      <V2Sprite id={fish.speciesId} size={28} edition={fish.edition} alt={fish.name} />
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          className="v2-display"
+                          style={{
+                            fontSize: '0.98rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span>{fish.name}</span>
+                          {isHighDemand && (
+                            <span className="v2-tag v2-tag-evolved">
+                              High Demand (+{demandBonusPct}%)
+                            </span>
+                          )}
+                          {fish.icePacked && <span className="v2-tag v2-tag-parry">Ice +25%</span>}
+                        </div>
+                        <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                          {fish.weightKg.toFixed(1)} kg, {V2_FAMILY_LABELS[fish.family]}
+                        </div>
                       </div>
                     </div>
+                    <div className="v2-list-actions">
+                      <button
+                        type="button"
+                        className="v2-btn v2-btn-sm"
+                        onClick={() => onSellHoldFish(fish.uid)}
+                      >
+                        Sell ${realPayout}
+                      </button>
+                      <button
+                        type="button"
+                        className="v2-btn v2-btn-sm v2-btn-ghost"
+                        onClick={() => onReleaseHoldFish(fish.uid)}
+                        title="Release (-5 Dread; +1 Pearl for Mythics)"
+                      >
+                        {fish.rarity === 'mythic' ? 'Release (+1 Pearl)' : 'Release (-5 Dread)'}
+                      </button>
+                    </div>
                   </div>
-                  <div className="v2-list-actions">
-                    <button
-                      type="button"
-                      className="v2-btn v2-btn-sm"
-                      onClick={() => onSellHoldFish(fish.uid)}
-                    >
-                      Sell ${fish.baseSellPrice}
-                    </button>
-                    <button
-                      type="button"
-                      className="v2-btn v2-btn-sm v2-btn-ghost"
-                      onClick={() => onReleaseHoldFish(fish.uid)}
-                      title="Release (-5 Dread; +1 Pearl for Mythics)"
-                    >
-                      {fish.rarity === 'mythic' ? 'Release (+1 Pearl)' : 'Release (-5 Dread)'}
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -459,10 +586,10 @@ export function ShopAndBenchView({
                 {selectedLure && (
                   <div
                     className="v2-list-row"
-                    style={{ flexDirection: 'column', alignItems: 'stretch' }}
+                    style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.32rem' }}
                   >
                     <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
-                      Installed on {V2_LURE_BY_ID[selectedLure.id].name}:
+                      Installed on {V2_LURE_BY_ID[selectedLure.id].name} (1 Hook, 1 Sinker, 1 Coating max):
                     </div>
                     <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
                       {selectedLure.sockets.length === 0 ? (
@@ -478,9 +605,10 @@ export function ShopAndBenchView({
                               type="button"
                               className="v2-btn v2-btn-sm v2-btn-ghost"
                               onClick={() => onUnsocketMod(selectedLure.instanceId, idx)}
-                              title={`${mod.shortDesc}. Click to unsocket`}
+                              title={`${MOD_KIND_LABELS[mod.kind]}: ${mod.shortDesc}. Click to unsocket`}
                             >
                               <V2Sprite id={modId} size={16} />
+                              <span className="v2-teal">{MOD_KIND_LABELS[mod.kind]}:</span>{' '}
                               {mod.name} (Remove)
                             </button>
                           );
@@ -527,13 +655,29 @@ export function ShopAndBenchView({
                     {run.looseMods.map((modId, idx) => {
                       const mod = V2_TACKLE_MOD_BY_ID[modId];
                       const hasRoom = selectedLure.sockets.length < selectedLure.maxSockets;
+                      const socketAllowed = canSocket(selectedLure, modId);
+                      const kindLabel = MOD_KIND_LABELS[mod.kind];
+                      const blockLabel = !hasRoom
+                        ? 'Full'
+                        : !socketAllowed
+                          ? `Has ${kindLabel}`
+                          : null;
                       return (
                         <div key={`${modId}-${idx}`} className="v2-list-row">
                           <div className="v2-list-main">
                             <V2Sprite id={modId} size={22} alt={mod.name} />
                             <div>
-                              <div className="v2-display" style={{ fontSize: '0.96rem' }}>
-                                {mod.name}
+                              <div
+                                className="v2-display"
+                                style={{
+                                  fontSize: '0.96rem',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.35rem',
+                                }}
+                              >
+                                <span>{mod.name}</span>
+                                <span className="v2-tag">{kindLabel}</span>
                               </div>
                               <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
                                 {mod.shortDesc}
@@ -543,10 +687,17 @@ export function ShopAndBenchView({
                           <button
                             type="button"
                             className="v2-btn v2-btn-sm"
-                            disabled={!hasRoom}
+                            disabled={!socketAllowed}
                             onClick={() => onSocketMod(selectedLure.instanceId, modId)}
+                            title={
+                              !hasRoom
+                                ? 'All mod sockets on this lure are full'
+                                : !socketAllowed
+                                  ? `This lure already has a ${kindLabel} mod installed`
+                                  : `Socket ${kindLabel} mod onto ${V2_LURE_BY_ID[selectedLure.id].name}`
+                            }
                           >
-                            Socket
+                            {blockLabel ?? 'Socket'}
                           </button>
                         </div>
                       );
@@ -629,10 +780,11 @@ export function ShopAndBenchView({
                     <button
                       type="button"
                       className="v2-btn v2-btn-sm v2-btn-ghost-danger"
-                      disabled={run.money < 6}
+                      disabled={run.money < cleanseCost}
                       onClick={() => onCleanseCurse(curseId)}
+                      title={`Cleanse ${curse.name} for $${cleanseCost}`}
                     >
-                      Cleanse ($6)
+                      Cleanse (${cleanseCost})
                     </button>
                   </div>
                 );
@@ -660,10 +812,11 @@ export function ShopAndBenchView({
             ) : (
               shop.crewOffers.map((crewId) => {
                 const crew = V2_CREW_BY_ID[crewId];
+                const hireCost = crewPrice(run, crewId);
                 const alreadyHired = recruitedIds.has(crewId);
                 const pairOnBoard = recruitedIds.has(crew.pairWithId);
                 const fullCrew = run.crew.length >= run.crewSlots;
-                const canHire = !alreadyHired && !fullCrew && run.money >= crew.cost;
+                const canHire = !alreadyHired && !fullCrew && run.money >= hireCost;
 
                 return (
                   <div key={crewId} className="v2-list-row" style={{ alignItems: 'flex-start' }}>
@@ -696,7 +849,7 @@ export function ShopAndBenchView({
                       disabled={!canHire}
                       onClick={() => onRecruitCrew(crewId)}
                     >
-                      {alreadyHired ? 'Hired' : fullCrew ? 'Full' : `Hire $${crew.cost}`}
+                      {alreadyHired ? 'Hired' : fullCrew ? 'Full' : `Hire $${hireCost}`}
                     </button>
                   </div>
                 );

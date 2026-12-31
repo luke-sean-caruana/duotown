@@ -66,6 +66,27 @@
   font-family: var(--font-body);
 }
 
+/* High-Contrast Inset Focus Outlines for Keyboard Navigation & Modals */
+.v2-root button:focus-visible,
+.v2-root [tabindex]:focus-visible {
+  outline: 2px solid #fff3bb;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--v2-border-dark);
+}
+
+/* Underlying Layout Surface (overrides v1 .game-layout grid and accepts inert cleanly) */
+.v2-root > .v2-layout-surface.game-layout {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .v2-shell {
   width: 100%;
   height: 100%;
@@ -312,8 +333,8 @@
 }
 
 .v2-tag-cursed {
-  background: var(--v2-crimson-bg);
-  color: var(--v2-crimson);
+  background: #33101f;
+  color: #ff94aa;
 }
 
 .v2-tag-evolved {
@@ -1155,6 +1176,24 @@
   word-break: break-word;
 }
 
+.v2-chart-node-glyph {
+  display: inline-block;
+  margin-right: 0.24rem;
+  font-weight: 700;
+}
+
+.v2-glyph-reachable {
+  color: var(--v2-teal);
+}
+
+.v2-glyph-cleared {
+  color: var(--v2-emerald);
+}
+
+.v2-glyph-skipped {
+  color: var(--v2-ink-muted);
+}
+
 .v2-chart-node-sub {
   font-size: 0.82rem;
   color: var(--v2-ink-muted);
@@ -1483,16 +1522,29 @@
   position: absolute;
   top: 2px;
   bottom: 2px;
-  width: 1.15rem;
+  min-width: 1.35rem;
+  padding: 0 0.22rem;
   transform: translateX(-50%);
   background: var(--v2-gold);
   color: #1c1200;
   font-family: var(--font-body);
-  font-size: 0.95rem;
+  font-size: 0.88rem;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
+}
+
+.v2-reel-lane-pill {
+  position: absolute;
+  top: 50%;
+  right: 0.24rem;
+  transform: translateY(-50%);
+  z-index: 3;
+  font-size: 0.76rem;
+  padding: 0.04rem 0.28rem;
+  pointer-events: none;
 }
 
 .v2-reel-ink-overlay {
@@ -1536,14 +1588,20 @@
   background: var(--v2-teal);
 }
 
-/* Dedicated Compact Wrapping Mechanics Strip (Tide 2..9+) */
+/* Dedicated Compact Single-Row Mechanics Strip (Tide 2..9+ crisp at 1280x680) */
 .v2-reel-mechanics {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 0.24rem 0.34rem;
+  gap: 0.2rem;
   width: 100%;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.v2-reel-mechanics::-webkit-scrollbar {
+  display: none;
 }
 
 .v2-reel-bottom {
@@ -1566,18 +1624,23 @@
 .v2-mech-slot {
   display: inline-flex;
   align-items: center;
-  gap: 0.26rem;
-  padding: 0.12rem 0.32rem;
+  gap: 0.2rem;
+  padding: 0.08rem 0.24rem;
   background: var(--v2-panel-deep);
-  font-size: 0.86rem;
+  font-size: 0.78rem;
   white-space: nowrap;
   min-width: 0;
   flex-shrink: 0;
 }
 
+.v2-mech-btn {
+  padding: 0.08rem 0.28rem;
+  font-size: 0.76rem;
+}
+
 .v2-mini-bar {
-  width: 3rem;
-  height: 0.46rem;
+  width: 2.15rem;
+  height: 0.42rem;
   background: #071019;
   position: relative;
   overflow: hidden;

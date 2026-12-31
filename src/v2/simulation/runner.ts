@@ -2,10 +2,27 @@ import { createV2Game, dispatchV2, validateV2State } from '../engine';
 import { makeLocalRng } from '../core/rng';
 import { makePolicy, type Policy } from './policies';
 import type { RodId } from '../types/ids';
+export function emptyCoverage() {
+  return {
+    debtPayments: 0,
+    amendments: 0,
+    merges: 0,
+    tankDrafts: 0,
+    saltCleanses: 0,
+    cursedBuys: 0,
+    reorders: 0,
+    lureSales: 0,
+    baitUses: 0,
+    anchors: 0,
+    sonars: 0,
+    brakeTicks: 0,
+  };
+}
+
 export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamboo') {
   const agent = makePolicy(policy, makeLocalRng(seed ^ 0x123abc));
   let state = dispatchV2(createV2Game(), { type: 'run.start', rodId, seed }).state;
-  const coverage = { debtPayments: 0, amendments: 0, merges: 0, tankDrafts: 0, saltCleanses: 0 };
+  const coverage = emptyCoverage();
   let decisionSeconds = 0,
     commands = 0,
     casts = 0,
@@ -28,6 +45,20 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     if (c.type === 'audit.pay_debt') coverage.debtPayments++;
     if (c.type === 'audit.sign_amendment') coverage.amendments++;
     if (c.type === 'shop.merge_lures') coverage.merges++;
+    if (
+      c.type === 'shop.buy' &&
+      phase.kind === 'shop' &&
+      phase.shop.offers.some((o) => o.offerId === c.offerId && o.isCursed)
+    )
+      coverage.cursedBuys++;
+    if (c.type === 'shop.reorder_lures') coverage.reorders++;
+    if (c.type === 'shop.sell_lure') coverage.lureSales++;
+    if (c.type === 'fishing.use_bait') coverage.baitUses++;
+    if (c.type === 'fishing.tick_reel') {
+      if (c.skillPressed === 'anchor') coverage.anchors++;
+      if (c.skillPressed === 'sonar') coverage.sonars++;
+      if (c.brakeHeld) coverage.brakeTicks++;
+    }
     if (c.type === 'tank.draft_pick' && c.speciesId !== null) coverage.tankDrafts++;
     if (c.type === 'drydock.cleanse_salt_mark') coverage.saltCleanses++;
     if (c.type === 'chart.enter_node' && run.chart.nodes.find((n) => n.id === c.nodeId)?.targetScore)
