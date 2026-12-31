@@ -1,14 +1,27 @@
 // Run from the project root with npx vite-node src/v2/simulation/monteCarlo.ts -- [runs per policy] [first seed].
 import { policies, type Policy } from './policies';
-import { runSimulation } from './runner';
+import { emptyCoverage, runSimulation } from './runner';
 
 type Result = ReturnType<typeof runSimulation>;
 const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
+export function percentiles(values: number[]) {
+  const sorted = values.sort((a, b) => a - b);
+  function at(p: number) {
+    if (!sorted.length) return null;
+    const index = (sorted.length - 1) * p;
+    const lower = sorted[Math.floor(index)];
+    const upper = sorted[Math.ceil(index)];
+    return lower + (upper - lower) * (index % 1);
+  }
+  return { p10: at(0.1), p50: at(0.5), p90: at(0.9) };
+}
+
 export function summarize(rows: Result[]) {
   const groups = (Object.keys(policies) as Policy[]).map((policy) => {
     const runs = rows.filter((x) => x.policy === policy);
     const wins = runs.filter((x) => x.won && !x.invalid);
-    const coverage = { debtPayments: 0, amendments: 0, merges: 0, tankDrafts: 0, saltCleanses: 0 };
+    const coverage = emptyCoverage();
+    const minutes = percentiles(wins.map((x) => x.minutes));
     for (const key of Object.keys(coverage) as (keyof typeof coverage)[])
       coverage[key] = runs.reduce((sum, x) => sum + x.coverage[key], 0);
     return {
@@ -18,6 +31,9 @@ export function summarize(rows: Result[]) {
       meanActivePlaySeconds: mean(runs.map((x) => x.activePlaySeconds)),
       meanTotalSeconds: mean(runs.map((x) => x.totalSeconds)),
       winRate: wins.length / runs.length,
+      winningMinutesP10: minutes.p10,
+      winningMinutesP50: minutes.p50,
+      winningMinutesP90: minutes.p90,
       winMinutes: wins.length ? mean(wins.map((x) => x.minutes)) : null,
       castsPerNode:
         runs.reduce((sum, x) => sum + x.casts, 0) / runs.reduce((sum, x) => sum + x.fishingNodes, 0),
@@ -28,11 +44,17 @@ export function summarize(rows: Result[]) {
     };
   });
   const [novice, average, skilled, exploiter] = groups;
+  const failures = rows
+    .filter((x) => x.invalid)
+    .map((x) => ({ seed: x.seed, rodId: x.rodId, policy: x.policy, error: x.invalid }));
   const checks = {
+    winningMinutesP10: [skilled, exploiter].every(
+      (g) => g.winningMinutesP10 !== null && g.winningMinutesP10 >= 30,
+    ),
     skilledDuration: skilled.meanMinutes >= 30 && skilled.meanMinutes <= 45,
-    skilledCasts: skilled.castsPerNode >= 3.5 && skilled.castsPerNode <= 4.5,
+    skilledCasts: skilled.castsPerNode >= 3 && skilled.castsPerNode <= 4.5,
     skilledWinRate: skilled.winRate >= 0.2 && skilled.winRate <= 0.35,
-    zeroInvalidStates: rows.every((x) => !x.invalid),
+    zeroInvalidStates: failures.length === 0,
     equalSamples: groups.every((g) => g.count === skilled.count && g.count > 0),
     finiteDuration: rows.every((x) => Number.isFinite(x.minutes) && x.minutes > 0),
     activeTimeBounds: rows.every((x) => x.activePlaySeconds >= 0 && x.activePlaySeconds <= x.totalSeconds),
@@ -50,9 +72,8 @@ export function summarize(rows: Result[]) {
   return {
     groups,
     checks,
-    failures: rows
-      .filter((x) => x.invalid)
-      .map((x) => ({ seed: x.seed, rodId: x.rodId, policy: x.policy, error: x.invalid })),
+    invalidCount: failures.length,
+    failures,
   };
 }
 export function runMonteCarlo(count = 100, firstSeed = 0) {

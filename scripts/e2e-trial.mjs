@@ -74,7 +74,7 @@ async function trial(browser, viewport, outDir) {
   await page.waitForTimeout(350);
 
   // Advance/skip opening story beat if shown
-  const skipBeat = page.getByRole('button', { name: /Skip/i }).first();
+  const skipBeat = page.getByRole('button', { name: /^Skip( \(Esc\))?$/i });
   if (await skipBeat.isVisible().catch(() => false)) {
     await capture('opening_beat', '02-chart-with-beat.png');
     await skipBeat.click();
@@ -83,9 +83,32 @@ async function trial(browser, viewport, outDir) {
 
   await capture('chart', '03-sea-chart.png');
 
-  // Click Sail Here / enter first reachable node
-  const sailBtn = page.getByRole('button', { name: /Sail Here/i }).first();
-  await sailBtn.click();
+  const nodes = await page.evaluate(() => window.__BAITRO_TEST__.getState().session.run.chart.nodes);
+  const nodeAt = (col, row) =>
+    page.getByTestId(`chart-node-${nodes.find((n) => n.col === col && n.row === row).id}`);
+  const selected = async (node) => (await node.getAttribute('aria-pressed')) === 'true';
+  const enter = page.getByTestId('btn-enter-node');
+  const start = nodeAt(0, 0);
+  const locked = nodeAt(1, 0);
+  await locked.click();
+  await capture('chart_inspection', '03b-chart-inspection.png');
+  const inspectedNode = (await selected(locked)) && (await enter.isDisabled());
+
+  await start.click();
+  const arrows = [];
+  for (const [key, col, row] of [
+    ['ArrowDown', 0, 1],
+    ['ArrowRight', 1, 1],
+    ['ArrowUp', 1, 0],
+    ['ArrowLeft', 0, 0],
+  ]) {
+    await page.keyboard.press(key);
+    arrows.push((await selected(nodeAt(col, row))) && (await enter.isEnabled()) === (col === 0));
+  }
+  const navigatedChart = arrows.every(Boolean);
+  // Keep testing the fishing and shop flows even if chart navigation regresses.
+  await start.click();
+  await enter.click();
   await page.waitForTimeout(350);
 
   await capture('fishing_idle', '04-fishing-idle.png');
@@ -107,6 +130,7 @@ async function trial(browser, viewport, outDir) {
   let sawReel = false;
   let sawReveal = false;
   let reachedTide9 = false;
+  let reachedDrydock = false;
   let reachedShop = false;
   let reachedTackleBench = false;
   const deadline = Date.now() + 30000;
@@ -168,32 +192,45 @@ async function trial(browser, viewport, outDir) {
       await capture('tide9_reeling', '08-tide9-reeling.png');
     }
 
-    // Restore the chart's original tide and expose its generated harbor node.
-    reachedShop = await page.evaluate(() => {
-      const api = window.__BAITRO_TEST__;
-      const s = api.getState().session;
-      const harbor = s.run.chart.nodes.find((n) => n.kind === 'harbor_outpost');
-      if (!harbor) return false;
-      s.run.tide = s.run.chart.tide;
-      s.phase = { kind: 'chart' };
-      harbor.state = 'reachable';
-      return api.dispatch({ type: 'chart.enter_node', nodeId: harbor.id }).ok && api.getPhase() === 'shop';
-    });
+    // Visit both harbor branches from this seed without having to replay a full tide.
+    const enterFixture = (kind) =>
+      page.evaluate((nodeKind) => {
+        const api = window.__BAITRO_TEST__;
+        const s = api.getState().session;
+        const node = s.run.chart.nodes.find((n) => n.kind === nodeKind);
+        if (!node) return null;
+        s.run.tide = s.run.chart.tide;
+        s.phase = { kind: 'chart' };
+        node.state = 'reachable';
+        return api.dispatch({ type: 'chart.enter_node', nodeId: node.id }).ok ? api.getPhase() : null;
+      }, kind);
+    if ((await enterFixture('drydock')) === 'drydock') {
+      const leave = page.getByTestId('btn-drydock-leave');
+      await leave.waitFor();
+      await capture('drydock', '08b-drydock.png');
+      await leave.click();
+      reachedDrydock = await page.evaluate(() => window.__BAITRO_TEST__.getPhase() === 'chart');
+    }
+    reachedShop = (await enterFixture('harbor_outpost')) === 'shop';
     if (reachedShop) {
-      const bench = page.getByRole('tab', { name: 'Tackle Bench', exact: true });
+      const bench = page.getByTestId('shop-tab-tackle');
       await bench.waitFor();
       await capture('shop', '09-shop.png');
       await bench.click();
-      await page.getByText('Socket Tackle Mods', { exact: true }).waitFor();
+      await page.getByText(/^Socket Tackle Mods$/i).waitFor();
+      await page.getByText(/^Merge Evolved Lures$/i).waitFor();
       await capture('tackle_bench', '10-tackle-bench.png');
       reachedTackleBench = (await bench.getAttribute('aria-selected')) === 'true';
     }
   }
   await context.close();
   return {
+    inspectedNode,
+    navigatedChart,
     sawReel,
     sawReveal,
     reachedTide9,
+    reachedDrydock,
     reachedShop,
     reachedTackleBench,
     consoleErrors,
@@ -209,9 +246,12 @@ try {
       await trial(browser, { width: 1280, height: 680 }, outDir),
       await trial(browser, { width: 1440, height: 900 }, path.join(outDir, '1440x900')),
     ];
+    const inspectedNode = trials.every((t) => t.inspectedNode);
+    const navigatedChart = trials.every((t) => t.navigatedChart);
     const sawReel = trials.every((t) => t.sawReel === true);
     const sawReveal = trials.every((t) => t.sawReveal === true);
     const reachedTide9 = trials.every((t) => t.reachedTide9 === true);
+    const reachedDrydock = trials.every((t) => t.reachedDrydock);
     const reachedShop = trials.every((t) => t.reachedShop === true);
     const reachedTackleBench = trials.every((t) => t.reachedTackleBench === true);
     const consoleErrors = trials.flatMap((t) => t.consoleErrors);
@@ -219,17 +259,23 @@ try {
     const checks = trials.flatMap((t) => t.checks);
     const report = {
       passed:
+        inspectedNode &&
+        navigatedChart &&
         sawReel &&
         sawReveal &&
         reachedTide9 &&
+        reachedDrydock &&
         reachedShop &&
         reachedTackleBench &&
         !consoleErrors.length &&
         !pageErrors.length &&
         checks.every((c) => !c.overflowX && !c.overflowY),
+      inspectedNode,
+      navigatedChart,
       sawReel,
       sawReveal,
       reachedTide9,
+      reachedDrydock,
       reachedShop,
       reachedTackleBench,
       consoleErrors,
