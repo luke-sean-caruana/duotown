@@ -63,7 +63,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'common',
     price: 2,
     targetable: 'instant',
-    shortDesc: '+2 Chum this blind',
+    shortDesc: '+2 Chum in these waters',
     rules: [
       {
         id: 'lucky_chum_add',
@@ -161,7 +161,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'epic',
     price: 6,
     targetable: 'blind',
-    shortDesc: 'Big fish swarm for the whole blind (+150% Rare+ luck)',
+    shortDesc: 'Big fish swarm throughout these waters (+150% Rare+ luck)',
     rules: [
       {
         id: 'leviathan_scent_swarm',
@@ -210,7 +210,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'uncommon',
     price: 4,
     targetable: 'cast',
-    shortDesc: 'Grants Electric trait to next catch; +8 Mult and +15% pump gain',
+    shortDesc: 'Grants Electric trait to next catch; +8 Surge and +15% pump gain',
     rules: [
       {
         id: 'spark_krill_trait',
@@ -238,7 +238,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'uncommon',
     price: 4,
     targetable: 'blind',
-    shortDesc: '+3 Chum this blind and +25% Rare+ luck until the blind ends',
+    shortDesc: '+3 Chum and +25% Rare+ luck in these waters',
     rules: [
       {
         id: 'chum_bomb_chum',
@@ -308,7 +308,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'rare',
     price: 5,
     targetable: 'cast',
-    shortDesc: 'Favors Phantom fish, grants Spectral trait, and ×1.35 Mult on next catch',
+    shortDesc: 'Favors Phantom fish, grants Spectral trait, and ×1.35 Surge on next catch',
     rules: [
       {
         id: 'wisp_nectar_trait',
@@ -516,7 +516,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'rare',
     price: 4,
     targetable: 'blind',
-    shortDesc: '×1.5 Mult for the entire blind, but +12 Dread immediately',
+    shortDesc: '×1.5 Surge throughout these waters, but +12 Dread immediately',
     rules: [
       {
         id: 'blood_pact_dread',
@@ -538,7 +538,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'epic',
     price: 6,
     targetable: 'lure',
-    shortDesc: 'Corrupts a Lure for ×1.4 Mult power and grants +2 Pearls, but +10 Dread',
+    shortDesc: 'Corrupts a Lure for ×1.4 Surge power and grants +2 Pearls, but +10 Dread',
     rules: [
       {
         id: 'corrupt_ichor_apply',
@@ -581,7 +581,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'epic',
     price: 7,
     targetable: 'blind',
-    shortDesc: 'Calls the deep this blind: +80 Score and +1 Pearl on Rare+ catches, +8 Dread',
+    shortDesc: 'Calls the deep in these waters: +80 Score and +1 Pearl on Rare+ catches, +8 Dread',
     rules: [
       {
         id: 'abyssal_bell_toll_dread',

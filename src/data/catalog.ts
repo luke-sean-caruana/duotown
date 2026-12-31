@@ -14,24 +14,24 @@ export const BAIT_LIST: BaitDef[] = [
   { id: 'bloodworm', name: 'Bloodworm', rarity: 'common', price: 3, targetable: 'cast', shortDesc: 'Next cast hooks a Rare or better fish' },
   { id: 'lead_sinker', name: 'Lead Sinker', rarity: 'common', price: 2, targetable: 'cast', shortDesc: 'Next fish weighs 60% more' },
   { id: 'turbo_reel', name: 'Turbo Reel', rarity: 'common', price: 2, targetable: 'cast', shortDesc: 'Next reel is faster with a wider sweet zone' },
-  { id: 'lucky_chum', name: 'Lucky Chum', rarity: 'common', price: 2, targetable: 'instant', shortDesc: '+2 Chum this blind' },
+  { id: 'lucky_chum', name: 'Lucky Chum', rarity: 'common', price: 2, targetable: 'instant', shortDesc: '+2 Chum in these waters' },
   { id: 'echo_sonar', name: 'Echo Sonar', rarity: 'uncommon', price: 3, targetable: 'cast', shortDesc: 'Next fish has double base Score' },
   { id: 'midas_hook', name: 'Midas Hook', rarity: 'uncommon', price: 4, targetable: 'instant', shortDesc: 'Doubles your money (max +$15)' },
   { id: 'tide_pearl', name: 'Tide Pearl', rarity: 'uncommon', price: 4, targetable: 'instant', shortDesc: '+3 Pearls banked for Gacha' },
   { id: 'prism_scale', name: 'Prism Scale', rarity: 'rare', price: 4, targetable: 'cast', shortDesc: 'Next fish is Polychrome' },
   { id: 'clone_jar', name: 'Clone Jar', rarity: 'epic', price: 6, targetable: 'lure', shortDesc: 'Copies a random Lure, or pays $8 if slots are full' },
-  { id: 'leviathan_scent', name: 'Leviathan Scent', rarity: 'epic', price: 6, targetable: 'instant', shortDesc: 'Big fish swarm for the whole blind' },
+  { id: 'leviathan_scent', name: 'Leviathan Scent', rarity: 'epic', price: 6, targetable: 'instant', shortDesc: 'Big fish swarm throughout these waters' },
 ];
 
 export const BAIT_BY_ID = Object.fromEntries(BAIT_LIST.map((b) => [b.id, b])) as Record<BaitId, BaitDef>;
 
 export const TIDE_CHART_LIST: TideChartDef[] = [
-  { id: 'ui_chart_shoreline', spriteId: 'ui_chart_shoreline', family: 'shoreline', name: 'Shoreline Chart', price: 3, scoreBonus: 12, multBonus: 1, shortDesc: 'Shoreline fish: +12 Score, +1 Mult' },
-  { id: 'ui_chart_reef', spriteId: 'ui_chart_reef', family: 'reef', name: 'Reef Chart', price: 3, scoreBonus: 15, multBonus: 1, shortDesc: 'Reef fish: +15 Score, +1 Mult' },
-  { id: 'ui_chart_crustacean', spriteId: 'ui_chart_crustacean', family: 'crustacean', name: 'Crustacean Chart', price: 3, scoreBonus: 15, multBonus: 1, shortDesc: 'Crustaceans: +15 Score, +1 Mult' },
-  { id: 'ui_chart_deepwater', spriteId: 'ui_chart_deepwater', family: 'deepwater', name: 'Deepwater Chart', price: 4, scoreBonus: 20, multBonus: 2, shortDesc: 'Deepwater fish: +20 Score, +2 Mult' },
-  { id: 'ui_chart_bog', spriteId: 'ui_chart_bog', family: 'bog', name: 'Bog Chart', price: 3, scoreBonus: 8, multBonus: 2, shortDesc: 'Bog fish: +8 Score, +2 Mult' },
-  { id: 'ui_chart_leviathan', spriteId: 'ui_chart_leviathan', family: 'leviathan', name: 'Leviathan Chart', price: 5, scoreBonus: 60, multBonus: 4, shortDesc: 'Leviathans: +60 Score, +4 Mult' },
+  { id: 'ui_chart_shoreline', spriteId: 'ui_chart_shoreline', family: 'shoreline', name: 'Shoreline Chart', price: 3, scoreBonus: 12, multBonus: 1, shortDesc: 'Shoreline fish: +12 Score, +1 Surge' },
+  { id: 'ui_chart_reef', spriteId: 'ui_chart_reef', family: 'reef', name: 'Reef Chart', price: 3, scoreBonus: 15, multBonus: 1, shortDesc: 'Reef fish: +15 Score, +1 Surge' },
+  { id: 'ui_chart_crustacean', spriteId: 'ui_chart_crustacean', family: 'crustacean', name: 'Crustacean Chart', price: 3, scoreBonus: 15, multBonus: 1, shortDesc: 'Crustaceans: +15 Score, +1 Surge' },
+  { id: 'ui_chart_deepwater', spriteId: 'ui_chart_deepwater', family: 'deepwater', name: 'Deepwater Chart', price: 4, scoreBonus: 20, multBonus: 2, shortDesc: 'Deepwater fish: +20 Score, +2 Surge' },
+  { id: 'ui_chart_bog', spriteId: 'ui_chart_bog', family: 'bog', name: 'Bog Chart', price: 3, scoreBonus: 8, multBonus: 2, shortDesc: 'Bog fish: +8 Score, +2 Surge' },
+  { id: 'ui_chart_leviathan', spriteId: 'ui_chart_leviathan', family: 'leviathan', name: 'Leviathan Chart', price: 5, scoreBonus: 60, multBonus: 4, shortDesc: 'Leviathans: +60 Score, +4 Surge' },
 ];
 
 export const TIDE_CHART_BY_ID: Record<string, TideChartDef> = Object.fromEntries(
@@ -61,8 +61,8 @@ export const ROD_LIST: RodDef[] = [
     startingLureIds: ['heavy_lead'],
   },
   {
-    id: 'high_roller', name: 'High Roller', spriteId: 'ui_rod_gold',
-    shortDesc: "$12, a sixth Lure slot and Gambler's Dice, but only 4 casts.",
+    id: 'high_roller', name: 'Syndicate Broker', spriteId: 'ui_rod_gold',
+    shortDesc: "$12, a sixth Lure slot and Loaded Bone Dice, but only 4 casts.",
     startingMoney: 12, startingPearls: 0, startingCasts: 4, startingChum: 3,
     lureSlots: 6, baitSlots: 2, rarityLuckBonus: 0.25, sweetZoneBonus: 0,
     startingLureIds: ['gamblers_dice'],
@@ -78,8 +78,8 @@ export const BOSS_RULE_BY_ID: Record<BossRuleId, BossRuleDef> = {
   famine: { id: 'famine', name: 'The Famine', shortDesc: '1 fewer cast and half as many fish', badgeColor: '#c9a24b' },
   kraken_tax: { id: 'kraken_tax', name: 'Kraken Tax', shortDesc: 'Catches cost $1 while you hold $5 or more', badgeColor: '#b04ac2' },
   heavy_swell: { id: 'heavy_swell', name: 'Heavy Swell', shortDesc: 'The sweet zone is much narrower', badgeColor: '#4a64d8' },
-  rust_hook: { id: 'rust_hook', name: 'The Rust Hook', shortDesc: 'Every catch loses 25% of its Mult', badgeColor: '#c85a32' },
-  leviathan: { id: 'leviathan', name: 'The Leviathan', shortDesc: 'Common and Uncommon fish score half Mult', badgeColor: '#e23b5a' },
+  rust_hook: { id: 'rust_hook', name: 'The Rust Hook', shortDesc: 'Every catch loses 25% of its Surge', badgeColor: '#c85a32' },
+  leviathan: { id: 'leviathan', name: 'The Leviathan', shortDesc: 'Common and Uncommon fish score half Surge', badgeColor: '#e23b5a' },
 };
 
 export const TIDE_TAG_BY_ID: Record<TideTagId, TideTagDef> = {

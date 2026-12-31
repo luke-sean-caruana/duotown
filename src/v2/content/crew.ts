@@ -56,7 +56,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     activeName: 'Iron Cast',
     activeDesc: 'Upgrades your next cast to Trophy ×3 for free.',
     pairWithId: 'deck_bram',
-    pairBonusDesc: 'With Bram Kettle: ×1.25 Mult on Armored or >=15 kg catches',
+    pairBonusDesc: 'With Bram Kettle: ×1.25 Surge on Armored or >=15 kg catches',
     passiveRules: [
       {
         id: 'crew_sable_score',
@@ -99,9 +99,9 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     cost: 7,
     shortDesc: '+35 Score on Biolum/Phantom fish and +0.15s telegraph window',
     activeName: 'Signal Flare',
-    activeDesc: 'Clears ink and fog for this blind and grants Biolum to your next catch.',
+    activeDesc: 'Clears ink and fog in these waters and grants Biolum to your next catch.',
     pairWithId: 'deck_vesper',
-    pairBonusDesc: 'With Vesper Bell: ×1.25 Mult in Abyssal and Astral waters',
+    pairBonusDesc: 'With Vesper Bell: ×1.25 Surge in Abyssal and Astral waters',
     passiveRules: [
       {
         id: 'crew_nix_score',
@@ -144,7 +144,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     activeName: 'Double Crank',
     activeDesc: 'Boosts reel progress by +25% and freezes line drain for 2 seconds.',
     pairWithId: 'deck_mira',
-    pairBonusDesc: 'With Mira Vane: +3 Mult per sweet-zone streak (max +15)',
+    pairBonusDesc: 'With Mira Vane: +3 Surge per sweet-zone streak (max +15)',
     passiveRules: [
       {
         id: 'crew_tomas_phys',
@@ -175,7 +175,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     cost: 8,
     shortDesc: 'Snag-immune while reeling and +15 Score per socketed Tackle Mod',
     activeName: 'Quick Splice',
-    activeDesc: 'Repairs 20% Line Durability mid-blind.',
+    activeDesc: 'Repairs 20% Line Durability mid-stretch.',
     pairWithId: 'deck_sable',
     pairBonusDesc: 'With Sable Drift: +0.25s telegraph window and +15% fatigue drain on fish',
     passiveRules: [
@@ -206,7 +206,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     name: 'Kora Coil',
     station: 'reel',
     cost: 9,
-    shortDesc: '+6 Mult on Electric/Tidal fish and +15% pump gain',
+    shortDesc: '+6 Surge on Electric/Tidal fish and +15% pump gain',
     activeName: 'Static Surge',
     activeDesc: 'Stuns the hooked fish for 2.5 seconds and grants Electric trait to the catch.',
     pairWithId: 'deck_hexe',
@@ -243,7 +243,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     name: 'Pip Crumb',
     station: 'galley',
     cost: 6,
-    shortDesc: '+1 starting Chum each blind; +$1 per catch while holding Chum',
+    shortDesc: '+1 starting Chum each stretch; +$1 per catch while holding Chum',
     activeName: 'Bucket Toss',
     activeDesc: 'Adds +2 Chum immediately and boosts Rare+ luck on your next cast.',
     pairWithId: 'deck_olga',
@@ -346,11 +346,11 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     name: 'Vesper Bell',
     station: 'stern',
     cost: 8,
-    shortDesc: '-20% Dread gain and +8 Mult on Deepwater or Phantom fish',
+    shortDesc: '-20% Dread gain and +8 Surge on Deepwater or Phantom fish',
     activeName: 'Toll the Deep',
     activeDesc: 'Reduces Dread by 10 and makes your next catch an Echo cast.',
     pairWithId: 'deck_nix',
-    pairBonusDesc: 'With Nix Lantern: ×1.2 Mult while Dread is below 50',
+    pairBonusDesc: 'With Nix Lantern: ×1.2 Surge while Dread is below 50',
     passiveRules: [
       {
         id: 'crew_vesper_dread',
@@ -379,11 +379,11 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     name: 'Hexe Marrow',
     station: 'stern',
     cost: 9,
-    shortDesc: '+6 Mult per Curse or Cursed Lure; dampens Curse penalties by 25%',
+    shortDesc: '+6 Surge per Curse or Cursed Lure; dampens Curse penalties by 25%',
     activeName: 'Hex Stitch',
     activeDesc: 'Doubles a random Cursed Lure trigger on your next catch (+5 Dread).',
     pairWithId: 'deck_kora',
-    pairBonusDesc: 'With Kora Coil: ×1.3 Mult on Epic, Legendary and Mythic fish',
+    pairBonusDesc: 'With Kora Coil: ×1.3 Surge on Epic, Legendary and Mythic fish',
     passiveRules: [
       {
         id: 'crew_hexe_dampen',
@@ -415,11 +415,11 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     name: 'Barnabas Rook',
     station: 'stern',
     cost: 9,
-    shortDesc: '+1 Max Cast and ×1.15 Mult on your final cast',
+    shortDesc: '+1 Max Cast and ×1.15 Surge on your final cast',
     activeName: 'All Hands',
-    activeDesc: 'Grants +1 bonus Cast in the current blind.',
+    activeDesc: 'Grants +1 bonus Cast in these waters.',
     pairWithId: 'deck_gideon',
-    pairBonusDesc: 'With Gideon Scale: ×1.25 Mult when you hold $20 or more',
+    pairBonusDesc: 'With Gideon Scale: ×1.25 Surge when you hold $20 or more',
     passiveRules: [
       {
         id: 'crew_barnabas_casts',

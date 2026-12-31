@@ -87,7 +87,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 12,
     creatureMoves: [],
-    aquariumBuff: { kind: 'mult_flat', value: 1, label: '+1 Mult per catch' },
+    aquariumBuff: { kind: 'mult_flat', value: 1, label: '+1 Surge per catch' },
     flavor: 'Small, round and convinced it is a star.',
   },
   harbor_carp: {
@@ -106,7 +106,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     dropWeight: 10,
     creatureMoves: [],
     aquariumBuff: { kind: 'family_score', value: 12, family: 'shoreline', label: '+12 Score on Shoreline fish' },
-    flavor: 'Raised on dropped chips and dockside gossip.',
+    flavor: 'Raised on dropped galley scraps and dockside gossip.',
   },
   silver_trout: {
     id: 'silver_trout',
@@ -141,7 +141,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 10,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'shoreline', label: '+2 Mult on Shoreline fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'shoreline', label: '+2 Surge on Shoreline fish' },
     flavor: 'Three jewellers have tried to buy it.',
   },
   crimson_koi: {
@@ -177,7 +177,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 9,
     creatureMoves: [],
-    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'apex', label: '+3 Mult on Apex fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'apex', label: '+3 Surge on Apex fish' },
     flavor: 'Pretends to be a cattail until your thumb gets close.',
   },
   lantern_dace: {
@@ -235,7 +235,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 10,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'reef', label: '+2 Mult on Reef fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'reef', label: '+2 Surge on Reef fish' },
     flavor: 'Wears its racing stripes with total sincerity.',
   },
   parrotfish: {
@@ -271,7 +271,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 9,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 4, family: 'reef', label: '+4 Mult on Reef fish' },
+    aquariumBuff: { kind: 'family_mult', value: 4, family: 'reef', label: '+4 Surge on Reef fish' },
     flavor: 'Every spine is a strongly worded letter.',
   },
   volt_eel: {
@@ -289,7 +289,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 10,
     creatureMoves: ['shock'],
-    aquariumBuff: { kind: 'mult_flat', value: 4, label: '+4 Mult per catch' },
+    aquariumBuff: { kind: 'mult_flat', value: 4, label: '+4 Surge per catch' },
     flavor: 'Hold the rod handle. Only the rod handle.',
   },
   sunburst_anemone: {
@@ -307,7 +307,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 9,
     creatureMoves: [],
-    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'venomous', label: '+3 Mult on Venomous fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'venomous', label: '+3 Surge on Venomous fish' },
     flavor: 'Blooms like a sunset and stings like a bill.',
   },
   coral_moray: {
@@ -343,7 +343,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 3,
     dropWeight: 8,
     creatureMoves: ['shock'],
-    aquariumBuff: { kind: 'trait_mult', value: 6, trait: 'electric', label: '+6 Mult on Electric fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 6, trait: 'electric', label: '+6 Surge on Electric fish' },
     flavor: 'Glides beneath squall lines collecting stray lightning.',
   },
 
@@ -365,7 +365,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 11,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'crustacean', label: '+2 Mult on Crustaceans' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'crustacean', label: '+2 Surge on Crustaceans' },
     flavor: 'All stripes, no roar.',
   },
   mantis_prawn: {
@@ -383,7 +383,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 8,
     creatureMoves: ['shock'],
-    aquariumBuff: { kind: 'mult_flat', value: 2, label: '+2 Mult per catch' },
+    aquariumBuff: { kind: 'mult_flat', value: 2, label: '+2 Surge per catch' },
     flavor: 'Punches so fast the water apologises.',
   },
   opal_lobster: {
@@ -491,7 +491,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 3,
     dropWeight: 8,
     creatureMoves: [],
-    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'armored', label: '+5 Mult on Armored fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'armored', label: '+5 Surge on Armored fish' },
     flavor: 'If it attaches to your hull, the boat now belongs to it.',
   },
 
@@ -531,7 +531,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 2,
     dropWeight: 8,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 4, family: 'deepwater', label: '+4 Mult on Deepwater fish' },
+    aquariumBuff: { kind: 'family_mult', value: 4, family: 'deepwater', label: '+4 Surge on Deepwater fish' },
     flavor: 'Undefeated in every duel nobody agreed to.',
   },
   ghost_shark: {
@@ -567,7 +567,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 2,
     dropWeight: 9,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 10, family: 'deepwater', label: '+10 Mult on Deepwater fish' },
+    aquariumBuff: { kind: 'family_mult', value: 10, family: 'deepwater', label: '+10 Surge on Deepwater fish' },
     flavor: 'Declared extinct. Declined to comment.',
   },
   oarfish: {
@@ -639,7 +639,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 4,
     dropWeight: 7,
     creatureMoves: ['ink'],
-    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'biolum', label: '+5 Mult on Biolum fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'biolum', label: '+5 Surge on Biolum fish' },
     flavor: 'Ninety percent mouth, ten percent terrible posture.',
   },
 
@@ -661,7 +661,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 10,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'bog', label: '+2 Mult on Bog fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'bog', label: '+2 Surge on Bog fish' },
     flavor: 'Walked here. Expects a lift home.',
   },
   frogfish: {
@@ -733,7 +733,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 10,
     creatureMoves: ['ink'],
-    aquariumBuff: { kind: 'mult_x', value: 1.15, label: '×1.15 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.15, label: '×1.15 Surge' },
     flavor: 'It does not swim. It simply choogs along.',
   },
   leech_violin: {
@@ -809,7 +809,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 3,
     dropWeight: 7,
     creatureMoves: ['shock'],
-    aquariumBuff: { kind: 'mult_x', value: 1.2, label: '×1.2 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.2, label: '×1.2 Surge' },
     flavor: 'Dawn happens when it surfaces.',
   },
   astral_sturgeon: {
@@ -845,7 +845,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 4,
     dropWeight: 8,
     creatureMoves: ['ink', 'shock'],
-    aquariumBuff: { kind: 'mult_x', value: 1.35, label: '×1.35 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.35, label: '×1.35 Surge' },
     flavor: 'Eight arms, every colour, zero mercy.',
   },
   void_whale: {
@@ -863,7 +863,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 5,
     dropWeight: 6,
     creatureMoves: ['ink', 'mimic'],
-    aquariumBuff: { kind: 'mult_x', value: 1.5, label: '×1.5 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.5, label: '×1.5 Surge' },
     flavor: 'It sings, and the silence sings back.',
   },
   ember_serpent: {
@@ -881,7 +881,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 3,
     dropWeight: 8,
     creatureMoves: ['shock'],
-    aquariumBuff: { kind: 'family_mult', value: 8, family: 'leviathan', label: '+8 Mult on Leviathans' },
+    aquariumBuff: { kind: 'family_mult', value: 8, family: 'leviathan', label: '+8 Surge on Leviathans' },
     flavor: 'Boils the brine around hydrothermal vents just to nap warm.',
   },
   iron_behemoth: {
@@ -935,7 +935,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 6,
     dropWeight: 6,
     creatureMoves: ['shock', 'ink'],
-    aquariumBuff: { kind: 'mult_x', value: 1.4, label: '×1.4 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.4, label: '×1.4 Surge' },
     flavor: 'Bites its own tail to keep the harbor from drifting off the map.',
   },
 
@@ -975,7 +975,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 11,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'pelagic', label: '+2 Mult on Pelagic fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'pelagic', label: '+2 Surge on Pelagic fish' },
     flavor: 'Treats every trawl line like a starting pistol.',
   },
   gilt_mackerel: {
@@ -1011,7 +1011,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 2,
     dropWeight: 9,
     creatureMoves: [],
-    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'schooling', label: '+3 Mult on Schooling fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'schooling', label: '+3 Surge on Schooling fish' },
     flavor: 'Sparks blue-white when a whole shoal turns in unison.',
   },
   azure_barracuda: {
@@ -1029,7 +1029,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 2,
     dropWeight: 9,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 5, family: 'pelagic', label: '+5 Mult on Pelagic fish' },
+    aquariumBuff: { kind: 'family_mult', value: 5, family: 'pelagic', label: '+5 Surge on Pelagic fish' },
     flavor: 'A chrome torpedo with strong opinions about shiny spoons.',
   },
   sailfin_comet: {
@@ -1047,7 +1047,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 3,
     dropWeight: 8,
     creatureMoves: ['shock'],
-    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'tidal', label: '+5 Mult on Tidal fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'tidal', label: '+5 Surge on Tidal fish' },
     flavor: 'Leaves a phosphorescent contrail visible from the lighthouse.',
   },
   bluefin_monarch: {
@@ -1083,7 +1083,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 5,
     dropWeight: 7,
     creatureMoves: ['shock'],
-    aquariumBuff: { kind: 'mult_x', value: 1.3, label: '×1.3 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.3, label: '×1.3 Surge' },
     flavor: 'Swims only at the eye-wall of a gale, outrunning the thunder.',
   },
 
@@ -1123,7 +1123,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 1,
     dropWeight: 10,
     creatureMoves: [],
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'phantom', label: '+2 Mult on Phantom fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'phantom', label: '+2 Surge on Phantom fish' },
     flavor: 'Thin as a ledger page, and inked with yesterday’s debts.',
   },
   mirror_tetra: {
@@ -1141,7 +1141,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 2,
     dropWeight: 9,
     creatureMoves: ['mimic'],
-    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'mimic', label: '+3 Mult on Mimic fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'mimic', label: '+3 Surge on Mimic fish' },
     flavor: 'Reflects the fish you wished you had hooked instead.',
   },
   fog_lamprey: {
@@ -1177,7 +1177,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 3,
     dropWeight: 8,
     creatureMoves: ['ink'],
-    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'spectral', label: '+5 Mult on Spectral fish' },
+    aquariumBuff: { kind: 'trait_mult', value: 5, trait: 'spectral', label: '+5 Surge on Spectral fish' },
     flavor: 'A disc of velvet dark rimmed in silver corona.',
   },
   clockwork_nautilus: {
@@ -1213,7 +1213,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 5,
     dropWeight: 7,
     creatureMoves: ['ink', 'mimic'],
-    aquariumBuff: { kind: 'family_mult', value: 12, family: 'phantom', label: '+12 Mult on Phantom fish' },
+    aquariumBuff: { kind: 'family_mult', value: 12, family: 'phantom', label: '+12 Surge on Phantom fish' },
     flavor: 'Breaches through fog without breaking the water.',
   },
   mirage_leviathan: {
@@ -1231,7 +1231,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 6,
     dropWeight: 6,
     creatureMoves: ['mimic', 'ink'],
-    aquariumBuff: { kind: 'mult_x', value: 1.45, label: '×1.45 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.45, label: '×1.45 Surge' },
     flavor: 'No two witnesses agree it had the same number of eyes.',
   },
 };

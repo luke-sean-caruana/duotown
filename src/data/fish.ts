@@ -62,7 +62,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'darting',
     minTide: 1,
     dropWeight: 12,
-    aquariumBuff: { kind: 'mult_flat', value: 1, label: '+1 Mult per catch' },
+    aquariumBuff: { kind: 'mult_flat', value: 1, label: '+1 Surge per catch' },
     flavor: 'Small, round and convinced it is a star.',
   },
   {
@@ -79,7 +79,7 @@ export const FISH_LIST: FishSpecies[] = [
     minTide: 1,
     dropWeight: 10,
     aquariumBuff: { kind: 'family_score', value: 12, family: 'shoreline', label: '+12 Score on Shoreline fish' },
-    flavor: 'Raised on dropped chips and dockside gossip.',
+    flavor: 'Raised on dropped galley scraps and dockside gossip.',
   },
   {
     id: 'silver_trout',
@@ -126,7 +126,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'erratic',
     minTide: 1,
     dropWeight: 11,
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'crustacean', label: '+2 Mult on Crustaceans' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'crustacean', label: '+2 Surge on Crustaceans' },
     flavor: 'All stripes, no roar.',
   },
   {
@@ -142,7 +142,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'erratic',
     minTide: 1,
     dropWeight: 10,
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'bog', label: '+2 Mult on Bog fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'bog', label: '+2 Surge on Bog fish' },
     flavor: 'Walked here. Expects a lift home.',
   },
   {
@@ -158,7 +158,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'darting',
     minTide: 1,
     dropWeight: 10,
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'shoreline', label: '+2 Mult on Shoreline fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'shoreline', label: '+2 Surge on Shoreline fish' },
     flavor: 'Three jewellers have tried to buy it.',
   },
   {
@@ -174,7 +174,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'thrashing',
     minTide: 1,
     dropWeight: 10,
-    aquariumBuff: { kind: 'family_mult', value: 2, family: 'reef', label: '+2 Mult on Reef fish' },
+    aquariumBuff: { kind: 'family_mult', value: 2, family: 'reef', label: '+2 Surge on Reef fish' },
     flavor: 'Wears its racing stripes with total sincerity.',
   },
   {
@@ -206,7 +206,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'thrashing',
     minTide: 1,
     dropWeight: 8,
-    aquariumBuff: { kind: 'mult_flat', value: 2, label: '+2 Mult per catch' },
+    aquariumBuff: { kind: 'mult_flat', value: 2, label: '+2 Surge per catch' },
     flavor: 'Punches so fast the water apologises.',
   },
   {
@@ -270,7 +270,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'thrashing',
     minTide: 1,
     dropWeight: 9,
-    aquariumBuff: { kind: 'family_mult', value: 4, family: 'reef', label: '+4 Mult on Reef fish' },
+    aquariumBuff: { kind: 'family_mult', value: 4, family: 'reef', label: '+4 Surge on Reef fish' },
     flavor: 'Every spine is a strongly worded letter.',
   },
   {
@@ -318,7 +318,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'darting',
     minTide: 2,
     dropWeight: 8,
-    aquariumBuff: { kind: 'family_mult', value: 4, family: 'deepwater', label: '+4 Mult on Deepwater fish' },
+    aquariumBuff: { kind: 'family_mult', value: 4, family: 'deepwater', label: '+4 Surge on Deepwater fish' },
     flavor: 'Undefeated in every duel nobody agreed to.',
   },
   {
@@ -334,7 +334,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'erratic',
     minTide: 1,
     dropWeight: 10,
-    aquariumBuff: { kind: 'mult_flat', value: 4, label: '+4 Mult per catch' },
+    aquariumBuff: { kind: 'mult_flat', value: 4, label: '+4 Surge per catch' },
     flavor: 'Hold the rod handle. Only the rod handle.',
   },
   {
@@ -398,7 +398,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'heavy',
     minTide: 1,
     dropWeight: 10,
-    aquariumBuff: { kind: 'mult_x', value: 1.15, label: '×1.15 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.15, label: '×1.15 Surge' },
     flavor: 'It does not swim. It simply choogs along.',
   },
   {
@@ -430,7 +430,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'calm',
     minTide: 2,
     dropWeight: 9,
-    aquariumBuff: { kind: 'family_mult', value: 10, family: 'deepwater', label: '+10 Mult on Deepwater fish' },
+    aquariumBuff: { kind: 'family_mult', value: 10, family: 'deepwater', label: '+10 Surge on Deepwater fish' },
     flavor: 'Declared extinct. Declined to comment.',
   },
   {
@@ -462,7 +462,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'darting',
     minTide: 3,
     dropWeight: 7,
-    aquariumBuff: { kind: 'mult_x', value: 1.2, label: '×1.2 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.2, label: '×1.2 Surge' },
     flavor: 'Dawn happens when it surfaces.',
   },
   {
@@ -494,7 +494,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'thrashing',
     minTide: 4,
     dropWeight: 8,
-    aquariumBuff: { kind: 'mult_x', value: 1.35, label: '×1.35 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.35, label: '×1.35 Surge' },
     flavor: 'Eight arms, every colour, zero mercy.',
   },
   {
@@ -510,7 +510,7 @@ export const FISH_LIST: FishSpecies[] = [
     reelBehavior: 'heavy',
     minTide: 5,
     dropWeight: 6,
-    aquariumBuff: { kind: 'mult_x', value: 1.5, label: '×1.5 Mult' },
+    aquariumBuff: { kind: 'mult_x', value: 1.5, label: '×1.5 Surge' },
     flavor: 'It sings, and the silence sings back.',
   },
 ];
