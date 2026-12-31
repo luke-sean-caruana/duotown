@@ -905,9 +905,9 @@ export const V2_TIDE_TARGETS: readonly V2TideTargetRow[] = [
   { tide: 5, standard: 12960, choppy: 18360, elite: 20250, boss: 27000 },
   { tide: 6, standard: 29760, choppy: 42160, elite: 46500, boss: 62000 },
   { tide: 7, standard: 61440, choppy: 87040, elite: 96000, boss: 128000 },
-  { tide: 8, standard: 112800, choppy: 159800, elite: 176250, boss: 235000 },
-  { tide: 9, standard: 187200, choppy: 265200, elite: 292500, boss: 390000 },
-  { tide: 10, standard: 292800, choppy: 414800, elite: 457500, boss: 610000 },
+  { tide: 8, standard: 148800, choppy: 210800, elite: 232500, boss: 310000 },
+  { tide: 9, standard: 259200, choppy: 367200, elite: 405000, boss: 540000 },
+  { tide: 10, standard: 403200, choppy: 571200, elite: 630000, boss: 840000 },
 ];
 
 export const V2_TIDE_DEBT: readonly number[] = [

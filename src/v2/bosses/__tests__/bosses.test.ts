@@ -801,7 +801,7 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
 describe('Wave 2A: Elite vs Boss math, Endless Mode overhaul, and zero-dollar audits', () => {
   it('calibrates Tides 1–10 targets and keeps Col 2 Elite below Col 4 Tide Boss across all tides', () => {
     expect(V2_TIDE_TARGETS.map((r) => r.boss)).toEqual([
-      1100, 2600, 5400, 12500, 27000, 62000, 128000, 235000, 390000, 610000,
+      1100, 2600, 5400, 12500, 27000, 62000, 128000, 310000, 540000, 840000,
     ]);
     for (const row of V2_TIDE_TARGETS) {
       expect(row.standard).toBe(Math.round(row.boss * 0.48));
