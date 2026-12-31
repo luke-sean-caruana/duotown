@@ -1,13 +1,14 @@
 import { ROD_BY_ID } from '../../data/catalog';
 import { FISH_BY_ID, RARITY_ORDER } from '../../data/fish';
 import { HAT_LIST, getPassiveGearEffects } from '../../expansion/bossUnlocks';
+import { CHARM_BY_ID } from '../../game/gacha';
 import { ACHIEVEMENT_LIST, evaluateAchievements } from '../../systems/achievements';
 import { createRngState, stepMulberry32, type RngStreamKey } from '../core/rng';
 import { createBossFightState, applyBossFightEvent, getHeatModifiers, V2_BOSS_BY_ID } from '../bosses/bosses';
 import * as db from '../content/registry';
 import { getNewlyUnlockedMechanicsForTide } from '../fishing/unlocks';
-import { getEndingBeat, getTideBeat, pickWhisper, resolveEnding } from '../narrative/campaign';
-import { appendLogEntry, seedLog, type LogInput } from '../narrative/journal';
+import { ENDINGS, getEndingBeat, getTideBeat, pickWhisper, resolveEnding } from '../narrative/campaign';
+import { appendLogEntry, markLogRead, seedLog, type LogInput } from '../narrative/journal';
 import { dreadTierFor } from '../narrative/npcs';
 import * as story from '../narrative/events';
 import type { V2FishId, AmendmentId } from '../types/ids';
@@ -24,7 +25,7 @@ import type {
 import type { V2TransitionResult } from './contracts';
 import { generateSeaChart, pick, validateSeaChart } from './seaChart';
 import { computeV2MetaCharmBonuses, getV2InterestCap, pullV2MetaGacha, tankBonuses } from './meta';
-import { lureLimit, passive, refreshSlots } from './rules';
+import { lureLimit, passive } from './rules';
 import {
   IllegalCommand,
   requireAction,
@@ -32,12 +33,15 @@ import {
   lure,
   rollShop,
   crewPrice,
+  cleanseCursePrice,
+  repairLinePrice,
   canSocket,
   useBait,
   economy,
   dread,
   repair,
   applyEffect,
+  syncSlots,
 } from './economy';
 import { fishing, spawnPond, collect, buff } from './fishing';
 
@@ -62,20 +66,38 @@ function log(r: V2RunState, events: V2Event[], trigger: LogInput['trigger'], arg
   events.push({ type: 'log_added', entryId: entry.id });
 }
 function start(c: Start, p: V2MetaProfile, events: V2Event[]): V2SessionState {
-  const { rodId, heat = 0, dailyTargetMult = 1 } = c;
+  const {
+    rodId,
+    heat = 0,
+    dailyTargetMult = 1,
+    startingMoneyBonus = 0,
+    startingPearlsBonus = 0,
+    startingLureId,
+  } = c;
   requireAction(
     Object.hasOwn(ROD_BY_ID, rodId) &&
       Number.isSafeInteger(c.seed) &&
       Number.isInteger(heat) &&
       heat >= 0 &&
       heat <= 10 &&
-      dailyTargetMult > 0,
+      dailyTargetMult > 0 &&
+      startingMoneyBonus >= 0 &&
+      startingPearlsBonus >= 0,
   );
   const rng = createRngState(c.seed),
     rod = ROD_BY_ID[rodId],
     origin = db.getOrigin(rodId),
     mods = getHeatModifiers(heat);
   const runId = rng.seed + '-' + ++p.runsPlayed;
+  const startingLures = rod.startingLureIds.map((id, i) => lure(runId + '-start-' + i, id));
+  if (
+    startingLureId &&
+    Object.hasOwn(db.V2_LURE_BY_ID, startingLureId) &&
+    db.getLure(startingLureId) &&
+    startingLures.length < rod.lureSlots
+  ) {
+    startingLures.push(lure(runId + '-daily', startingLureId));
+  }
   const run: V2RunState = {
     runId,
     heat,
@@ -91,14 +113,20 @@ function start(c: Start, p: V2MetaProfile, events: V2Event[]): V2SessionState {
     maxCasts: rod.startingCasts,
     chumRemaining: rod.startingChum,
     maxChum: rod.startingChum,
-    money: rod.startingMoney + mods.startingMoneyDelta + computeV2MetaCharmBonuses(p).startingMoney,
-    pearls: 0,
+    money: Math.max(
+      0,
+      rod.startingMoney +
+        mods.startingMoneyDelta +
+        computeV2MetaCharmBonuses(p).startingMoney +
+        Math.floor(startingMoneyBonus),
+    ),
+    pearls: Math.floor(startingPearlsBonus),
     lureSlots: rod.lureSlots,
     baitSlots: 3,
     crewSlots: 2,
     iceHoldSlots: 4,
     shipboardTankSlots: 3,
-    lures: rod.startingLureIds.map((id, i) => lure(runId + '-start-' + i, id)),
+    lures: startingLures,
     baits: [],
     looseMods: [],
     crew: [],
@@ -118,7 +146,7 @@ function start(c: Start, p: V2MetaProfile, events: V2Event[]): V2SessionState {
     lastCaughtSpeciesId: null,
     debt: {
       principal: origin.startingDebt,
-      currentTideDue: Math.ceil(db.getV2TideDebtDue(1) * mods.debtMult),
+      currentTideDue: Math.min(origin.startingDebt, Math.ceil(db.getV2TideDebtDue(1) * mods.debtMult)),
       paidThisTide: 0,
       bloodLienActive: false,
       lockedLureSlots: 0,
@@ -175,10 +203,12 @@ function shopBait(r: V2RunState, id: V2RunState['baits'][number]) {
 export function legalV2Actions(state: V2GameState): Action[] {
   const s = state.session,
     a: Action[] = ['meta.set_aquarium'];
+  if (Object.values(state.profile.charms).some((rank) => (rank ?? 0) > 0)) a.push('meta.equip_charm');
   if (state.profile.pearls >= 3 || state.profile.goldenTickets > 0) a.push('meta.pull_gacha');
   if (!s) return [...a, 'run.start'];
   const { run: r, phase: p } = s;
   if (r.narrative.pendingBeat) a.push('story.advance_beat', 'story.skip_beat');
+  a.push('narrative.mark_log_read');
   if (p.kind === 'victory') return [...a, 'run.enter_endless', 'run.start', 'run.abandon'];
   if (p.kind === 'gameover' || p.kind === 'title') return [...a, 'run.start', 'run.abandon'];
   a.push('run.abandon');
@@ -240,7 +270,8 @@ export function legalV2Actions(state: V2GameState): Action[] {
             o.price <= r.money &&
             (o.kind !== 'lure' || r.lures.length < lureLimit(r)) &&
             (o.kind !== 'relic' || r.relics.length < 6) &&
-            (o.kind !== 'bait' || r.baits.length < r.baitSlots),
+            (o.kind !== 'bait' || r.baits.length < r.baitSlots) &&
+            (o.kind !== 'chart' || r.familyLevels[db.V2_TIDE_CHART_BY_ID[o.refId].family] < 6),
         )
       )
         a.push('shop.buy');
@@ -257,9 +288,9 @@ export function legalV2Actions(state: V2GameState): Action[] {
         )
       )
         a.push('shop.merge_lures');
-      if (r.curses.length && r.money >= 6) a.push('shop.cleanse_curse');
+      if (r.curses.length && r.money >= cleanseCursePrice(r)) a.push('shop.cleanse_curse');
       if (r.iceHold.length) a.push('shop.sell_hold_fish', 'shop.sell_all_hold', 'shop.release_hold_fish');
-      if (r.money && r.line.durability < r.line.maxDurability) a.push('shop.repair_line');
+      if (r.line.durability < r.line.maxDurability && r.money >= repairLinePrice(r, 1)) a.push('shop.repair_line');
       if (r.money && r.debt.principal && !shop.prepaidDebtThisVisit) a.push('shop.prepay_debt');
       if (!r.debt.loanTakenThisTide) a.push('shop.take_loan');
       break;
@@ -267,7 +298,8 @@ export function legalV2Actions(state: V2GameState): Action[] {
     case 'drydock':
       if (!p.repaired) a.push('drydock.respool');
       if (!p.rested && r.money >= 3) a.push('drydock.shore_leave');
-      if (!p.expandedHold && r.iceHoldSlots < 5 && r.money >= 8) a.push('drydock.expand_hold');
+      if (!p.expandedHold && r.iceHoldSlots < 6 && r.money >= 8) a.push('drydock.expand_hold');
+      if (r.narrative.saltMarks > 0 && r.money >= 6) a.push('drydock.cleanse_salt_mark');
       a.push('drydock.leave');
       break;
   }
@@ -294,6 +326,16 @@ function ending(r: V2RunState) {
     bloodLienActive: r.debt.bloodLienActive,
   });
 }
+function syncTide10SecretBoss(r: V2RunState) {
+  if (r.tide !== 10 || !ending(r).secret) return;
+  const bossNode = r.chart.nodes.find((n) => n.kind === 'tide_boss');
+  if (bossNode && bossNode.bossId !== 'abyssal_angler') {
+    const def = V2_BOSS_BY_ID.abyssal_angler;
+    bossNode.bossId = 'abyssal_angler';
+    bossNode.title = def.name;
+    bossNode.subtitle = def.title;
+  }
+}
 function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boolean, events: V2Event[]) {
   const r = s.run,
     narr = random(s.rng, 'narrative');
@@ -309,14 +351,16 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
         r.pearls += 4;
         break;
       case 'chart_surge': {
-        const first = pick(db.V2_FAMILY_ORDER, narr);
-        r.familyLevels[first]++;
-        r.familyLevels[
-          pick(
-            db.V2_FAMILY_ORDER.filter((x) => x !== first),
-            narr,
-          )
-        ]++;
+        const eligible = db.V2_FAMILY_ORDER.filter((x) => r.familyLevels[x] < 6);
+        if (eligible.length) {
+          const first = pick(eligible, narr);
+          r.familyLevels[first] = Math.min(6, r.familyLevels[first] + 1);
+          const rest = eligible.filter((x) => x !== first);
+          if (rest.length) {
+            const second = pick(rest, narr);
+            r.familyLevels[second] = Math.min(6, r.familyLevels[second] + 1);
+          }
+        }
         break;
       }
       case 'mythic_capsule':
@@ -336,9 +380,10 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
   switch (node.kind) {
     case 'harbor_outpost':
       s.phase = { kind: 'shop', shop: rollShop(s, random(s.rng, 'shop')) };
-      for (const tag of ['free_rerolls', 'poly_next'] as const) {
-        const index = r.pendingTags.indexOf(tag);
-        if (index >= 0) r.pendingTags.splice(index, 1);
+      r.pendingTags = r.pendingTags.filter((tag) => tag !== 'free_rerolls');
+      {
+        const polyIndex = r.pendingTags.indexOf('poly_next');
+        if (polyIndex >= 0) r.pendingTags.splice(polyIndex, 1);
       }
       return;
     case 'drydock':
@@ -358,11 +403,8 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
   );
   r.roundScore = 0;
   r.caughtPondSpecies = [];
+  syncTide10SecretBoss(r);
   if (node.bossId) {
-    if (node.kind === 'tide_boss' && r.tide === 10 && ending(r).secret) {
-      node.bossId = 'abyssal_angler';
-      node.title = V2_BOSS_BY_ID[node.bossId].name;
-    }
     const fight = createBossFightState({
       bossId: node.bossId,
       miniBossId: node.miniBossId,
@@ -387,6 +429,17 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
   r.chumRemaining = r.maxChum + r.activeEffects.filter((x) => x.id === 'field_chum').length;
   r.activeEffects = r.activeEffects.filter((x) => x.id !== 'field_chum');
   for (const x of r.crew) x.activeUsedThisBlind = false;
+  const loc = db.getLocation(r.chart.selectedLocationId);
+  const isDeepOrBoss =
+    !!node.bossId ||
+    node.kind === 'tide_boss' ||
+    node.kind === 'fishing_elite' ||
+    node.kind === 'fishing_trophy' ||
+    loc.waterType === 'abyssal' ||
+    loc.waterType === 'astral';
+  if (isDeepOrBoss && narr() < 0.35) {
+    events.push(pickWhisper(r.narrative.dread, narr));
+  }
   spawnPond(s, p, random(s.rng, 'fishing'));
   s.phase = { kind: 'fishing', stage: { kind: 'idle' } };
 }
@@ -397,7 +450,10 @@ function finish(
   reason?: Extract<V2Phase, { kind: 'gameover' }>['reason'],
 ) {
   const r = s.run,
-    { endingId, secret } = ending(r);
+    resolved = ending(r);
+  let { endingId, secret } = resolved;
+  if (!reason && r.narrative.markOfKrakenCount >= 3) reason = 'abyssal_collapse';
+  if (!reason && !endingId && r.debt.principal === 0 && !r.debt.bloodLienActive) endingId = 'paid_in_full';
   if (!reason && !endingId) reason = 'debt_impoundment';
   p.lastRunSummary = {
     endedAtTide: r.tide,
@@ -427,26 +483,55 @@ function finish(
 function nextTide(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) {
   const r = s.run,
     d = r.debt;
+  if (r.narrative.markOfKrakenCount >= 3) {
+    finish(s, p, events, 'abyssal_collapse');
+    return;
+  }
   if (r.tide === 10 && !r.endless) {
     finish(s, p, events);
     return;
   }
+  const carryCredit = Math.max(0, d.paidThisTide - d.currentTideDue);
   r.tide++;
   r.chart = generateSeaChart(r.tide, random(s.rng, 'chart'));
+  syncTide10SecretBoss(r);
   r.activeNodeId = null;
   r.bossFight = null;
   r.livewell = [];
   r.pondFish = [];
   for (const l of r.lures) l.tideGrowthCount = 0;
-  d.currentTideDue =
-    Math.ceil(db.getV2TideDebtDue(r.tide) * getHeatModifiers(r.heat).debtMult) +
-    2 * r.shipboardTank.filter(Boolean).length;
-  d.paidThisTide = 0;
+  const principalInstallment = Math.min(
+    d.principal,
+    Math.ceil(db.getV2TideDebtDue(r.tide) * getHeatModifiers(r.heat).debtMult),
+  );
+  const upkeep = 2 * r.shipboardTank.filter(Boolean).length;
+  const grossDue = principalInstallment + upkeep;
+  const appliedCredit = Math.min(grossDue, carryCredit);
+  d.currentTideDue = grossDue - appliedCredit;
+  d.paidThisTide = carryCredit - appliedCredit;
   d.loanTakenThisTide = false;
   r.narrative.pendingBeat ??= getTideBeat(r.tide, 'open', r.narrative);
-  const options = [
+  let options = [
     ...new Set(p.v2AquariumSlots.filter((x): x is V2FishId => !!x && !r.shipboardTank.includes(x))),
   ];
+  if (!options.length) {
+    const fallbackPool = [
+      ...new Set([
+        ...(Object.keys(r.speciesRunMastery) as V2FishId[]),
+        ...(Object.keys(p.v2Collection) as V2FishId[]),
+      ]),
+    ].filter((id) => Object.hasOwn(db.V2_FISH_BY_ID, id) && !r.shipboardTank.includes(id));
+    if (fallbackPool.length <= 3) {
+      options = fallbackPool;
+    } else {
+      const tankRng = random(s.rng, 'meta');
+      const pool = [...fallbackPool];
+      while (options.length < 3 && pool.length) {
+        const idx = Math.floor(tankRng() * pool.length);
+        options.push(pool.splice(idx, 1)[0]);
+      }
+    }
+  }
   s.phase =
     [2, 5, 8].includes(r.tide) && options.length && r.shipboardTank.includes(null)
       ? { kind: 'tank_draft', options }
@@ -457,7 +542,8 @@ function audit(s: V2SessionState, events: V2Event[]) {
     d = r.debt;
   r.narrative.pendingBeat = getTideBeat(r.tide, 'clear', r.narrative);
   log(r, events, 'tide_clear');
-  const dueAmount = Math.max(0, d.currentTideDue - d.paidThisTide);
+  const upkeep = 2 * r.shipboardTank.filter(Boolean).length;
+  const dueAmount = Math.min(d.principal + upkeep, Math.max(0, d.currentTideDue - d.paidThisTide));
   s.phase = {
     kind: 'debt_audit',
     dueAmount,
@@ -473,7 +559,7 @@ function sign(r: V2RunState, id: AmendmentId, events: V2Event[]) {
   r.money += a.cashGain;
   dread(r, a.dreadCost);
   r.narrative.amendments.push(id);
-  refreshSlots(r);
+  syncSlots(r);
   log(r, events, 'amendment_signed', { amendmentId: id });
 }
 function choose(s: V2SessionState, p: V2MetaProfile, choice: string, events: V2Event[]) {
@@ -514,12 +600,19 @@ function choose(s: V2SessionState, p: V2MetaProfile, choice: string, events: V2E
   }
   if (o.applyCurse) applyEffect(r, { op: 'apply_curse', curseId: o.applyCurse }, rng);
   if (o.cleanseCurses) applyEffect(r, { op: 'cleanse_curse', count: o.cleanseCurses }, rng);
-  for (let i = 0; i < (o.upgradeRandomFamilies ?? 0); i++) r.familyLevels[pick(db.V2_FAMILY_ORDER, rng)]++;
+  for (let i = 0; i < (o.upgradeRandomFamilies ?? 0); i++) {
+    const eligible = db.V2_FAMILY_ORDER.filter((x) => r.familyLevels[x] < 6);
+    if (eligible.length) {
+      const fam = pick(eligible, rng);
+      r.familyLevels[fam] = Math.min(6, r.familyLevels[fam] + 1);
+    }
+  }
   for (let i = 0; i < (o.freeGachaPulls ?? 0); i++) {
     const pull = pullV2MetaGacha({ ...p, pearls: p.pearls + 3, goldenTickets: 0 }, 1, random(s.rng, 'meta'))!;
     Object.assign(p, pull.nextProfile, { goldenTickets: p.goldenTickets });
   }
-  refreshSlots(r);
+  syncSlots(r);
+  syncTide10SecretBoss(r);
   log(r, events, 'event', { eventId: id, eventSummary: o.summary });
   for (const pageNumber of [1, 2, 3] as const)
     if (o.addFlags?.includes(`page_${pageNumber}`)) log(r, events, 'page_found', { pageNumber });
@@ -563,7 +656,7 @@ function checkEncounter(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) 
         const pool = db.V2_RELIC_LIST.filter((x) => x.source === 'boss' && !r.relics.includes(x.id));
         if (pool.length && r.relics.length < 6) {
           r.relics.push(pick(pool, rng).id);
-          refreshSlots(r);
+          syncSlots(r);
         }
       }
     }
@@ -611,8 +704,12 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
       else beat.lines.shift();
       break;
     }
+    case 'narrative.mark_log_read':
+      r.narrative = markLogRead(r.narrative);
+      break;
     case 'run.enter_endless':
       r.endless = true;
+      r.narrative.pendingBeat = null;
       nextTide(s, p, events);
       break;
     case 'chart.select_location':
@@ -658,7 +755,7 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
     case 'drydock.leave':
       if (c.type === 'shop.leave') {
         r.activeEffects = r.activeEffects.filter((x) => x.expires !== 'shop');
-        refreshSlots(r);
+        syncSlots(r);
       }
       advance(s);
       break;
@@ -667,15 +764,24 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
     case 'audit.forfeit': {
       requireAction(phase.kind === 'debt_audit');
       if (c.type === 'audit.sign_amendment') sign(r, c.amendmentId, events);
-      if (c.type !== 'audit.forfeit' && r.money >= phase.dueAmount) {
-        r.money -= phase.dueAmount;
-        d.principal = Math.max(0, d.principal - phase.dueAmount);
-        d.paidThisTide += phase.dueAmount;
+      if (r.narrative.markOfKrakenCount >= 3) {
+        finish(s, p, events, 'abyssal_collapse');
+        break;
+      }
+      const upkeep = 2 * r.shipboardTank.filter(Boolean).length;
+      const effectiveDue =
+        c.type === 'audit.sign_amendment'
+          ? Math.min(phase.dueAmount, d.principal + upkeep)
+          : phase.dueAmount;
+      if (c.type !== 'audit.forfeit' && r.money >= effectiveDue) {
+        r.money -= effectiveDue;
+        d.principal = Math.max(0, d.principal - effectiveDue);
+        d.paidThisTide += effectiveDue;
         d.bloodLienActive = false;
         d.lockedLureSlots = 0;
-        log(r, events, 'debt_paid', { amount: phase.dueAmount });
+        log(r, events, 'debt_paid', { amount: effectiveDue });
       } else {
-        log(r, events, 'debt_defaulted', { amount: phase.dueAmount });
+        log(r, events, 'debt_defaulted', { amount: effectiveDue });
         if (
           (r.tide === 10 && !r.endless) ||
           r.narrative.log.filter((x) => x.trigger === 'debt_defaulted').length >= 2
@@ -685,7 +791,7 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
         }
         d.bloodLienActive = true;
         d.lockedLureSlots = 1;
-        d.principal += phase.dueAmount;
+        d.principal += effectiveDue;
         r.narrative.saltMarks = Math.min(3, r.narrative.saltMarks + 1);
         dread(r, 15);
       }
@@ -706,9 +812,14 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
       audit(s, events);
       break;
     default:
-      if (phase.kind === 'shop' && c.type === 'fishing.use_bait') {
-        requireAction(shopBait(r, r.baits[c.slotIdx]));
-        useBait(s, c.slotIdx, random(s.rng, 'shop'));
+      if (c.type === 'fishing.use_bait') {
+        if (phase.kind === 'shop') {
+          requireAction(shopBait(r, r.baits[c.slotIdx]));
+          useBait(s, c.slotIdx, random(s.rng, 'shop'), c.targetInstanceId);
+        } else {
+          requireAction(phase.kind === 'fishing' && phase.stage.kind === 'idle');
+          useBait(s, c.slotIdx, random(s.rng, 'fishing'), c.targetInstanceId);
+        }
       } else if (c.type.startsWith('fishing.')) {
         fishing(s, p, c, events, random(s.rng, 'fishing'), random(s.rng, 'scoring'));
         if (
@@ -812,6 +923,34 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
         );
         break;
       }
+      case 'meta.equip_charm': {
+        const { charmId, slotIdx } = c;
+        requireAction(
+          Number.isInteger(slotIdx) &&
+            slotIdx >= 0 &&
+            slotIdx < 3 &&
+            Object.hasOwn(CHARM_BY_ID, charmId) &&
+            (p.charms[charmId] ?? 0) >= 1,
+        );
+        const equipped = [...p.equippedCharms];
+        const prevIdx = equipped.indexOf(charmId);
+        if (prevIdx >= 0) {
+          if (prevIdx !== slotIdx) {
+            if (slotIdx < equipped.length) {
+              [equipped[prevIdx], equipped[slotIdx]] = [equipped[slotIdx], equipped[prevIdx]];
+            } else {
+              equipped.splice(prevIdx, 1);
+              equipped.push(charmId);
+            }
+          }
+        } else if (slotIdx < equipped.length) {
+          equipped[slotIdx] = charmId;
+        } else {
+          equipped.push(charmId);
+        }
+        p.equippedCharms = equipped.slice(0, 3);
+        break;
+      }
       case 'meta.pull_gacha': {
         requireAction(c.count === 1 || c.count === 3);
         const out = pullV2MetaGacha(p, c.count, random(s?.rng ?? createRngState(state.revision), 'meta'));
@@ -835,6 +974,7 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
       if (r.narrative.markOfKrakenCount >= 3 && s.phase.kind !== 'gameover')
         finish(s, p, events, 'abyssal_collapse');
       if (!tick) {
+        syncTide10SecretBoss(r);
         p.bestRunTide = Math.max(p.bestRunTide, r.tide);
         for (const key of getNewlyUnlockedMechanicsForTide(r.tide))
           if (!p.seenMechanics.includes(key)) p.seenMechanics.push(key);
@@ -962,14 +1102,101 @@ export function validateV2State(state: V2GameState): string[] {
       errors.push('phase');
     if (
       s.phase.kind === 'shop' &&
-      (!Array.isArray(s.phase.shop.offers) || !Array.isArray(s.phase.shop.crewOffers))
+      (!s.phase.shop ||
+        typeof s.phase.shop !== 'object' ||
+        !Array.isArray(s.phase.shop.offers) ||
+        !Array.isArray(s.phase.shop.crewOffers) ||
+        !Number.isFinite(s.phase.shop.rerollCost) ||
+        s.phase.shop.rerollCost < 0 ||
+        !Number.isInteger(s.phase.shop.rerollsUsed) ||
+        s.phase.shop.rerollsUsed < 0 ||
+        !Number.isInteger(s.phase.shop.freeRerolls) ||
+        s.phase.shop.freeRerolls < 0 ||
+        typeof s.phase.shop.prepaidDebtThisVisit !== 'boolean')
     )
       errors.push('shop');
-    if (s.phase.kind === 'event' && !story.V2_EVENT_BY_ID[s.phase.event.eventId]) errors.push('event');
+    if (
+      s.phase.kind === 'event' &&
+      (!s.phase.event ||
+        typeof s.phase.event !== 'object' ||
+        !story.V2_EVENT_BY_ID[s.phase.event.eventId] ||
+        typeof s.phase.event.title !== 'string' ||
+        typeof s.phase.event.prompt !== 'string' ||
+        !Array.isArray(s.phase.event.choices) ||
+        (s.phase.event.outcomeSummary !== null && typeof s.phase.event.outcomeSummary !== 'string'))
+    )
+      errors.push('event');
+    if (s.phase.kind === 'encounter_clear') {
+      const sum = s.phase.summary;
+      if (
+        !sum ||
+        typeof sum !== 'object' ||
+        typeof sum.nodeTitle !== 'string' ||
+        typeof sum.nodeKind !== 'string' ||
+        ![
+          sum.targetScore,
+          sum.achievedScore,
+          sum.baseReward,
+          sum.unusedCastBonus,
+          sum.pearlsEarned,
+          sum.dreadDelta,
+          sum.lineDurability,
+        ].every((x) => typeof x === 'number' && Number.isFinite(x)) ||
+        typeof sum.livewellChoicesRemaining !== 'boolean' ||
+        typeof sum.fieldActionUsed !== 'boolean'
+      )
+        errors.push('encounter_clear');
+    }
+    if (
+      s.phase.kind === 'tank_draft' &&
+      (!Array.isArray(s.phase.options) ||
+        s.phase.options.some((id) => typeof id !== 'string' || !Object.hasOwn(db.V2_FISH_BY_ID, id)))
+    )
+      errors.push('tank_draft');
+    if (
+      s.phase.kind === 'debt_audit' &&
+      (typeof s.phase.dueAmount !== 'number' ||
+        !Number.isFinite(s.phase.dueAmount) ||
+        s.phase.dueAmount < 0 ||
+        typeof s.phase.paid !== 'boolean' ||
+        typeof s.phase.defaulted !== 'boolean' ||
+        typeof s.phase.offersAmendment !== 'boolean')
+    )
+      errors.push('debt_audit');
+    if (
+      s.phase.kind === 'drydock' &&
+      (typeof s.phase.repaired !== 'boolean' ||
+        typeof s.phase.rested !== 'boolean' ||
+        typeof s.phase.expandedHold !== 'boolean')
+    )
+      errors.push('drydock');
+    if (
+      s.phase.kind === 'limp_home' &&
+      (typeof s.phase.bossName !== 'string' ||
+        !s.phase.bossName.length ||
+        ![s.phase.durabilityCost, s.phase.dreadCost, s.phase.debtCost].every(
+          (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0,
+        ))
+    )
+      errors.push('limp_home');
+    if (
+      s.phase.kind === 'victory' &&
+      (typeof s.phase.endingId !== 'string' ||
+        !Object.hasOwn(ENDINGS, s.phase.endingId) ||
+        typeof s.phase.secretUnlocked !== 'boolean')
+    )
+      errors.push('victory');
+    if (
+      s.phase.kind === 'gameover' &&
+      !['quota_shortfall', 'line_rupture', 'debt_impoundment', 'abyssal_collapse'].includes(s.phase.reason)
+    )
+      errors.push('gameover');
     if (s.phase.kind === 'chart' && !r.chart.nodes.some((n) => n.state === 'reachable')) errors.push('stranded');
     if (s.phase.kind === 'fishing') {
       const st = s.phase.stage;
       if (
+        !st ||
+        typeof st !== 'object' ||
         !r.activeNodeId ||
         !r.chart.nodes.some((n) => n.id === r.activeNodeId) ||
         r.targetScore <= 0 ||
@@ -977,14 +1204,23 @@ export function validateV2State(state: V2GameState): string[] {
       )
         errors.push('encounter');
       if (
-        (st.kind === 'waiting' && !Number.isFinite(st.jig.remainingWaitMs)) ||
-        (st.kind === 'bite' && (!st.tx.castFish || !Number.isFinite(st.biteTimerMs))) ||
-        (st.kind === 'reveal' && !Number.isFinite(st.breakdown.cappedPoints))
+        st &&
+        typeof st === 'object' &&
+        ((st.kind === 'waiting' && (!st.jig || !Number.isFinite(st.jig.remainingWaitMs))) ||
+          (st.kind === 'bite' && (!st.tx?.castFish || !Number.isFinite(st.biteTimerMs))) ||
+          (st.kind === 'reveal' &&
+            (!st.caught ||
+              typeof st.caught.speciesId !== 'string' ||
+              !Object.hasOwn(db.V2_FISH_BY_ID, st.caught.speciesId) ||
+              !st.breakdown ||
+              !Number.isFinite(st.breakdown.cappedPoints))))
       )
         errors.push('fishing stage');
       if (
+        st &&
+        typeof st === 'object' &&
         st.kind === 'reeling' &&
-        (!st.tx.castFish || !Number.isFinite(st.reel.progress) || !st.config.physicsMod)
+        (!st.tx?.castFish || !st.reel || !Number.isFinite(st.reel.progress) || !st.config?.physicsMod)
       )
         errors.push('reel');
     }

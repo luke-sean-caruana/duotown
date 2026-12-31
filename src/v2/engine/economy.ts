@@ -113,32 +113,62 @@ export function applyEffect(r: V2RunState, op: EffectOp, rng: () => number) {
     }
   }
 }
-export function useBait(s: V2SessionState, i: number, rng: () => number) {
+export function syncSlots(r: V2RunState) {
+  refreshSlots(r);
+  r.iceHoldSlots = Math.max(1, Math.min(6, passive(r, 'iceHoldSlots', 4)));
+}
+export function useBait(s: V2SessionState, i: number, rng: () => number, targetInstanceId?: string) {
   const r = s.run;
   requireAction(Number.isInteger(i) && r.baits[i]);
-  const b = db.getBait(r.baits.splice(i, 1)[0]);
+  const b = db.getBait(r.baits[i]);
+  let targetLure: OwnedV2Lure | undefined;
+  if (b.targetable === 'lure' && b.id !== 'clone_jar') {
+    const pool = activeLures(r);
+    if (targetInstanceId !== undefined) {
+      targetLure = pool.find((x) => x.instanceId === targetInstanceId);
+    } else if (b.id === 'polishing_cloth') {
+      targetLure = pool.find((x) => x.edition !== 'polychrome') ?? pool[0];
+    } else if (b.id === 'forge_spark') {
+      targetLure =
+        pool.find((x) => {
+          const growth = db
+            .getLure(x.id)
+            .rules.flatMap((rule) => rule.ops)
+            .find((op) => op.op === 'scale_inc');
+          return x.maxSockets < 3 || (!!growth && x.scalingValue < (growth.cap ?? Infinity));
+        }) ?? pool[0];
+    } else if (b.id === 'corrupt_ichor') {
+      targetLure = pool.find((x) => !x.corrupted) ?? pool[0];
+    } else {
+      targetLure = pool[0];
+    }
+    requireAction(targetLure);
+  }
+  r.baits.splice(i, 1);
   grow(r, 'on_bait_used');
   if (b.id === 'clone_jar') {
     const pool = activeLures(r).filter((x) => db.getLure(x.id).category !== 'evolved');
     if (!pool.length || r.lures.length >= lureLimit(r)) r.money += 8;
     else r.lures.push({ ...lure(entity(s), pick(pool, rng).id), scalingValue: 1 });
-    refreshSlots(r);
+    syncSlots(r);
     return;
   }
-  if (b.targetable === 'lure') {
-    const l = activeLures(r)[0];
-    requireAction(l);
+  if (targetLure) {
     if (b.id === 'polishing_cloth')
-      l.edition = l.edition === 'standard' ? 'foil' : l.edition === 'foil' ? 'holo' : 'polychrome';
+      targetLure.edition =
+        targetLure.edition === 'standard' ? 'foil' : targetLure.edition === 'foil' ? 'holo' : 'polychrome';
     if (b.id === 'forge_spark') {
-      l.maxSockets = Math.min(3, l.maxSockets + 1);
+      targetLure.maxSockets = Math.min(3, targetLure.maxSockets + 1);
       const growth = db
-        .getLure(l.id)
+        .getLure(targetLure.id)
         .rules.flatMap((x) => x.ops)
         .find((x) => x.op === 'scale_inc');
-      l.scalingValue = Math.min(growth?.cap ?? Infinity, l.scalingValue + 0.15);
+      targetLure.scalingValue = Math.min(growth?.cap ?? Infinity, targetLure.scalingValue + 0.15);
     }
-    if (b.id === 'corrupt_ichor') l.corrupted = true;
+    if (b.id === 'corrupt_ichor') targetLure.corrupted = true;
+  }
+  if (b.id === 'tackle_kit' && s.phase.kind === 'shop') {
+    s.phase.shop.freeRerolls += 1;
   }
   for (const rule of b.rules)
     if (rule.phase === 'run_passive' || rule.phase === 'market_eval')
@@ -150,7 +180,7 @@ export function useBait(s: V2SessionState, i: number, rng: () => number) {
       expires: b.targetable === 'cast' ? 'cast' : b.targetable === 'blind' ? 'blind' : 'shop',
       rules: b.rules,
     });
-  refreshSlots(r);
+  syncSlots(r);
 }
 export function rerollPrice(n: number) {
   return 4 + (n * (n + 1)) / 2;
@@ -164,6 +194,13 @@ function priceMultiplier(r: V2RunState) {
 }
 export function crewPrice(r: V2RunState, id: V2RunState['crew'][number]['id']) {
   return Math.ceil(db.getCrew(id).cost * priceMultiplier(r));
+}
+export function cleanseCursePrice(r: V2RunState) {
+  return Math.max(1, Math.ceil(6 * priceMultiplier(r)));
+}
+export function repairLinePrice(r: V2RunState, amountPct: number) {
+  const effective = Math.max(0, Math.min(amountPct, r.line.maxDurability - r.line.durability));
+  return Math.max(1, Math.ceil(Math.ceil(effective / 10) * priceMultiplier(r)));
 }
 export function canSocket(l: OwnedV2Lure, id: TackleModId) {
   return (
@@ -211,7 +248,10 @@ export function rollShop(s: V2SessionState, rng: () => number, old?: V2ShopState
     );
   if (!old && r.pendingTags.includes('poly_next') && offers[0]) offers[0].edition = 'polychrome';
   add('bait', db.V2_BAIT_LIST);
-  add('chart', db.V2_TIDE_CHART_LIST);
+  add(
+    'chart',
+    db.V2_TIDE_CHART_LIST.filter((x) => (r.familyLevels[x.family] ?? 1) < 6),
+  );
   add('mod', db.V2_TACKLE_MOD_LIST);
   if (!old && r.relics.length < 6 && rng() < 0.35)
     add(
@@ -238,7 +278,9 @@ export function rollShop(s: V2SessionState, rng: () => number, old?: V2ShopState
     crewOffers,
     rerollsUsed: n,
     rerollCost: rerollPrice(n),
-    freeRerolls: old ? 0 : Math.min(1, passive(r, 'freeRerolls') + Number(r.pendingTags.includes('free_rerolls'))),
+    freeRerolls: old
+      ? Math.max(0, old.freeRerolls - 1)
+      : passive(r, 'freeRerolls') + r.pendingTags.filter((t) => t === 'free_rerolls').length,
     prepaidDebtThisVisit: old?.prepaidDebtThisVisit ?? false,
   };
 }
@@ -267,7 +309,7 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
         rarity: f.rarity,
         edition: f.edition,
         weightKg: f.weightKg,
-        baseSellPrice: 3 + rank * 2 + Math.floor(Math.sqrt(f.weightKg)),
+        baseSellPrice: 3 + rank * 2 + Math.min(12, Math.floor(2 * Math.log2(1 + f.weightKg))),
         pearlValue: rank >= 4 ? 1 : 0,
         aberrant: f.aberrant,
         icePacked: r.activeEffects.some((x) => x.id === 'deck_olga'),
@@ -300,7 +342,7 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
         p.rested = true;
         return;
       case 'drydock.expand_hold':
-        requireAction(!p.expandedHold && r.iceHoldSlots < 5);
+        requireAction(!p.expandedHold && r.iceHoldSlots < 6);
         spend(r, 8);
         r.activeEffects.push({
           id: 'hold',
@@ -315,8 +357,13 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
             },
           ],
         });
-        refreshSlots(r);
+        syncSlots(r);
         p.expandedHold = true;
+        return;
+      case 'drydock.cleanse_salt_mark':
+        requireAction(r.narrative.saltMarks > 0);
+        spend(r, 6);
+        r.narrative.saltMarks--;
         return;
     }
   }
@@ -348,9 +395,12 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
           requireAction(r.relics.length < 6 && !r.relics.includes(o.refId as RelicId));
           r.relics.push(o.refId as RelicId);
           break;
-        case 'chart':
-          r.familyLevels[db.V2_TIDE_CHART_BY_ID[o.refId].family]++;
+        case 'chart': {
+          const fam = db.V2_TIDE_CHART_BY_ID[o.refId].family;
+          requireAction(r.familyLevels[fam] < 6);
+          r.familyLevels[fam] = Math.min(6, r.familyLevels[fam] + 1);
           break;
+        }
         case 'hat':
           r.equippedHatId = o.refId as HatId;
           break;
@@ -413,7 +463,7 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
       break;
     }
     case 'shop.cleanse_curse':
-      spend(r, 6);
+      spend(r, cleanseCursePrice(r));
       cleanse(r, c.curseId);
       break;
     case 'shop.sell_hold_fish':
@@ -452,16 +502,18 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
       }
       break;
     }
-    case 'shop.repair_line':
+    case 'shop.repair_line': {
       requireAction(
         Number.isInteger(c.amountPct) &&
           c.amountPct > 0 &&
           c.amountPct <= 100 &&
           r.line.durability < r.line.maxDurability,
       );
-      spend(r, Math.ceil(c.amountPct / 10));
-      repair(r, c.amountPct);
+      const effective = Math.min(c.amountPct, r.line.maxDurability - r.line.durability);
+      spend(r, repairLinePrice(r, effective));
+      repair(r, effective);
       break;
+    }
     case 'shop.prepay_debt':
       requireAction(!shop.prepaidDebtThisVisit && c.amount > 0 && c.amount <= d.principal);
       spend(r, c.amount);
@@ -479,5 +531,5 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
     default:
       throw new IllegalCommand();
   }
-  refreshSlots(r);
+  syncSlots(r);
 }

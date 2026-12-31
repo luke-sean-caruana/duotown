@@ -1,17 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createV2Game,
   dispatchV2,
   evaluateV2CatchScore,
   generateSeaChart,
+  getV2InterestCap,
   legalV2Actions,
+  pullV2MetaGacha,
   validateSeaChart,
   validateV2State,
 } from '..';
 import { lure, rerollPrice, rollShop } from '../economy';
-import { getFish } from '../../content/registry';
+import { tankBonuses } from '../meta';
+import { getFish, V2_FAMILY_ORDER, V2_FISH_LIST } from '../../content/registry';
+import { FISH_BY_ID } from '../../../data/fish';
 import { createBossFightState } from '../../bosses/bosses';
 import { makeLocalRng } from '../../core/rng';
+import { loadV2GameState, saveV2GameState } from '../../persistence/saveManager';
 import type { V2Command, V2GameState } from '../../types/state';
 import type { CatchInput } from '../scoring';
 import { runSimulation } from '../../simulation/runner';
@@ -416,5 +421,479 @@ describe('balance regressions', () => {
       kind: 'gameover',
       reason: 'debt_impoundment',
     });
+  });
+});
+
+describe('worktree 1 engine, debt, save, gacha & daily regressions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('stacks free rerolls from pending tags, consumes all tags on harbor entry, and adds +1 from tackle_kit', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    const harbor = r.chart.nodes.find((n) => n.kind === 'harbor_outpost')!;
+    for (const n of r.chart.nodes) n.state = n === harbor ? 'reachable' : 'locked';
+    r.pendingTags.push('free_rerolls', 'free_rerolls', 'free_rerolls');
+    r.baits = ['tackle_kit'];
+    r.line.durability = 50;
+    r.money = 10;
+
+    let cur = step(g, { type: 'chart.enter_node', nodeId: harbor.id });
+    expect(cur.session!.run.pendingTags.filter((t) => t === 'free_rerolls')).toEqual([]);
+    expect(cur.session!.phase).toMatchObject({ kind: 'shop', shop: { freeRerolls: 3, rerollsUsed: 0 } });
+
+    // Using tackle_kit in shop immediately grants +1 free reroll (total 4) and repairs line.
+    cur = step(cur, { type: 'fishing.use_bait', slotIdx: 0 });
+    expect(cur.session!.run.line.durability).toBe(85);
+    expect(cur.session!.phase).toMatchObject({ kind: 'shop', shop: { freeRerolls: 4 } });
+
+    for (const expectedLeft of [3, 2, 1, 0]) {
+      cur = step(cur, { type: 'shop.reroll' });
+      expect(cur.session!.run.money).toBe(10);
+      expect(cur.session!.phase).toMatchObject({
+        kind: 'shop',
+        shop: { freeRerolls: expectedLeft, rerollsUsed: 0, rerollCost: 4 },
+      });
+    }
+    // 5th reroll is paid ($4).
+    cur = step(cur, { type: 'shop.reroll' });
+    expect(cur.session!.run.money).toBe(6);
+    expect(cur.session!.phase).toMatchObject({ kind: 'shop', shop: { freeRerolls: 0, rerollsUsed: 1, rerollCost: 5 } });
+  });
+
+  it('cleanses saltMarks in drydock and preserves debt-free Tide 10 victory even with saltMarks', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    r.money = 10;
+    r.narrative.saltMarks = 2;
+    s.phase = { kind: 'drydock', repaired: false, rested: false, expandedHold: false };
+    expect(legalV2Actions(g)).toContain('drydock.cleanse_salt_mark');
+    const cleansed = step(g, { type: 'drydock.cleanse_salt_mark' });
+    expect(cleansed.session!.run.money).toBe(4);
+    expect(cleansed.session!.run.narrative.saltMarks).toBe(1);
+    expect(legalV2Actions(cleansed)).not.toContain('drydock.cleanse_salt_mark');
+
+    // Debt-free Tide 10 with remaining saltMarks must still win paid_in_full, not impound.
+    const winSetup = structuredClone(cleansed);
+    winSetup.session!.run.tide = 10;
+    winSetup.session!.run.chart = generateSeaChart(10, makeLocalRng(10));
+    winSetup.session!.run.debt.principal = 0;
+    winSetup.session!.run.debt.bloodLienActive = false;
+    winSetup.session!.phase = {
+      kind: 'debt_audit',
+      dueAmount: 0,
+      paid: false,
+      defaulted: false,
+      offersAmendment: false,
+    };
+    const won = step(winSetup, { type: 'audit.pay_debt' });
+    expect(won.session!.phase).toEqual({ kind: 'victory', endingId: 'paid_in_full', secretUnlocked: false });
+    expect(won.profile.runsWon).toBe(1);
+    expect(won.session!.run.narrative.pendingBeat?.id).toBe('ending-paid_in_full');
+
+    // Entering endless clears pendingBeat so ending beat does not replay on Tide 11.
+    const endless = step(won, { type: 'run.enter_endless' });
+    expect(endless.session!.run.tide).toBe(11);
+    expect(endless.session!.run.narrative.pendingBeat).toBeNull();
+  });
+
+  it('resolves simultaneous Tide 10 victory + Kraken collapse as abyssal_collapse without crediting a win', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    r.tide = 10;
+    r.chart = generateSeaChart(10, makeLocalRng(21));
+    r.debt.principal = 20;
+    r.money = 10;
+    r.narrative.markOfKrakenCount = 2;
+    r.narrative.dread = 90;
+    r.narrative.dreadTier = 3;
+    s.phase = { kind: 'debt_audit', dueAmount: 6, paid: false, defaulted: false, offersAmendment: true };
+
+    // Signing ink_in_veins adds +15 dread -> triggers 3rd Kraken mark on Tide 10 audit.
+    const collapsed = step(g, { type: 'audit.sign_amendment', amendmentId: 'ink_in_veins' });
+    expect(collapsed.session!.phase).toEqual({ kind: 'gameover', reason: 'abyssal_collapse' });
+    expect(collapsed.profile.runsWon).toBe(0);
+    expect(collapsed.profile.unlockedEndings).toEqual([]);
+    expect(collapsed.profile.lastRunSummary?.won).toBe(false);
+    expect(collapsed.profile.lastRunSummary?.reason).toBe('abyssal_collapse');
+  });
+
+  it('validates malformed phase payloads including encounter_clear, debt_audit, drydock, tank_draft, victory, and gameover', () => {
+    const base = start();
+
+    const badClear = structuredClone(base);
+    badClear.session!.phase = { kind: 'encounter_clear', summary: null as never };
+    expect(validateV2State(badClear)).toContain('encounter_clear');
+
+    const badClearField = structuredClone(base);
+    badClearField.session!.phase = {
+      kind: 'encounter_clear',
+      summary: {
+        nodeTitle: 'Pier',
+        nodeKind: 'fishing_standard',
+        targetScore: Number.NaN,
+        achievedScore: 100,
+        baseReward: 5,
+        unusedCastBonus: 1,
+        pearlsEarned: 1,
+        dreadDelta: 2,
+        lineDurability: 90,
+        livewellChoicesRemaining: false,
+        fieldActionUsed: false,
+      },
+    };
+    expect(validateV2State(badClearField)).toContain('encounter_clear');
+
+    const badAudit = structuredClone(base);
+    badAudit.session!.phase = {
+      kind: 'debt_audit',
+      dueAmount: -5,
+      paid: false,
+      defaulted: false,
+      offersAmendment: false,
+    };
+    expect(validateV2State(badAudit)).toContain('debt_audit');
+
+    const badDrydock = structuredClone(base);
+    badDrydock.session!.phase = { kind: 'drydock', repaired: 'yes' as never, rested: false, expandedHold: false };
+    expect(validateV2State(badDrydock)).toContain('drydock');
+
+    const badTank = structuredClone(base);
+    badTank.session!.phase = { kind: 'tank_draft', options: ['not_a_fish' as never] };
+    expect(validateV2State(badTank)).toContain('tank_draft');
+
+    const badLimp = structuredClone(base);
+    badLimp.session!.phase = { kind: 'limp_home', bossName: '', durabilityCost: 10, dreadCost: 10, debtCost: 10 };
+    expect(validateV2State(badLimp)).toContain('limp_home');
+
+    const badVictory = structuredClone(base);
+    badVictory.session!.phase = { kind: 'victory', endingId: 'fake' as never, secretUnlocked: false };
+    expect(validateV2State(badVictory)).toContain('victory');
+
+    const badGameover = structuredClone(base);
+    badGameover.session!.phase = { kind: 'gameover', reason: 'mutiny' as never };
+    expect(validateV2State(badGameover)).toContain('gameover');
+  });
+
+  it('applies Daily bonuses (money, pearls, starting lure) on run.start', () => {
+    const base = step(createV2Game(), { type: 'run.start', seed: 101, rodId: 'bamboo' });
+    const daily = step(createV2Game(), {
+      type: 'run.start',
+      seed: 101,
+      rodId: 'bamboo',
+      dailyTargetMult: 1.25,
+      startingMoneyBonus: 10,
+      startingPearlsBonus: 6,
+      startingLureId: 'choog_idol',
+    });
+    expect(daily.session!.run.money).toBe(base.session!.run.money + 10);
+    expect(daily.session!.run.pearls).toBe(6);
+    expect(daily.session!.run.lures.map((l) => l.id)).toEqual([...base.session!.run.lures.map((l) => l.id), 'choog_idol']);
+  });
+
+  it('samples all 64 V2 fish in pullV2MetaGacha, auto-slots higher-rarity charms, and supports meta.equip_charm', () => {
+    const g = createV2Game();
+    g.profile.pearls = 600;
+    const rng = makeLocalRng(777);
+    let profile = g.profile;
+    const seenV2Only = new Set<string>();
+    const seenV1 = new Set<string>();
+
+    for (let i = 0; i < 65; i++) {
+      const out = pullV2MetaGacha(profile, 3, rng);
+      expect(out).not.toBeNull();
+      profile = out!.nextProfile;
+      for (const res of out!.results) {
+        if (res.kind !== 'specimen') continue;
+        expect(profile.v2Collection[res.itemId as keyof typeof profile.v2Collection]).toBeDefined();
+        if (Object.hasOwn(FISH_BY_ID, res.itemId)) {
+          seenV1.add(res.itemId);
+          expect(profile.collection[res.itemId as keyof typeof profile.collection]).toBeDefined();
+        } else {
+          seenV2Only.add(res.itemId);
+        }
+      }
+    }
+    expect(V2_FISH_LIST).toHaveLength(64);
+    expect(seenV2Only.size).toBeGreaterThan(5);
+    expect(seenV1.size).toBeGreaterThan(5);
+
+    // Auto-slotting higher-rarity charm replaces lowest-rarity equipped charm on pull.
+    const charmProfile = createV2Game().profile;
+    charmProfile.pearls = 30;
+    charmProfile.charms = { dock_ledger: 1, brass_swivel: 1, lucky_charm: 1 };
+    charmProfile.equippedCharms = ['dock_ledger', 'brass_swivel', 'lucky_charm'];
+    // Force a mythic charm pull via goldenTicket + rigged RNG (mythic rarity, then charm roll > 0.7).
+    charmProfile.goldenTickets = 1;
+    const rigged = [0.99, 0.99];
+    let idx = 0;
+    const pulled = pullV2MetaGacha(charmProfile, 1, () => rigged[idx++] ?? 0.99)!;
+    expect(pulled.results[0]).toMatchObject({ kind: 'charm', itemId: 'astral_compass' });
+    expect(pulled.nextProfile.equippedCharms).toContain('astral_compass');
+    expect(pulled.nextProfile.equippedCharms).not.toContain('dock_ledger');
+
+    // Manual equip_charm swaps/replaces cleanly through dispatchV2.
+    const withCharms = { ...createV2Game(), profile: pulled.nextProfile };
+    expect(legalV2Actions(withCharms)).toContain('meta.equip_charm');
+    const swapped = step(withCharms, { type: 'meta.equip_charm', charmId: 'dock_ledger', slotIdx: 0 });
+    expect(swapped.profile.equippedCharms[0]).toBe('dock_ledger');
+    expect(new Set(swapped.profile.equippedCharms).size).toBe(swapped.profile.equippedCharms.length);
+  });
+
+  it('caps Ice Hold pricing, applies priceMultiplier to cleanse/repair, clamps repair, and caps Tide Charts at level 6', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    const leviathan = getFish('world_eater_eel');
+    r.livewell = [
+      {
+        uid: 'big-1',
+        speciesId: leviathan.id,
+        name: leviathan.name,
+        family: leviathan.family,
+        traits: leviathan.traits,
+        rarity: leviathan.rarity,
+        edition: 'standard',
+        weightKg: 4000,
+        percentile: 99,
+        starRank: 1,
+        aberrant: false,
+        isNewSpecies: true,
+        isNewWeightRecord: true,
+        isNewScoreRecord: true,
+        scoreValue: 500,
+        moneyEarned: 0,
+        pearlsEarned: 0,
+        caughtAtTide: 1,
+      },
+    ];
+    s.phase = {
+      kind: 'encounter_clear',
+      summary: {
+        nodeTitle: 'Abyss',
+        nodeKind: 'fishing_standard',
+        targetScore: 100,
+        achievedScore: 500,
+        baseReward: 5,
+        unusedCastBonus: 1,
+        pearlsEarned: 1,
+        dreadDelta: 2,
+        lineDurability: 90,
+        livewellChoicesRemaining: true,
+        fieldActionUsed: false,
+      },
+    };
+    const packed = step(g, { type: 'clear.pack_fish', uid: 'big-1' });
+    // rank 5 (mythic): 3 + 5*2 + min(12, ...) = 25 (capped, not 3+10+63=76+)
+    expect(packed.session!.run.iceHold[0].baseSellPrice).toBe(25);
+
+    // Shop cleanse_curse & repair_line respect priceMultiplier and repair clamps to missing durability.
+    const shopState = start();
+    const sr = shopState.session!.run;
+    sr.money = 30;
+    sr.curses = ['cur_rust_lungs'];
+    sr.narrative.saltMarks = 2; // priceMultiplier = 1 + 0.30 = 1.30
+    sr.line.durability = 95; // only 5 missing -> 1 unit -> ceil(1 * 1.3) = $2 (not 100% = $13)
+    shopState.session!.phase = { kind: 'shop', shop: rollShop(shopState.session!, makeLocalRng(5)) };
+
+    const afterRepair = step(shopState, { type: 'shop.repair_line', amountPct: 100 });
+    expect(afterRepair.session!.run.line.durability).toBe(100);
+    expect(afterRepair.session!.run.money).toBe(28); // spent $2
+
+    const afterCleanse = step(afterRepair, { type: 'shop.cleanse_curse', curseId: 'cur_rust_lungs' });
+    expect(afterCleanse.session!.run.curses).toEqual([]);
+    expect(afterCleanse.session!.run.money).toBe(20); // ceil(6 * 1.3) = $8
+
+    // Tide Chart level cap: families at level >= 6 are never rolled in shop.
+    const chartCapState = start();
+    for (const fam of V2_FAMILY_ORDER) chartCapState.session!.run.familyLevels[fam] = 6;
+    const cappedShop = rollShop(chartCapState.session!, makeLocalRng(9));
+    expect(cappedShop.offers.some((o) => o.kind === 'chart')).toBe(false);
+  });
+
+  it('carries excess debt prepayment across tides and avoids phantom impoundment at zero principal', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    // Tide 1: principal 60, currentTideDue 6. Prepay $20 in shop -> $14 surplus carries to Tide 2 (due 9 -> 0, carry 5 to Tide 3).
+    r.money = 30;
+    s.phase = { kind: 'shop', shop: rollShop(s, makeLocalRng(3)) };
+    const prepaid = step(g, { type: 'shop.prepay_debt', amount: 20 });
+    expect(prepaid.session!.run.debt.principal).toBe(40);
+    expect(prepaid.session!.run.debt.paidThisTide).toBe(20);
+
+    prepaid.session!.phase = {
+      kind: 'debt_audit',
+      dueAmount: 0,
+      paid: false,
+      defaulted: false,
+      offersAmendment: false,
+    };
+    const tide2 = step(prepaid, { type: 'audit.pay_debt' });
+    expect(tide2.session!.run.tide).toBe(2);
+    expect(tide2.session!.run.debt.currentTideDue).toBe(0);
+    expect(tide2.session!.run.debt.paidThisTide).toBe(5);
+
+    // Zero principal + zero tank upkeep -> Tide 3 due is 0 even though schedule is 12.
+    tide2.session!.run.debt.principal = 0;
+    tide2.session!.run.debt.paidThisTide = 0;
+    tide2.session!.phase = {
+      kind: 'debt_audit',
+      dueAmount: 0,
+      paid: false,
+      defaulted: false,
+      offersAmendment: false,
+    };
+    const tide3 = step(tide2, { type: 'audit.pay_debt' });
+    expect(tide3.session!.run.debt.currentTideDue).toBe(0);
+  });
+
+  it('supports targetInstanceId on lure baits, narrative.mark_log_read, secret boss chart sync, whispers, Tank Draft fallback, and lifted caps', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    r.lures = [lure('l-max', 'rusty_spoon', 'polychrome'), lure('l-two', 'heavy_lead', 'standard')];
+    r.baits = ['polishing_cloth', 'corrupt_ichor'];
+    s.phase = { kind: 'shop', shop: rollShop(s, makeLocalRng(1)) };
+
+    // Omitting targetInstanceId skips already-polychrome l-max and targets l-two.
+    const polished = step(g, { type: 'fishing.use_bait', slotIdx: 0 });
+    expect(polished.session!.run.lures[1].edition).toBe('foil');
+
+    // Explicit targetInstanceId targets l-max directly.
+    const corrupted = step(polished, {
+      type: 'fishing.use_bait',
+      slotIdx: 0,
+      targetInstanceId: 'l-max',
+    });
+    expect(corrupted.session!.run.lures[0].corrupted).toBe(true);
+    expect(corrupted.session!.run.lures[1].corrupted).toBe(false);
+
+    // narrative.mark_log_read clears unreadLogCount.
+    expect(corrupted.session!.run.narrative.unreadLogCount).toBeGreaterThan(0);
+    const read = step(corrupted, { type: 'narrative.mark_log_read' });
+    expect(read.session!.run.narrative.unreadLogCount).toBe(0);
+
+    // Tide 10 Sea Chart immediately displays abyssal_angler when secret requirements are met.
+    const t9 = start();
+    t9.session!.run.tide = 9;
+    t9.session!.run.chart = generateSeaChart(9, makeLocalRng(9));
+    t9.session!.run.narrative.flags.push('page_1', 'page_2', 'page_3', 'tagged_fish_burned');
+    t9.session!.phase = {
+      kind: 'debt_audit',
+      dueAmount: 0,
+      paid: false,
+      defaulted: false,
+      offersAmendment: false,
+    };
+    const t10 = step(t9, { type: 'audit.pay_debt' });
+    const bossNode = t10.session!.run.chart.nodes.find((n) => n.kind === 'tide_boss')!;
+    expect(bossNode.bossId).toBe('abyssal_angler');
+    expect(bossNode.title).toBe('The Angler Below');
+
+    // Tier 0 ambient whisper fires on some boss node entries.
+    let sawTier0Whisper = false;
+    for (let seed = 1; seed <= 30 && !sawTier0Whisper; seed++) {
+      const wg = step(createV2Game(), { type: 'run.start', seed, rodId: 'bamboo' });
+      const bNode = wg.session!.run.chart.nodes.find((n) => n.kind === 'tide_boss')!;
+      for (const n of wg.session!.run.chart.nodes) n.state = n === bNode ? 'reachable' : 'locked';
+      const res = dispatchV2(wg, { type: 'chart.enter_node', nodeId: bNode.id });
+      if (res.events.some((e) => e.type === 'whisper')) sawTier0Whisper = true;
+    }
+    expect(sawTier0Whisper).toBe(true);
+
+    // Tank Draft fallback on Tide 2 when v2AquariumSlots is empty uses run/collection species.
+    const fresh = start();
+    fresh.session!.run.speciesRunMastery = { bass: 1, sunfish: 1 };
+    fresh.session!.phase = {
+      kind: 'debt_audit',
+      dueAmount: 0,
+      paid: false,
+      defaulted: false,
+      offersAmendment: false,
+    };
+    const drafted = step(fresh, { type: 'audit.pay_debt' });
+    expect(drafted.session!.phase).toMatchObject({ kind: 'tank_draft' });
+    if (drafted.session!.phase.kind === 'tank_draft') {
+      expect(drafted.session!.phase.options).toEqual(expect.arrayContaining(['bass', 'sunfish']));
+    }
+
+    // Lifted caps: interest cap -> 12, tank multX -> 1.60, iceHoldSlots -> 6.
+    const capState = start();
+    const cr = capState.session!.run;
+    cr.activeEffects.push({
+      id: 'big-interest',
+      name: 'Big Interest',
+      expires: 'run',
+      rules: [
+        {
+          id: 'r1',
+          phase: 'run_passive',
+          when: { kind: 'always' },
+          ops: [{ op: 'passive_mod', key: 'interestCap', delta: 20 }],
+        },
+      ],
+    });
+    expect(getV2InterestCap(cr, capState.profile)).toBe(12);
+
+    const multFish = V2_FISH_LIST.filter((f) => f.aquariumBuff.kind === 'mult_x');
+    if (multFish.length >= 3) {
+      cr.shipboardTank = [multFish[0].id, multFish[1].id, multFish[2].id];
+      cr.activeEffects.push({
+        id: 'aura-boost',
+        name: 'Aura Boost',
+        expires: 'run',
+        rules: [
+          {
+            id: 'r2',
+            phase: 'run_passive',
+            when: { kind: 'always' },
+            ops: [{ op: 'passive_mod', key: 'aquariumAuraMult', delta: 2 }],
+          },
+        ],
+      });
+      expect(tankBonuses(cr, capState.profile).a.multX).toBeGreaterThan(1.25);
+      expect(tankBonuses(cr, capState.profile).a.multX).toBeLessThanOrEqual(1.6);
+    }
+
+    cr.money = 30;
+    capState.session!.phase = { kind: 'drydock', repaired: false, rested: false, expandedHold: false };
+    const hold5 = step(capState, { type: 'drydock.expand_hold' });
+    expect(hold5.session!.run.iceHoldSlots).toBe(5);
+    hold5.session!.phase = { kind: 'drydock', repaired: false, rested: false, expandedHold: false };
+    const hold6 = step(hold5, { type: 'drydock.expand_hold' });
+    expect(hold6.session!.run.iceHoldSlots).toBe(6);
+  });
+
+  it('prevents a stale tab with higher revision from overwriting a newer divergent run unless force is set', () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => data.set(k, v),
+      removeItem: (k: string) => data.delete(k),
+    });
+
+    const base = createV2Game();
+    expect(saveV2GameState(base)).toBe(true);
+
+    const tabA = step(base, { type: 'run.start', seed: 111, rodId: 'bamboo' });
+    expect(saveV2GameState(tabA)).toBe(true);
+
+    // Tab B abandons run 1 and starts run 2 (runsPlayed = 2, rev = 3).
+    const tabB = step(step(tabA, { type: 'run.abandon' }), { type: 'run.start', seed: 222, rodId: 'deep_carbon' });
+    expect(saveV2GameState(tabB)).toBe(true);
+
+    // Stale Tab A keeps ticking run 1 to revision 50 -> must be rejected without force.
+    const staleTabA = { ...tabA, revision: 50 };
+    expect(saveV2GameState(staleTabA)).toBe(false);
+    expect(loadV2GameState().session?.run.runId).toBe(tabB.session!.run.runId);
+
+    // Explicit force overrides cleanly.
+    expect(saveV2GameState(staleTabA, { force: true })).toBe(true);
+    expect(loadV2GameState().session?.run.runId).toBe(tabA.session!.run.runId);
   });
 });

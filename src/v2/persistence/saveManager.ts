@@ -14,7 +14,39 @@ import { getTideBeat } from '../narrative/campaign';
 import type { V2GameState } from '../types/state';
 
 const prefix = 'baitro_save_v2_',
-  head = prefix + 'head';
+  head = prefix + 'head',
+  commitKey = prefix + 'commit';
+
+export interface SaveV2Options {
+  force?: boolean;
+}
+
+interface CheckpointIdentity {
+  revision: number;
+  runId: string | null;
+  runsPlayed: number;
+  fingerprint: string;
+  commitId: string | null;
+}
+
+const lastCommittedByStore = new WeakMap<Storage, CheckpointIdentity>();
+let commitSeq = 0;
+
+function sessionFingerprint(state: V2GameState): string {
+  return state.session
+    ? `${state.session.run.runId}:${state.session.run.rodId}:${state.session.rng.seed}`
+    : `none:${state.profile.runsPlayed}`;
+}
+
+function recordCheckpoint(store: Storage, state: V2GameState, commitId: string | null) {
+  lastCommittedByStore.set(store, {
+    revision: state.revision,
+    runId: state.session?.run.runId ?? null,
+    runsPlayed: state.profile.runsPlayed,
+    fingerprint: sessionFingerprint(state),
+    commitId,
+  });
+}
 function storage() {
   return typeof window === 'undefined' ? globalThis.localStorage : window.localStorage;
 }
@@ -164,23 +196,58 @@ function current(store: Storage) {
 export function loadV2GameState(): V2GameState {
   try {
     const store = storage();
-    return current(store)?.state ?? migrate(store);
+    const loaded = current(store);
+    if (loaded) {
+      recordCheckpoint(store, loaded.state, store.getItem(commitKey));
+      return loaded.state;
+    }
+    return migrate(store);
   } catch {
     return createV2Game();
   }
 }
-export function saveV2GameState(state: V2GameState): boolean {
+export function saveV2GameState(state: V2GameState, options?: SaveV2Options): boolean {
   try {
     if (validateV2State(state).length) return false;
     const store = storage(),
       prev = current(store),
-      json = exportV2SaveJson(state);
-    if (prev && prev.state.revision >= state.revision) return JSON.stringify(prev.state) === json;
+      json = exportV2SaveJson(state),
+      force = options?.force === true;
+    if (prev && !force) {
+      if (prev.state.revision >= state.revision) return JSON.stringify(prev.state) === json;
+      const prevRunId = prev.state.session?.run.runId ?? null;
+      const nextRunId = state.session?.run.runId ?? null;
+      const prevFp = sessionFingerprint(prev.state);
+      const nextFp = sessionFingerprint(state);
+      if (state.profile.runsPlayed < prev.state.profile.runsPlayed) return false;
+      if (nextRunId !== null && prevRunId !== nextRunId && state.profile.runsPlayed <= prev.state.profile.runsPlayed)
+        return false;
+      if (prevRunId !== null && nextRunId === prevRunId && prevFp !== nextFp) return false;
+      const last = lastCommittedByStore.get(store);
+      const storeCommit = store.getItem(commitKey);
+      if (
+        last &&
+        storeCommit !== null &&
+        last.commitId !== null &&
+        storeCommit !== last.commitId &&
+        prevFp !== last.fingerprint
+      ) {
+        return false;
+      }
+    }
     const slot = prev?.slot === 'a' ? 'b' : 'a';
     store.setItem(prefix + slot, json);
     if (store.getItem(prefix + slot) !== json) return false;
     store.setItem(head, slot);
-    return store.getItem(head) === slot;
+    if (store.getItem(head) !== slot) return false;
+    const nextCommitId = `${state.revision}:${sessionFingerprint(state)}:${++commitSeq}`;
+    try {
+      store.setItem(commitKey, nextCommitId);
+    } catch {
+      /* Commit token is best-effort once head slot is safely persisted. */
+    }
+    recordCheckpoint(store, state, store.getItem(commitKey));
+    return true;
   } catch {
     return false;
   }
@@ -188,9 +255,10 @@ export function saveV2GameState(state: V2GameState): boolean {
 export function resetV2Save(): void {
   try {
     const store = storage();
-    for (const key of [head, prefix + 'a', prefix + 'b']) store.removeItem(key);
+    for (const key of [head, commitKey, prefix + 'a', prefix + 'b']) store.removeItem(key);
+    lastCommittedByStore.delete(store);
     // A fresh checkpoint prevents reimporting a dormant v1 profile on reset.
-    saveV2GameState(createV2Game());
+    saveV2GameState(createV2Game(), { force: true });
   } catch {
     /* Private mode can deny storage. */
   }
