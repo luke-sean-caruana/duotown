@@ -49,7 +49,7 @@ const ROD_CARD_META: Record<RodId, RodCardMeta> = {
     perks: [
       { text: 'Chum: 3', tone: 'normal' },
       { text: 'Rare+ luck: +25%', tone: 'good' },
-      { text: 'Cast Bets: ×2 Free, ×3 $2', tone: 'good' },
+      { text: 'Cast Tiers: ×2 Free, ×3 $2', tone: 'good' },
       { text: 'Trade-off: 1 fewer cast', tone: 'tradeoff' },
     ],
   },
@@ -512,7 +512,7 @@ export function TitleScreen({
                   '0 5px 0 #b37d00, 0 9px 0 #070e16, 4px 0 0 #070e16, -4px 0 0 #070e16',
               }}
             >
-              BAITRO
+              BAITROO
             </h1>
             <div
               className="font-display"

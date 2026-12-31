@@ -38,8 +38,8 @@ interface ComboSpec {
 const COMBO_SPECS: ComboSpec[] = [
   {
     id: 'pair',
-    name: 'Pair',
-    rule: 'Same species as another catch in this blind',
+    name: 'Twins',
+    rule: 'Same species as another catch in this round',
     scoreBonus: 15,
     multBonus: 1,
   },
@@ -52,7 +52,7 @@ const COMBO_SPECS: ComboSpec[] = [
   },
   {
     id: 'full_cooler',
-    name: 'Full Cooler',
+    name: 'Brimming Livewell',
     rule: '4 or more fish in the Livewell',
     scoreBonus: 20,
     multBonus: 2,

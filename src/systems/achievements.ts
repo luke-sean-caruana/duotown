@@ -24,7 +24,7 @@ export const ACHIEVEMENT_LIST: AchievementDef[] = [
   { id: 'big_kahuna', name: 'Big Kahuna', desc: 'Catch a fish of 200 kg or more', rewardPearls: 3, spriteId: 'swordfish' },
   { id: 'choog_believer', name: 'Choog Believer', desc: 'Catch a Choogfish', rewardPearls: 3, spriteId: 'choogfish' },
   { id: 'polychrome_fever', name: 'Polychrome Fever', desc: 'Catch a Polychrome fish', rewardPearls: 2, spriteId: 'prism_scale' },
-  { id: 'combo_master', name: 'Combo Master', desc: 'Trigger Rainbow Haul or Full Cooler', rewardPearls: 3, spriteId: 'combo_spinner' },
+  { id: 'combo_master', name: 'Combo Master', desc: 'Trigger Rainbow Haul or Brimming Livewell', rewardPearls: 3, spriteId: 'combo_spinner' },
   { id: 'score_5k', name: 'Heavy Hitter', desc: 'Score 5,000 with one catch', rewardPearls: 2, spriteId: 'ui_star' },
   { id: 'score_50k', name: 'Off the Scale', desc: 'Score 50,000 with one catch', rewardPearls: 5, spriteId: 'trophy_scale' },
   { id: 'first_boss', name: 'Boss Beater', desc: 'Defeat a boss', rewardPearls: 2, spriteId: 'ui_trophy' },

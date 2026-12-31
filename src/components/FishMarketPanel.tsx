@@ -72,7 +72,7 @@ export function FishMarketPanel({
 
       {offers.length === 0 ? (
         <p style={{ fontSize: '1.125rem', color: 'var(--text-muted)' }}>
-          You caught no fish in this blind.
+          You caught no fish in this round.
         </p>
       ) : (
         <div
