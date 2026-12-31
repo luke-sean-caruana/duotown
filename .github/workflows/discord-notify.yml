@@ -72,6 +72,6 @@ jobs:
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL || 'https://duotown.vercel.app' }}
           DISCORD_BOT_NAME: ${{ vars.DISCORD_BOT_NAME || 'Duotown Bot' }}
           DISCORD_BOT_AVATAR_URL: ${{ vars.DISCORD_BOT_AVATAR_URL }}
-          DISCORD_NOTIFY_PREVIEW_BUILDS: ${{ vars.DISCORD_NOTIFY_PREVIEW_BUILDS || 'true' }}
+          DISCORD_NOTIFY_PREVIEW_BUILDS: ${{ vars.DISCORD_NOTIFY_PREVIEW_BUILDS || 'false' }}
           DISCORD_NOTIFY_CLOSED_PRS: ${{ vars.DISCORD_NOTIFY_CLOSED_PRS || 'false' }}
         run: node scripts/discord-notify.mjs

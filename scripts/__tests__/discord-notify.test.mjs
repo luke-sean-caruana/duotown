@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   COLORS,
   extractChangelog,
+  extractShortSummary,
   extractVercelPreviewUrl,
   formatCommitList,
   looksLikePrMergeCommit,
@@ -11,10 +12,11 @@ import {
 } from '../discord-notify.mjs';
 
 describe('extractChangelog', () => {
-  it('keeps user-facing changelog and strips Verification section and agent footer', () => {
+  it('extracts concise bullets and strips intro prose, Verification, and footer', () => {
     const prBody = [
       '<!-- internal note -->',
-      'This PR updates BAITRO to `v1.3.0`:',
+      'Long intro paragraph explaining background context.',
+      '',
       '- **Universal mouse hotkeys:** Bind any mouse button.',
       '- **Global font scaling:** 85%–130%.',
       '',
@@ -26,19 +28,28 @@ describe('extractChangelog', () => {
     ].join('\n');
 
     const result = extractChangelog(prBody);
-    expect(result).toContain('Universal mouse hotkeys');
-    expect(result).toContain('Global font scaling');
-    expect(result).not.toContain('internal note');
+    expect(result).toBe(
+      '• **Universal mouse hotkeys:** Bind any mouse button.\n• **Global font scaling:** 85%–130%.'
+    );
+    expect(result).not.toContain('Long intro');
     expect(result).not.toContain('Verification');
-    expect(result).not.toContain('265/265');
     expect(result).not.toContain('Created with');
   });
 
-  it('truncates long descriptions cleanly', () => {
-    const longText = 'word '.repeat(500);
-    const result = extractChangelog(longText, 120);
-    expect(result.length).toBeLessThanOrEqual(120);
-    expect(result.endsWith('…')).toBe(true);
+  it('caps bullet count and truncates long descriptions', () => {
+    const manyBullets = Array.from({ length: 8 }, (_, i) => `- Change ${i + 1}`).join('\n');
+    const result = extractChangelog(manyBullets, { maxBullets: 3 });
+    expect(result).toContain('• Change 3');
+    expect(result).toContain('+5 more');
+    expect(result).not.toContain('Change 4');
+  });
+
+  it('produces a short 2-bullet summary for opened PRs', () => {
+    const body = '- First thing\n- Second thing\n- Third thing';
+    const summary = extractShortSummary(body);
+    expect(summary).toContain('• First thing');
+    expect(summary).toContain('• Second thing');
+    expect(summary).toContain('+1 more');
   });
 });
 
@@ -68,7 +79,7 @@ describe('buildNotification', () => {
     default_branch: 'main',
   };
 
-  it('skips draft PRs on opened, posts ready PRs, and posts merged PR changelogs', async () => {
+  it('skips draft PRs and posts compact merged PR changelogs without extra fields', async () => {
     const draft = await buildNotification(
       'pull_request',
       {
@@ -94,9 +105,6 @@ describe('buildNotification', () => {
           additions: 120,
           deletions: 30,
           changed_files: 5,
-          commits: 2,
-          head: { ref: 'feat/gacha' },
-          base: { ref: 'main' },
           user: { login: 'luke-sean-caruana' },
           merged_by: { login: 'benji' },
         },
@@ -105,9 +113,11 @@ describe('buildNotification', () => {
     );
 
     expect(merged?.channel).toBe('changelog');
-    expect(merged?.embed.title).toContain('PR Merged #4');
+    expect(merged?.embed.title).toBe('Patch Notes · #4 Add Gacha Page');
     expect(merged?.embed.color).toBe(COLORS.prMerged);
-    expect(merged?.embed.description).toBe('- New Gacha capsule view');
+    expect(merged?.embed.description).toBe('• New Gacha capsule view');
+    expect(merged?.embed.fields).toBeUndefined();
+    expect(merged?.embed.footer?.text).toBe('luke-sean-caruana');
   });
 
   it('deduplicates PR squash pushes to main while posting direct pushes', async () => {
@@ -139,11 +149,11 @@ describe('buildNotification', () => {
       { repo: baseRepo.full_name }
     );
     expect(directPush?.channel).toBe('changelog');
-    expect(directPush?.embed.title).toContain('1 commit pushed to `main`');
+    expect(directPush?.embed.title).toBe('Patch Notes · main');
     expect(directPush?.embed.description).toContain('Tune fish tension curve');
   });
 
-  it('builds a version tag changelog comparing against the previous tag', async () => {
+  it('builds a compact version tag changelog comparing against the previous tag', async () => {
     const mockGh = {
       getTags: vi.fn().mockResolvedValue([
         { name: 'v1.4.0', commit: { sha: 'aaaa111' } },
@@ -175,12 +185,13 @@ describe('buildNotification', () => {
     );
 
     expect(msg?.channel).toBe('changelog');
-    expect(msg?.embed.title).toBe('Changelog — v1.4.0');
-    expect(msg?.embed.description).toContain('Added dedicated Gacha Page');
-    expect(msg?.embed.fields.some((f) => f.value.includes('v1.3.0..v1.4.0'))).toBe(true);
+    expect(msg?.embed.title).toBe('Patch Notes · v1.4.0');
+    expect(msg?.embed.description).toContain('• Added dedicated Gacha Page');
+    expect(msg?.embed.description).toContain('v1.3.0..v1.4.0');
+    expect(msg?.embed.fields).toBeUndefined();
   });
 
-  it('posts a green production build drop on Vercel success status on main', async () => {
+  it('posts a 2-line production build drop without repeating PR changelog', async () => {
     const mockGh = {
       getCommitPulls: vi.fn().mockResolvedValue([
         {
@@ -214,12 +225,16 @@ describe('buildNotification', () => {
     );
 
     expect(msg?.channel).toBe('builds');
-    expect(msg?.embed.title).toBe('New Build Dropped — v1.3.0 is Live!');
+    expect(msg?.embed.title).toBe('New Build Live · v1.3.0');
     expect(msg?.embed.url).toBe('https://duotown.vercel.app');
     expect(msg?.embed.color).toBe(COLORS.buildProdSuccess);
+    expect(msg?.embed.description).toBe(
+      '[duotown.vercel.app](https://duotown.vercel.app)\n[#3](https://github.com/luke-sean-caruana/duotown/pull/3) · Mouse hotkeys & scaling'
+    );
+    expect(msg?.embed.fields).toBeUndefined();
   });
 
-  it('posts a preview build embed with extracted Vercel preview link on PR branches', async () => {
+  it('skips preview builds by default and posts compact preview when enabled', async () => {
     const mockGh = {
       getCommitPulls: vi.fn().mockResolvedValue([
         {
@@ -237,23 +252,29 @@ describe('buildNotification', () => {
       ]),
     };
 
-    const msg = await buildNotification(
-      'status',
-      {
-        context: 'Vercel',
-        state: 'success',
-        sha: '9999999',
-        branches: [{ name: 'feat/gacha' }],
-        repository: baseRepo,
-        commit: { sha: '9999999', commit: { message: 'Add gacha page' } },
-      },
-      { repo: baseRepo.full_name, gh: mockGh, notifyPreviewBuilds: true }
-    );
+    const payload = {
+      context: 'Vercel',
+      state: 'success',
+      sha: '9999999',
+      branches: [{ name: 'feat/gacha' }],
+      repository: baseRepo,
+      commit: { sha: '9999999', commit: { message: 'Add gacha page' } },
+    };
 
-    expect(msg?.channel).toBe('builds');
-    expect(msg?.embed.title).toBe('Preview Build Ready — PR #4');
-    expect(msg?.embed.url).toBe('https://duotown-pr4.vercel.app');
-    expect(msg?.embed.color).toBe(COLORS.buildPreviewSuccess);
+    const skipped = await buildNotification('status', payload, {
+      repo: baseRepo.full_name,
+      gh: mockGh,
+      notifyPreviewBuilds: false,
+    });
+    expect(skipped).toBeNull();
+
+    const enabled = await buildNotification('status', payload, {
+      repo: baseRepo.full_name,
+      gh: mockGh,
+      notifyPreviewBuilds: true,
+    });
+    expect(enabled?.embed.title).toBe('Preview Live · PR #4');
+    expect(enabled?.embed.url).toBe('https://duotown-pr4.vercel.app');
   });
 
   it('ignores pending Vercel statuses and non-Vercel statuses', async () => {
@@ -288,7 +309,7 @@ describe('helpers', () => {
     ).toBe('https://discord.com/api/webhooks/main');
   });
 
-  it('detects PR merge commit subjects and formats commit lists', () => {
+  it('detects PR merge commit subjects and formats compact commit lists', () => {
     expect(looksLikePrMergeCommit('Add hotkeys (#2)')).toBe(true);
     expect(looksLikePrMergeCommit('Merge pull request #5 from foo/bar')).toBe(true);
     expect(looksLikePrMergeCommit('Fix reeling speed')).toBe(false);
@@ -297,7 +318,9 @@ describe('helpers', () => {
       [{ id: '1234567890', message: 'Fix reel', author: { username: 'benji' } }],
       'https://github.com/luke-sean-caruana/duotown'
     );
-    expect(formatted).toContain('[`1234567`](https://github.com/luke-sean-caruana/duotown/commit/1234567890)');
+    expect(formatted).toBe(
+      '• [`1234567`](https://github.com/luke-sean-caruana/duotown/commit/1234567890) Fix reel'
+    );
   });
 
   it('retries once on Discord 429 rate limits', async () => {

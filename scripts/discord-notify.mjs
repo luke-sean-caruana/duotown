@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Duotown Discord Auto-Poster
+ * Duotown Discord Auto-Poster (compact, scannable embeds)
  *
- * Posts clean Discord embeds via webhook for:
- *  - Pull requests (opened, ready for review, merged) with parsed changelogs
- *  - Changelogs (version tags v*, GitHub releases, and direct pushes to main)
- *  - New builds dropping on Vercel (production & preview commit statuses / deployments)
- *  - Manual test / latest-build / latest-changelog / announcement dispatches
+ * Posts short Discord embeds via webhook for:
+ *  - Pull requests (opened / ready, merged with crisp changelog bullets)
+ *  - Changelogs (version tags v*, GitHub releases, direct pushes to main)
+ *  - New Vercel builds dropping (production live link; preview optional)
+ *  - Manual test / latest-build / announcement dispatches
  *
  * Zero external dependencies (Node 20+ built-in fetch).
  */
@@ -32,7 +32,7 @@ export const DEFAULT_BOT_NAME = 'Duotown Bot';
 /**
  * Truncate text cleanly without breaking mid-word when possible.
  */
-export function truncate(text, maxLength = 1800) {
+export function truncate(text, maxLength = 500) {
   if (!text) return '';
   const str = String(text).trim();
   if (str.length <= maxLength) return str;
@@ -43,16 +43,14 @@ export function truncate(text, maxLength = 1800) {
 }
 
 /**
- * Extract the player/team-facing changelog from a PR or release body.
- * Strips HTML comments, verification/test checklists, and bot/agent footers.
+ * Strip HTML comments, verification/test sections, and bot/agent footers from markdown.
  */
-export function extractChangelog(body, maxLength = 1800) {
+function stripBoilerplate(body) {
   if (!body || typeof body !== 'string') return '';
 
-  // Remove HTML comments
-  let cleaned = body.replace(/<!--[\s\S]*?-->/g, '');
-  // Normalize CRLF
-  cleaned = cleaned.replace(/\r\n/g, '\n');
+  const cleaned = body
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\r\n/g, '\n');
 
   const lines = cleaned.split('\n');
   const kept = [];
@@ -66,32 +64,100 @@ export function extractChangelog(body, maxLength = 1800) {
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
-
     if (stopHeadingPattern.test(trimmed)) {
       skippingSection = true;
       continue;
     }
     if (skippingSection && anyHeadingPattern.test(trimmed)) {
-      // Resume if another non-verification heading appears after it
       skippingSection = false;
     }
     if (skippingSection) continue;
     if (footerLinePattern.test(trimmed)) continue;
-
     kept.push(rawLine.trimEnd());
   }
 
-  const collapsed = kept
+  return kept
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
 
-  return truncate(collapsed, maxLength);
+/**
+ * Extract a concise, bullet-first changelog from a PR or release body.
+ * Prefers bullet items (capped at maxBullets), otherwise returns a short 1-2 line summary.
+ */
+export function extractChangelog(
+  body,
+  { maxBullets = 5, maxLineLength = 120, maxLength = 550 } = {}
+) {
+  const cleaned = stripBoilerplate(body);
+  if (!cleaned) return '';
+
+  const rawBullets = cleaned
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => /^[-*•]\s+/.test(l))
+    .map((l) => l.replace(/^[-*•]\s+/, '').trim())
+    .filter(Boolean);
+
+  if (rawBullets.length > 0) {
+    const shown = rawBullets
+      .slice(0, maxBullets)
+      .map((b) => `• ${truncate(b, maxLineLength)}`);
+    if (rawBullets.length > maxBullets) {
+      shown.push(`• *+${rawBullets.length - maxBullets} more*`);
+    }
+    return truncate(shown.join('\n'), maxLength);
+  }
+
+  // No bullets: split first paragraph into clean bulleted sentences
+  const firstPara = cleaned
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/^#{1,4}\s+/gm, '').trim())
+    .find(Boolean);
+
+  if (!firstPara) return '';
+  const sentences = firstPara
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, Math.min(maxBullets, 3));
+  return truncate(
+    sentences.map((s) => `• ${truncate(s, maxLineLength)}`).join('\n'),
+    Math.min(maxLength, 360)
+  );
+}
+
+/**
+ * Extract a single-line summary for opened PRs.
+ */
+export function extractShortSummary(body, maxLength = 200) {
+  const cleaned = stripBoilerplate(body);
+  if (!cleaned) return '';
+
+  const bullets = cleaned
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => /^[-*•]\s+/.test(l))
+    .map((l) => l.replace(/^[-*•]\s+/, '').trim())
+    .filter(Boolean);
+
+  if (bullets.length > 0) {
+    const shown = bullets.slice(0, 2).map((b) => `• ${truncate(b, 90)}`);
+    if (bullets.length > 2) shown.push(`• *+${bullets.length - 2} more*`);
+    return truncate(shown.join('\n'), maxLength);
+  }
+
+  const firstLine = cleaned
+    .split('\n')
+    .map((l) => l.replace(/^#{1,4}\s+/, '').trim())
+    .find(Boolean);
+
+  return truncate(firstLine || '', maxLength);
 }
 
 /**
  * Extract the Vercel preview URL from a `vercel[bot]` PR comment.
- * Checks both the structured `[vc]: #<sig>:<base64>` JSON payload and the markdown `[Preview](url)` link.
  */
 export function extractVercelPreviewUrl(commentBody) {
   if (!commentBody || typeof commentBody !== 'string') return null;
@@ -111,17 +177,13 @@ export function extractVercelPreviewUrl(commentBody) {
   }
 
   const linkMatch = commentBody.match(/\[Preview\]\((https:\/\/[^)\s]+)\)/i);
-  if (linkMatch) {
-    return linkMatch[1];
-  }
-
-  return null;
+  return linkMatch ? linkMatch[1] : null;
 }
 
 /**
- * Format a list of commits into Discord markdown bullets.
+ * Format a compact list of commits.
  */
-export function formatCommitList(commits, repoUrl, maxCommits = 12) {
+export function formatCommitList(commits, repoUrl, maxCommits = 6) {
   if (!Array.isArray(commits) || commits.length === 0) return '';
 
   const nonMerge = commits.filter((c) => {
@@ -133,13 +195,7 @@ export function formatCommitList(commits, repoUrl, maxCommits = 12) {
 
   const lines = shown.map((c) => {
     const sha = (c.id || c.sha || '').slice(0, 7);
-    const subject = truncate(getCommitSubject(c), 110);
-    const author =
-      c.author?.username ||
-      c.author?.login ||
-      c.author?.name ||
-      c.commit?.author?.name ||
-      'unknown';
+    const subject = truncate(getCommitSubject(c), 85);
     const commitUrl =
       c.url && c.url.startsWith('https://github.com/')
         ? c.url
@@ -147,11 +203,11 @@ export function formatCommitList(commits, repoUrl, maxCommits = 12) {
           ? `${repoUrl}/commit/${c.id || c.sha}`
           : null;
     const shaLabel = commitUrl ? `[\`${sha}\`](${commitUrl})` : `\`${sha}\``;
-    return `• ${shaLabel} ${subject} *(${author})*`;
+    return `• ${shaLabel} ${subject}`;
   });
 
   if (source.length > maxCommits) {
-    lines.push(`• *…and ${source.length - maxCommits} more commits*`);
+    lines.push(`• *+${source.length - maxCommits} more*`);
   }
 
   return lines.join('\n');
@@ -170,6 +226,15 @@ export function looksLikePrMergeCommit(subject) {
   return (
     /^Merge pull request #\d+\b/i.test(subject) || /\(#\d+\)\s*$/.test(subject.trim())
   );
+}
+
+/**
+ * Strip trailing `(#123)` from a squash-merge commit subject when PR # is already shown.
+ */
+function cleanSubject(subject) {
+  return String(subject || '')
+    .replace(/\s*\(#\d+\)\s*$/, '')
+    .trim();
 }
 
 /**
@@ -203,12 +268,12 @@ export function createGitHubClient({ token, repo, fetchImpl = fetch } = {}) {
     },
     async getPrCommits(prNumber) {
       if (!prNumber) return [];
-      const data = await api(`/pulls/${prNumber}/commits?per_page=30`);
+      const data = await api(`/pulls/${prNumber}/commits?per_page=20`);
       return Array.isArray(data) ? data : [];
     },
     async getIssueComments(issueNumber) {
       if (!issueNumber) return [];
-      const data = await api(`/issues/${issueNumber}/comments?per_page=30`);
+      const data = await api(`/issues/${issueNumber}/comments?per_page=20`);
       return Array.isArray(data) ? data : [];
     },
     async getTags() {
@@ -218,10 +283,6 @@ export function createGitHubClient({ token, repo, fetchImpl = fetch } = {}) {
     async compare(base, head) {
       if (!base || !head) return null;
       return api(`/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
-    },
-    async getCommit(sha) {
-      if (!sha) return null;
-      return api(`/commits/${sha}`);
     },
     async getLatestMergedPrs(limit = 5) {
       const data = await api(
@@ -233,9 +294,6 @@ export function createGitHubClient({ token, repo, fetchImpl = fetch } = {}) {
   };
 }
 
-/**
- * Find the Vercel preview URL for a given PR number by checking vercel[bot] comments.
- */
 async function findPreviewUrlForPr(gh, prNumber) {
   if (!gh || !prNumber) return null;
   const comments = await gh.getIssueComments(prNumber);
@@ -261,8 +319,23 @@ export function resolveWebhookUrl(channel, env = process.env) {
   return (map[channel] || env.DISCORD_WEBHOOK_URL || '').trim();
 }
 
+function formatPrFooter(pr, isMerged) {
+  const parts = [];
+  if (pr.user?.login) parts.push(pr.user.login);
+  if (typeof pr.additions === 'number' || typeof pr.deletions === 'number') {
+    parts.push(`+${pr.additions ?? 0}/-${pr.deletions ?? 0}`);
+  }
+  if (typeof pr.changed_files === 'number') {
+    parts.push(`${pr.changed_files} ${pr.changed_files === 1 ? 'file' : 'files'}`);
+  }
+  if (isMerged && pr.merged_by?.login && pr.merged_by.login !== pr.user?.login) {
+    parts.push(`merged by ${pr.merged_by.login}`);
+  }
+  return parts.join(' · ');
+}
+
 /**
- * Build a Discord webhook payload for a `pull_request` event.
+ * Build a compact Discord embed for a `pull_request` event.
  */
 export async function buildPullRequestMessage(event, ctx) {
   const action = event?.action;
@@ -272,65 +345,31 @@ export async function buildPullRequestMessage(event, ctx) {
   const repoName = event?.repository?.full_name || ctx.repo || 'duotown';
   const repoUrl = event?.repository?.html_url || `https://github.com/${repoName}`;
 
-  if (action === 'opened' && pr.draft) {
-    return null; // Wait for ready_for_review so drafts don't spam
-  }
+  if (action === 'opened' && pr.draft) return null;
 
   const isMerged = action === 'closed' && Boolean(pr.merged);
   const isOpened = action === 'opened' || action === 'reopened' || action === 'ready_for_review';
   const isClosedUnmerged = action === 'closed' && !pr.merged;
 
-  if (isClosedUnmerged && ctx.notifyClosedPrs !== true) {
-    return null;
-  }
-  if (!isMerged && !isOpened && !isClosedUnmerged) {
-    return null;
-  }
+  if (isClosedUnmerged && ctx.notifyClosedPrs !== true) return null;
+  if (!isMerged && !isOpened && !isClosedUnmerged) return null;
 
-  let description = extractChangelog(pr.body, 1800);
-  if (!description && ctx.gh) {
+  let description = isMerged
+    ? extractChangelog(pr.body, { maxBullets: 6, maxLineLength: 115, maxLength: 750 })
+    : '';
+
+  if (!description && isMerged && ctx.gh) {
     const prCommits = await ctx.gh.getPrCommits(pr.number);
-    const list = formatCommitList(prCommits, repoUrl, 8);
-    if (list) description = list;
+    description = formatCommitList(prCommits, repoUrl, 6);
   }
 
-  const baseRef = pr.base?.ref || 'main';
-  const headRef = pr.head?.ref || 'branch';
-  const statsParts = [];
-  if (typeof pr.additions === 'number' || typeof pr.deletions === 'number') {
-    statsParts.push(`+${pr.additions ?? 0} / -${pr.deletions ?? 0}`);
-  }
-  if (typeof pr.changed_files === 'number') {
-    statsParts.push(`${pr.changed_files} ${pr.changed_files === 1 ? 'file' : 'files'}`);
-  }
-  if (typeof pr.commits === 'number') {
-    statsParts.push(`${pr.commits} ${pr.commits === 1 ? 'commit' : 'commits'}`);
-  }
-
-  const fields = [
-    { name: 'Branch', value: `\`${headRef}\` → \`${baseRef}\``, inline: true },
-  ];
-  if (statsParts.length > 0) {
-    fields.push({ name: 'Diff', value: statsParts.join(' · '), inline: true });
-  }
-  if (isMerged && pr.merged_by?.login && pr.merged_by.login !== pr.user?.login) {
-    fields.push({ name: 'Merged by', value: pr.merged_by.login, inline: true });
-  }
-  if (Array.isArray(pr.labels) && pr.labels.length > 0) {
-    fields.push({
-      name: 'Labels',
-      value: pr.labels.map((l) => `\`${l.name}\``).join(' '),
-      inline: true,
-    });
-  }
-
-  const prefix = isMerged
-    ? 'PR Merged'
+  const title = isMerged
+    ? `Patch Notes · #${pr.number} ${truncate(pr.title, 160)}`
     : isClosedUnmerged
-      ? 'PR Closed'
+      ? `Closed #${pr.number} · ${truncate(pr.title, 180)}`
       : action === 'reopened'
-        ? 'PR Reopened'
-        : 'New PR';
+        ? `Reopened #${pr.number} · ${truncate(pr.title, 180)}`
+        : `PR #${pr.number} · ${truncate(pr.title, 180)}`;
 
   const color = isMerged
     ? COLORS.prMerged
@@ -338,32 +377,25 @@ export async function buildPullRequestMessage(event, ctx) {
       ? COLORS.prClosed
       : COLORS.prOpened;
 
-  const embed = {
-    title: `${prefix} #${pr.number}: ${truncate(pr.title, 200)}`,
-    url: pr.html_url,
-    color,
-    description: description || '*No description provided.*',
-    author: pr.user
-      ? {
-          name: pr.user.login,
-          url: pr.user.html_url,
-          icon_url: pr.user.avatar_url,
-        }
-      : undefined,
-    fields,
-    footer: { text: `${repoName} · Pull Request` },
-    timestamp: pr.merged_at || pr.updated_at || new Date().toISOString(),
-  };
+  const footerText = isMerged
+    ? pr.user?.login || ''
+    : formatPrFooter(pr, false);
 
   return {
     channel: isMerged ? 'changelog' : 'prs',
     fallbackChannel: 'prs',
-    embed,
+    embed: {
+      title,
+      url: pr.html_url,
+      color,
+      ...(description ? { description } : {}),
+      ...(footerText ? { footer: { text: footerText } } : {}),
+    },
   };
 }
 
 /**
- * Build a Discord webhook payload for a `push` event (version tags or direct pushes to main).
+ * Build a compact Discord embed for a `push` event (version tags or direct pushes to main).
  */
 export async function buildPushMessage(event, ctx) {
   const ref = event?.ref || '';
@@ -374,12 +406,10 @@ export async function buildPushMessage(event, ctx) {
   const defaultBranch = event?.repository?.default_branch || 'main';
   const productionUrl = ctx.productionUrl || DEFAULT_PRODUCTION_URL;
 
-  // Case 1: Version tag push (e.g. refs/tags/v1.4.0) -> Changelog drop!
+  // Case 1: Version tag push (e.g. refs/tags/v1.4.0)
   if (ref.startsWith('refs/tags/')) {
     const tag = ref.slice('refs/tags/'.length);
-    if (!/^v?\d+\.\d+/.test(tag)) {
-      return null; // Ignore non-version tags
-    }
+    if (!/^v?\d+\.\d+/.test(tag)) return null;
 
     const headSha = event?.after || event?.head_commit?.id;
     let prevTag = null;
@@ -403,167 +433,116 @@ export async function buildPushMessage(event, ctx) {
       }
     }
 
-    // Try to pull rich changelog bullets from merged PRs associated with the head commit
-    let prChangelog = '';
-    let linkedPr = null;
+    let summary = '';
     if (ctx.gh && headSha) {
       const pulls = await ctx.gh.getCommitPulls(headSha);
       const merged = pulls.find((p) => p.merged_at);
       if (merged) {
-        linkedPr = merged;
-        prChangelog = extractChangelog(merged.body, 1400);
+        summary = extractChangelog(merged.body, {
+          maxBullets: 6,
+          maxLineLength: 110,
+          maxLength: 600,
+        });
       }
     }
 
-    const commitBullets = formatCommitList(commits, repoUrl, 10);
-    const sections = [];
-    if (prChangelog) {
-      sections.push(prChangelog);
-    } else if (commitBullets) {
-      sections.push(commitBullets);
-    } else if (event?.head_commit?.message) {
-      sections.push(truncate(event.head_commit.message, 1400));
-    } else {
-      sections.push(`Tagged \`${tag}\` on \`${defaultBranch}\`.`);
+    if (!summary) {
+      summary =
+        formatCommitList(commits, repoUrl, 6) ||
+        truncate(event?.head_commit?.message || '', 240);
     }
 
-    const fields = [
-      { name: 'Play Live', value: `[${productionUrl.replace(/^https?:\/\//, '')}](${productionUrl})`, inline: true },
-    ];
-    if (prevTag) {
-      fields.push({ name: 'Diff', value: `[\`${prevTag}..${tag}\`](${compareUrl})`, inline: true });
-    }
-    if (linkedPr) {
-      fields.push({
-        name: 'Pull Request',
-        value: `[#${linkedPr.number} ${truncate(linkedPr.title, 60)}](${linkedPr.html_url})`,
-        inline: false,
-      });
-    }
+    const links = [`[Play live](${productionUrl})`];
+    if (prevTag) links.push(`[Diff \`${prevTag}..${tag}\`](${compareUrl})`);
 
-    const embed = {
-      title: `Changelog — ${tag}`,
-      url: compareUrl,
-      color: COLORS.changelog,
-      description: truncate(sections.join('\n\n'), 1900),
-      author: event?.sender
-        ? {
-            name: event.sender.login,
-            url: event.sender.html_url,
-            icon_url: event.sender.avatar_url,
-          }
-        : undefined,
-      fields,
-      footer: { text: `${repoName} · Version Changelog` },
-      timestamp: event?.head_commit?.timestamp || new Date().toISOString(),
+    const description = [summary, links.join(' · ')].filter(Boolean).join('\n\n');
+
+    return {
+      channel: 'changelog',
+      embed: {
+        title: `Patch Notes · ${tag}`,
+        url: compareUrl,
+        color: COLORS.changelog,
+        description,
+      },
     };
-
-    return { channel: 'changelog', embed };
   }
 
-  // Case 2: Direct push to default branch (main)
+  // Case 2: Direct push to main
   if (ref === `refs/heads/${defaultBranch}`) {
     const commits = Array.isArray(event?.commits) ? event.commits : [];
     if (commits.length === 0) return null;
 
-    // Deduplicate against PR merges: if every commit is a PR merge/squash commit,
-    // the `pull_request` (merged) handler already posted a richer PR changelog!
-    const allLookLikePrMerges = commits.every((c) =>
-      looksLikePrMergeCommit(getCommitSubject(c))
-    );
-    if (allLookLikePrMerges) {
+    if (commits.every((c) => looksLikePrMergeCommit(getCommitSubject(c)))) {
       return null;
     }
 
-    // Also check GitHub API for single-commit pushes that came from a merged PR without `(#N)` in subject
     if (commits.length === 1 && ctx.gh && event?.after) {
       const pulls = await ctx.gh.getCommitPulls(event.after);
-      if (pulls.some((p) => p.merged_at)) {
-        return null;
-      }
+      if (pulls.some((p) => p.merged_at)) return null;
     }
 
-    const list = formatCommitList(commits, repoUrl, 12);
     const compareUrl = event?.compare || `${repoUrl}/commits/${defaultBranch}`;
 
-    const embed = {
-      title: `Changelog — ${commits.length} ${commits.length === 1 ? 'commit' : 'commits'} pushed to \`${defaultBranch}\``,
-      url: compareUrl,
-      color: COLORS.pushMain,
-      description: list,
-      author: event?.sender
-        ? {
-            name: event.sender.login,
-            url: event.sender.html_url,
-            icon_url: event.sender.avatar_url,
-          }
-        : undefined,
-      fields: [
-        { name: 'Compare', value: `[View diff on GitHub](${compareUrl})`, inline: true },
-      ],
-      footer: { text: `${repoName} · Push to ${defaultBranch}` },
-      timestamp: event?.head_commit?.timestamp || new Date().toISOString(),
+    return {
+      channel: 'changelog',
+      embed: {
+        title: `Patch Notes · ${defaultBranch}`,
+        url: compareUrl,
+        color: COLORS.pushMain,
+        description: formatCommitList(commits, repoUrl, 6),
+        ...(event?.sender?.login ? { footer: { text: event.sender.login } } : {}),
+      },
     };
-
-    return { channel: 'changelog', embed };
   }
 
   return null;
 }
 
 /**
- * Build a Discord webhook payload for a GitHub `release` event.
+ * Build a compact Discord embed for a GitHub `release` event.
  */
 export async function buildReleaseMessage(event, ctx) {
   if (event?.action !== 'published') return null;
   const release = event?.release;
   if (!release || release.draft) return null;
 
-  const repoName = event?.repository?.full_name || ctx.repo || 'duotown';
   const productionUrl = ctx.productionUrl || DEFAULT_PRODUCTION_URL;
   const tag = release.tag_name || 'Release';
   const title =
     release.name && release.name !== tag
-      ? `Release ${tag}: ${truncate(release.name, 180)}`
+      ? `Release ${tag} · ${truncate(release.name, 160)}`
       : `Release ${tag}`;
 
-  const body = extractChangelog(release.body, 1800) || `New release \`${tag}\` published.`;
+  const body = extractChangelog(release.body, {
+    maxBullets: 6,
+    maxLineLength: 110,
+    maxLength: 600,
+  });
 
-  const embed = {
-    title,
-    url: release.html_url,
-    color: COLORS.changelog,
-    description: body,
-    author: release.author
-      ? {
-          name: release.author.login,
-          url: release.author.html_url,
-          icon_url: release.author.avatar_url,
-        }
-      : undefined,
-    fields: [
-      {
-        name: 'Play Live',
-        value: `[${productionUrl.replace(/^https?:\/\//, '')}](${productionUrl})`,
-        inline: true,
-      },
-      { name: 'Tag', value: `\`${tag}\``, inline: true },
-    ],
-    footer: { text: `${repoName} · GitHub Release` },
-    timestamp: release.published_at || new Date().toISOString(),
+  const description = [body, `[Play live](${productionUrl})`]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return {
+    channel: 'changelog',
+    embed: {
+      title,
+      url: release.html_url,
+      color: COLORS.changelog,
+      description,
+    },
   };
-
-  return { channel: 'changelog', embed };
 }
 
 /**
- * Build a Discord webhook payload when a new Vercel build drops (via GitHub `status` event).
+ * Build a crisp 2-line Discord embed when a Vercel build drops (via GitHub `status` event).
+ * Does NOT repeat PR changelogs already posted on merge.
  */
 export async function buildCommitStatusMessage(event, ctx) {
   const context = String(event?.context || '');
   const state = String(event?.state || '').toLowerCase();
 
-  // Only react to Vercel build statuses in terminal states
   if (!/^vercel\b/i.test(context)) return null;
   if (!['success', 'failure', 'error'].includes(state)) return null;
 
@@ -575,23 +554,15 @@ export async function buildCommitStatusMessage(event, ctx) {
   const branches = Array.isArray(event?.branches) ? event.branches.map((b) => b.name) : [];
   const isProduction = branches.includes(defaultBranch);
 
-  if (!isProduction && ctx.notifyPreviewBuilds === false) {
+  if (!isProduction && ctx.notifyPreviewBuilds !== true) {
     return null;
   }
 
   const sha = event?.sha || event?.commit?.sha || '';
   const shortSha = sha.slice(0, 7);
-  const commitMsg = getCommitSubject(event?.commit);
+  const commitMsg = cleanSubject(getCommitSubject(event?.commit));
   const commitUrl = sha ? `${repoUrl}/commit/${sha}` : repoUrl;
-  const author =
-    event?.commit?.author?.login ||
-    event?.commit?.commit?.author?.name ||
-    event?.sender?.login ||
-    'unknown';
-  const authorAvatar = event?.commit?.author?.avatar_url || event?.sender?.avatar_url;
-  const authorUrl = event?.commit?.author?.html_url || event?.sender?.html_url;
 
-  // Enrich with linked PR, preview URL, and matching version tag if available
   let linkedPr = null;
   let previewUrl = null;
   let versionTag = null;
@@ -615,100 +586,53 @@ export async function buildCommitStatusMessage(event, ctx) {
 
   const isSuccess = state === 'success';
   const liveUrl = isProduction ? productionUrl : previewUrl || event?.target_url || commitUrl;
+  const displayHost = liveUrl.replace(/^https?:\/\//, '');
 
-  let title;
-  if (isSuccess) {
-    if (isProduction) {
-      title = versionTag
-        ? `New Build Dropped — ${versionTag} is Live!`
-        : 'New Production Build Dropped!';
-    } else if (linkedPr) {
-      title = `Preview Build Ready — PR #${linkedPr.number}`;
-    } else {
-      title = `Preview Build Ready (\`${branches[0] || shortSha}\`)`;
-    }
-  } else {
-    title = isProduction
-      ? 'Production Build Failed'
+  const title = isSuccess
+    ? isProduction
+      ? versionTag
+        ? `New Build Live · ${versionTag}`
+        : 'New Build Live'
       : linkedPr
-        ? `Preview Build Failed — PR #${linkedPr.number}`
-        : 'Preview Build Failed';
-  }
+        ? `Preview Live · PR #${linkedPr.number}`
+        : `Preview Live · ${branches[0] || shortSha}`
+    : isProduction
+      ? 'Build Failed'
+      : linkedPr
+        ? `Preview Failed · PR #${linkedPr.number}`
+        : 'Preview Failed';
 
-  const descParts = [];
-  if (commitMsg) {
-    descParts.push(`**${truncate(commitMsg, 160)}**`);
-  }
-  if (isSuccess && isProduction && linkedPr?.body) {
-    const highlights = extractChangelog(linkedPr.body, 600);
-    if (highlights) {
-      descParts.push(highlights);
-    }
-  } else if (!isSuccess && event?.description) {
-    descParts.push(`Status: ${event.description}`);
-  }
-
-  const fields = [];
+  const lines = [];
   if (isSuccess) {
-    fields.push({
-      name: isProduction ? 'Play Live' : 'Preview Link',
-      value: `[${liveUrl.replace(/^https?:\/\//, '')}](${liveUrl})`,
-      inline: true,
-    });
-  }
-  fields.push({
-    name: 'Commit',
-    value: `[\`${shortSha}\`](${commitUrl})`,
-    inline: true,
-  });
-  if (branches.length > 0) {
-    fields.push({
-      name: 'Branch',
-      value: `\`${isProduction ? defaultBranch : branches[0]}\``,
-      inline: true,
-    });
-  }
-  if (linkedPr) {
-    fields.push({
-      name: 'Pull Request',
-      value: `[#${linkedPr.number} ${truncate(linkedPr.title, 70)}](${linkedPr.html_url})`,
-      inline: false,
-    });
-  }
-  if (event?.target_url && event.target_url !== liveUrl) {
-    fields.push({
-      name: 'Vercel Logs',
-      value: `[Inspect deployment](${event.target_url})`,
-      inline: true,
-    });
+    lines.push(`[${displayHost}](${liveUrl})`);
+  } else if (event?.target_url) {
+    lines.push(`[View Vercel logs](${event.target_url})`);
   }
 
-  const embed = {
-    title,
-    url: liveUrl,
-    color: isSuccess
-      ? isProduction
-        ? COLORS.buildProdSuccess
-        : COLORS.buildPreviewSuccess
-      : COLORS.buildFailure,
-    description: descParts.join('\n\n') || event?.description || undefined,
-    author: {
-      name: author,
-      url: authorUrl,
-      icon_url: authorAvatar,
+  const refBits = [];
+  if (linkedPr) refBits.push(`[#${linkedPr.number}](${linkedPr.html_url})`);
+  else if (shortSha) refBits.push(`[\`${shortSha}\`](${commitUrl})`);
+  const summaryText = truncate(linkedPr?.title || commitMsg, 90);
+  if (summaryText) refBits.push(summaryText);
+  if (refBits.length > 0) lines.push(refBits.join(' · '));
+
+  return {
+    channel: 'builds',
+    embed: {
+      title,
+      url: liveUrl,
+      color: isSuccess
+        ? isProduction
+          ? COLORS.buildProdSuccess
+          : COLORS.buildPreviewSuccess
+        : COLORS.buildFailure,
+      description: lines.join('\n'),
     },
-    fields,
-    footer: {
-      text: `${repoName} · ${isProduction ? 'Production Build' : 'Preview Build'}`,
-    },
-    timestamp: event?.updated_at || new Date().toISOString(),
   };
-
-  return { channel: 'builds', embed };
 }
 
 /**
- * Build a Discord webhook payload for `deployment_status` (fallback if Vercel enables Deployments API).
+ * Fallback handler for `deployment_status` events.
  */
 export async function buildDeploymentStatusMessage(event, ctx) {
   const ds = event?.deployment_status;
@@ -720,61 +644,37 @@ export async function buildDeploymentStatusMessage(event, ctx) {
 
   const envName = String(ds.environment || dep.environment || 'Preview');
   const isProduction = /prod/i.test(envName);
-  if (!isProduction && ctx.notifyPreviewBuilds === false) return null;
+  if (!isProduction && ctx.notifyPreviewBuilds !== true) return null;
 
-  const repoName = event?.repository?.full_name || ctx.repo || 'duotown';
-  const repoUrl = event?.repository?.html_url || `https://github.com/${repoName}`;
   const productionUrl = ctx.productionUrl || DEFAULT_PRODUCTION_URL;
   const liveUrl = isProduction
     ? productionUrl
-    : ds.environment_url || ds.target_url || repoUrl;
-
-  const sha = dep.sha || '';
-  const shortSha = sha.slice(0, 7);
+    : ds.environment_url || ds.target_url || productionUrl;
   const isSuccess = state === 'success';
 
-  const embed = {
-    title: isSuccess
-      ? isProduction
-        ? 'New Production Build Dropped!'
-        : `Preview Build Ready (\`${dep.ref || shortSha}\`)`
-      : `${envName} Build Failed`,
-    url: liveUrl,
-    color: isSuccess
-      ? isProduction
-        ? COLORS.buildProdSuccess
-        : COLORS.buildPreviewSuccess
-      : COLORS.buildFailure,
-    description: ds.description || undefined,
-    fields: [
-      ...(isSuccess
-        ? [
-            {
-              name: isProduction ? 'Play Live' : 'Preview Link',
-              value: `[${liveUrl.replace(/^https?:\/\//, '')}](${liveUrl})`,
-              inline: true,
-            },
-          ]
-        : []),
-      ...(shortSha
-        ? [
-            {
-              name: 'Commit',
-              value: `[\`${shortSha}\`](${repoUrl}/commit/${sha})`,
-              inline: true,
-            },
-          ]
-        : []),
-    ],
-    footer: { text: `${repoName} · ${envName} Deployment` },
-    timestamp: ds.updated_at || new Date().toISOString(),
+  return {
+    channel: 'builds',
+    embed: {
+      title: isSuccess
+        ? isProduction
+          ? 'New Build Live'
+          : `Preview Live · ${dep.ref || (dep.sha || '').slice(0, 7)}`
+        : `${envName} Build Failed`,
+      url: liveUrl,
+      color: isSuccess
+        ? isProduction
+          ? COLORS.buildProdSuccess
+          : COLORS.buildPreviewSuccess
+        : COLORS.buildFailure,
+      description: isSuccess
+        ? `[${liveUrl.replace(/^https?:\/\//, '')}](${liveUrl})`
+        : ds.description || 'Deployment failed.',
+    },
   };
-
-  return { channel: 'builds', embed };
 }
 
 /**
- * Build a Discord webhook payload for manual `workflow_dispatch` triggers.
+ * Build a compact Discord embed for manual `workflow_dispatch` triggers.
  */
 export async function buildManualDispatchMessage(event, ctx) {
   const inputs = event?.inputs || {};
@@ -790,37 +690,20 @@ export async function buildManualDispatchMessage(event, ctx) {
     ]);
     const latestPr = latestPrs[0] || null;
     const latestTag = tags.find((t) => /^v?\d+\.\d+/.test(t.name))?.name || null;
-    const description = latestPr
-      ? extractChangelog(latestPr.body, 1400)
-      : 'Latest production build is live!';
+    const bullets = latestPr
+      ? extractChangelog(latestPr.body, { maxBullets: 4, maxLineLength: 100, maxLength: 400 })
+      : '';
+
+    const lines = [`[${productionUrl.replace(/^https?:\/\//, '')}](${productionUrl})`];
+    if (bullets) lines.push(bullets);
 
     return {
       channel: 'builds',
       embed: {
-        title: latestTag
-          ? `Latest Build Live — ${latestTag}`
-          : 'Latest Production Build Live!',
+        title: latestTag ? `Latest Build · ${latestTag}` : 'Latest Build Live',
         url: productionUrl,
         color: COLORS.buildProdSuccess,
-        description,
-        fields: [
-          {
-            name: 'Play Live',
-            value: `[${productionUrl.replace(/^https?:\/\//, '')}](${productionUrl})`,
-            inline: true,
-          },
-          ...(latestPr
-            ? [
-                {
-                  name: 'Latest PR',
-                  value: `[#${latestPr.number} ${truncate(latestPr.title, 70)}](${latestPr.html_url})`,
-                  inline: false,
-                },
-              ]
-            : []),
-        ],
-        footer: { text: `${repoName} · Build Announcement` },
-        timestamp: new Date().toISOString(),
+        description: lines.join('\n\n'),
       },
     };
   }
@@ -829,39 +712,22 @@ export async function buildManualDispatchMessage(event, ctx) {
     return {
       channel: 'changelog',
       embed: {
-        title: inputs.title ? truncate(inputs.title, 200) : 'Duotown Update',
+        title: inputs.title ? truncate(inputs.title, 180) : 'Duotown Update',
         url: productionUrl,
         color: COLORS.announcement,
-        description: truncate(inputs.message, 2000),
-        footer: { text: `${repoName} · Announcement` },
-        timestamp: new Date().toISOString(),
+        description: truncate(inputs.message, 1000),
       },
     };
   }
 
-  // Default: test ping
   return {
     channel: 'builds',
     embed: {
-      title: 'Duotown Discord Bot is Online!',
-      url: repoUrl,
+      title: 'Duotown Bot Online',
+      url: productionUrl,
       color: COLORS.buildProdSuccess,
-      description: [
-        'Auto-posting is wired up for **Duotown / BAITRO**:',
-        '• **Pull Requests** — new PRs and merged PR changelogs',
-        '• **Changelogs** — version tags (`v*`), GitHub releases, and direct pushes to `main`',
-        '• **New Builds** — live Vercel production & preview builds as soon as they finish',
-      ].join('\n'),
-      fields: [
-        {
-          name: 'Play Live',
-          value: `[${productionUrl.replace(/^https?:\/\//, '')}](${productionUrl})`,
-          inline: true,
-        },
-        { name: 'Repository', value: `[${repoName}](${repoUrl})`, inline: true },
-      ],
-      footer: { text: `${repoName} · Webhook Test` },
-      timestamp: new Date().toISOString(),
+      description: `Posting PRs, changelogs, and live builds → [${productionUrl.replace(/^https?:\/\//, '')}](${productionUrl})`,
+      footer: { text: repoName },
     },
   };
 }
@@ -889,7 +755,7 @@ export async function buildNotification(eventName, eventPayload, ctx) {
 }
 
 /**
- * Sanitize a Discord embed so it always obeys Discord API limits (no empty field values or invalid URLs).
+ * Sanitize a Discord embed so it always obeys Discord API limits.
  */
 export function sanitizeEmbed(embed) {
   if (!embed || typeof embed !== 'object') return embed;
@@ -981,7 +847,7 @@ async function main() {
     repo,
     gh,
     productionUrl: (env.PRODUCTION_URL || DEFAULT_PRODUCTION_URL).replace(/\/$/, ''),
-    notifyPreviewBuilds: env.DISCORD_NOTIFY_PREVIEW_BUILDS !== 'false',
+    notifyPreviewBuilds: env.DISCORD_NOTIFY_PREVIEW_BUILDS === 'true',
     notifyClosedPrs: env.DISCORD_NOTIFY_CLOSED_PRS === 'true',
   };
 

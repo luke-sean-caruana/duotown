@@ -38,7 +38,7 @@ Optional GitHub Actions repository variables (**Settings → Secrets and variabl
 - `PRODUCTION_URL` — defaults to `https://duotown.vercel.app`
 - `DISCORD_BOT_NAME` — defaults to `Duotown Bot`
 - `DISCORD_BOT_AVATAR_URL` — custom avatar image URL for the webhook posts
-- `DISCORD_NOTIFY_PREVIEW_BUILDS` — set to `false` to post Production builds only
+- `DISCORD_NOTIFY_PREVIEW_BUILDS` — set to `true` to also post PR preview builds (defaults to `false`, production only)
 - `DISCORD_NOTIFY_CLOSED_PRS` — set to `true` to also post unmerged closed PRs
 
 ## Local Dry Run
