@@ -1,0 +1,276 @@
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import type { PondFishEntity } from '../../types/game';
+import type { ChampionId } from '../art/fishMatrices';
+import { renderPondV2, type PondV2Fish, type PondV2RenderState } from '../art/pondV2Renderer';
+import type { ActId, DreadTier, V2FishId, V2LocationId } from '../types/ids';
+import type { BossFightState, FishingStage } from '../types/state';
+import type { V2ReelLiveState } from '../types/ui';
+
+export interface PondCanvasV2Props {
+  act: ActId;
+  locationId: V2LocationId;
+  dreadTier: DreadTier;
+  pondFish: readonly PondFishEntity[];
+  fishingStage: FishingStage;
+  reelLive: V2ReelLiveState | null;
+  bossFight: BossFightState | null;
+  canCast: boolean;
+  onClickCast: (
+    bobberX: number,
+    bobberY: number,
+    spotBonus: boolean,
+    headSweetSpot: boolean,
+    targetedSpeciesId?: V2FishId,
+  ) => void;
+  onPointerDepthY?: (y: number | null) => void;
+}
+
+const SURFACE_RATIO = 0.25;
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+export function PondCanvasV2({
+  act,
+  locationId,
+  dreadTier,
+  pondFish,
+  fishingStage,
+  reelLive,
+  bossFight,
+  canCast,
+  onClickCast,
+  onPointerDepthY,
+}: PondCanvasV2Props) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hoverRef = useRef<{ x: number; y: number } | null>(null);
+
+  const propsRef = useRef({
+    act,
+    locationId,
+    dreadTier,
+    pondFish,
+    fishingStage,
+    reelLive,
+    bossFight,
+    canCast,
+  });
+  propsRef.current = {
+    act,
+    locationId,
+    dreadTier,
+    pondFish,
+    fishingStage,
+    reelLive,
+    bossFight,
+    canCast,
+  };
+
+  // Sync pixel backing resolution to container size
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const canvas = canvasRef.current;
+    if (!wrap || !canvas) return;
+
+    const resize = () => {
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      const targetW = Math.max(320, Math.round(rect.width / 2));
+      const targetH = Math.max(160, Math.round(rect.height / 2));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    };
+
+    resize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(resize);
+      observer.observe(wrap);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+
+  // Main animation loop calling renderPondV2 + crisp pixel targeting/jig ripples
+  useEffect(() => {
+    let rafId = 0;
+    const draw = (nowMs: number) => {
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (canvas && ctx) {
+        const cur = propsRef.current;
+        const t = nowMs / 1000;
+        const stage = cur.fishingStage;
+
+        const fishList: PondV2Fish[] = cur.pondFish.map((f) => ({
+          speciesId: f.speciesId,
+          x: f.x,
+          y: f.y,
+          dir: f.dir,
+          size: Math.max(16, canvas.height * 0.11 * f.size),
+        }));
+
+        let bobber: { x: number; y: number } | null = null;
+        let hookedFishId: V2FishId | undefined;
+        let championId: ChampionId | undefined;
+        let waitJig: { bobberOffset: { dx: number; dy: number } } | undefined;
+
+        if (stage.kind === 'casting' || stage.kind === 'waiting' || stage.kind === 'bite') {
+          bobber = { x: stage.tx.bobberX, y: stage.tx.bobberY };
+          if (stage.kind === 'waiting') {
+            waitJig = { bobberOffset: stage.jig.bobberOffset };
+          }
+        } else if (stage.kind === 'reeling') {
+          bobber = { x: stage.tx.bobberX, y: stage.tx.bobberY };
+          hookedFishId = stage.tx.castFish?.species.id ?? stage.tx.targetedSpeciesId;
+          if (stage.tx.castFish?.isChampion && cur.bossFight) {
+            championId = (cur.bossFight.miniBossId ?? cur.bossFight.bossId) as ChampionId;
+          }
+        }
+
+        const renderState: PondV2RenderState = {
+          act: cur.act,
+          locationId: cur.locationId,
+          dreadTier: cur.dreadTier,
+          fish: fishList,
+          bobber,
+          reel: stage.kind === 'reeling' ? cur.reelLive : null,
+          hookedFishId,
+          championId,
+          waitJig,
+        };
+
+        renderPondV2(ctx, renderState, t);
+
+        const w = canvas.width;
+        const h = canvas.height;
+        const surfaceY = Math.round(h * SURFACE_RATIO);
+
+        // Wait jigging ripple rings converging onto bobber
+        if (stage.kind === 'waiting' && bobber) {
+          const { jig } = stage;
+          const bx = Math.round(clamp(bobber.x + jig.bobberOffset.dx * 0.005, 0.05, 0.95) * w);
+          const by = Math.round(Math.max(surfaceY + 4, clamp(bobber.y + jig.bobberOffset.dy * 0.005, SURFACE_RATIO + 0.03, 0.94) * h));
+          const distMs = jig.nextPulseAtMs - jig.elapsedMs;
+          const ratio = clamp(distMs / Math.max(1, jig.pulseIntervalMs), 0, 1);
+          const inWindow = Math.abs(distMs) <= jig.pulseWindowMs / 2;
+
+          ctx.save();
+          ctx.strokeStyle = inWindow ? '#7ef9e8' : '#f0b824';
+          ctx.lineWidth = inWindow ? 2 : 1;
+          const rx = Math.round(6 + ratio * 24);
+          const ry = Math.round(3 + ratio * 11);
+          ctx.beginPath();
+          ctx.ellipse(bx, by + 2, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Inner sweet target ring
+          ctx.strokeStyle = inWindow ? '#ffffff' : 'rgba(126, 249, 232, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(bx, by + 2, 7, 3.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Bite splash indicator
+        if (stage.kind === 'bite' && bobber) {
+          const bx = Math.round(bobber.x * w);
+          const by = Math.round(Math.max(surfaceY + 4, bobber.y * h));
+          ctx.save();
+          ctx.fillStyle = '#fff3bb';
+          for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4 + t * 4;
+            const r = 8 + (Math.floor(t * 16) % 5);
+            ctx.fillRect(Math.round(bx + Math.cos(a) * r), Math.round(by + Math.sin(a) * r * 0.6), 2, 2);
+          }
+          ctx.restore();
+        }
+
+        // Idle cast reticle
+        if (stage.kind === 'idle' && cur.canCast && hoverRef.current) {
+          const hx = Math.round(hoverRef.current.x * w);
+          const hy = Math.round(Math.max(surfaceY + 4, hoverRef.current.y * h));
+          ctx.save();
+          ctx.fillStyle = '#f0b824';
+          ctx.fillRect(hx - 6, hy, 4, 1);
+          ctx.fillRect(hx + 3, hy, 4, 1);
+          ctx.fillRect(hx, hy - 6, 1, 4);
+          ctx.fillRect(hx, hy + 3, 1, 4);
+          ctx.restore();
+        }
+      }
+
+      rafId = window.requestAnimationFrame(draw);
+    };
+
+    rafId = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  const toNormalized = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0.06, 0.94);
+    const y = clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0.04, 0.94);
+    return { x, y };
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const pos = toNormalized(e);
+    hoverRef.current = pos;
+
+    if (fishingStage.kind === 'reeling' && onPointerDepthY) {
+      const waterNorm = clamp((pos.y - SURFACE_RATIO) / (1 - SURFACE_RATIO), 0.12, 0.88);
+      onPointerDepthY(waterNorm);
+    }
+  };
+
+  const handlePointerLeave = () => {
+    hoverRef.current = null;
+    if (onPointerDepthY) onPointerDepthY(null);
+  };
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 || !canCast || fishingStage.kind !== 'idle') return;
+    const pos = toNormalized(e);
+    const bobberY = clamp(pos.y, SURFACE_RATIO + 0.04, 0.92);
+
+    let spotBonus = false;
+    let headSweetSpot = false;
+    let targetedSpeciesId: V2FishId | undefined;
+    let bestDist = Infinity;
+
+    for (const fish of pondFish) {
+      const dx = pos.x - fish.x;
+      const dy = bobberY - fish.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 0.12 && dist < bestDist) {
+        bestDist = dist;
+        spotBonus = true;
+        targetedSpeciesId = fish.speciesId;
+        const headX = fish.x + fish.dir * 0.055;
+        if (Math.hypot(pos.x - headX, bobberY - fish.y) < 0.06) {
+          headSweetSpot = true;
+        }
+      }
+    }
+
+    onClickCast(pos.x, bobberY, spotBonus, headSweetSpot, targetedSpeciesId);
+  };
+
+  return (
+    <div ref={wrapRef} className="v2-pond-wrap" data-testid="v2-pond-canvas-wrap">
+      <canvas
+        ref={canvasRef}
+        className={`v2-pond-canvas ${canCast && fishingStage.kind === 'idle' ? 'castable' : ''}`}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        onPointerDown={handlePointerDown}
+      />
+    </div>
+  );
+}
