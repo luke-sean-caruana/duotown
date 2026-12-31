@@ -38,8 +38,8 @@ interface ComboSpec {
 const COMBO_SPECS: ComboSpec[] = [
   {
     id: 'pair',
-    name: 'Pair',
-    rule: 'Same species as another catch in this blind',
+    name: 'Twin Catch',
+    rule: 'Same species as another catch in this round',
     scoreBonus: 15,
     multBonus: 1,
   },

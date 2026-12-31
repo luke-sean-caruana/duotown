@@ -2251,7 +2251,7 @@ export default function App() {
                               marginRight: '0.25rem',
                             }}
                           >
-                            Cast Bet
+                            Cast Tier
                           </span>
                           {([1, 2, 3] as CastTier[]).map((tier) => {
                             const cost = getCastTierCost(tier, currentRod.id);

@@ -144,7 +144,7 @@ export const RELIC_ROD_LIST: RelicRodDef[] = [
     rarity: 'epic',
     price: 12,
     upside: '+2 Score per Sweet Streak (max +12) & up to +$2',
-    tradeoff: 'Snapping the line ends the Blind',
+    tradeoff: 'Snapping the line ends the round',
     shortDesc: 'Steady pay for perfect rhythm, ruin if you snap.',
     startingMoney: 4,
     startingPearls: 3,

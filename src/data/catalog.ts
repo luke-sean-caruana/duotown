@@ -14,13 +14,13 @@ export const BAIT_LIST: BaitDef[] = [
   { id: 'bloodworm', name: 'Bloodworm', rarity: 'common', price: 3, targetable: 'cast', shortDesc: 'Next cast hooks a Rare or better fish' },
   { id: 'lead_sinker', name: 'Lead Sinker', rarity: 'common', price: 2, targetable: 'cast', shortDesc: 'Next fish weighs 60% more' },
   { id: 'turbo_reel', name: 'Turbo Reel', rarity: 'common', price: 2, targetable: 'cast', shortDesc: 'Next reel is faster with a wider sweet zone' },
-  { id: 'lucky_chum', name: 'Lucky Chum', rarity: 'common', price: 2, targetable: 'instant', shortDesc: '+2 Chum this blind' },
+  { id: 'lucky_chum', name: 'Lucky Chum', rarity: 'common', price: 2, targetable: 'instant', shortDesc: '+2 Chum this round' },
   { id: 'echo_sonar', name: 'Echo Sonar', rarity: 'uncommon', price: 3, targetable: 'cast', shortDesc: 'Next fish has double base Score' },
   { id: 'midas_hook', name: 'Midas Hook', rarity: 'uncommon', price: 4, targetable: 'instant', shortDesc: 'Doubles your money (max +$15)' },
   { id: 'tide_pearl', name: 'Tide Pearl', rarity: 'uncommon', price: 4, targetable: 'instant', shortDesc: '+3 Pearls banked for Gacha' },
   { id: 'prism_scale', name: 'Prism Scale', rarity: 'rare', price: 4, targetable: 'cast', shortDesc: 'Next fish is Polychrome' },
   { id: 'clone_jar', name: 'Clone Jar', rarity: 'epic', price: 6, targetable: 'lure', shortDesc: 'Copies a random Lure, or pays $8 if slots are full' },
-  { id: 'leviathan_scent', name: 'Leviathan Scent', rarity: 'epic', price: 6, targetable: 'instant', shortDesc: 'Big fish swarm for the whole blind' },
+  { id: 'leviathan_scent', name: 'Leviathan Scent', rarity: 'epic', price: 6, targetable: 'instant', shortDesc: 'Big fish swarm for the whole round' },
 ];
 
 export const BAIT_BY_ID = Object.fromEntries(BAIT_LIST.map((b) => [b.id, b])) as Record<BaitId, BaitDef>;

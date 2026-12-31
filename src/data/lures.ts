@@ -27,7 +27,7 @@ export const LURE_LIST: LureDef[] = [
   // Economy and gacha engines
   { id: 'golden_hook', name: 'Golden Hook', rarity: 'uncommon', price: 6, sellValue: 3, category: 'economy', shortDesc: '+$2 per catch' },
   { id: 'greedy_crab_pot', name: 'Greedy Crab Pot', rarity: 'common', price: 4, sellValue: 2, category: 'economy', shortDesc: '+$3 on Crustaceans' },
-  { id: 'chum_bucket', name: 'Chum Bucket', rarity: 'uncommon', price: 6, sellValue: 3, category: 'economy', shortDesc: '+1 Chum each blind. Catches pay $1 per Chum left (max $3)' },
+  { id: 'chum_bucket', name: 'Chum Bucket', rarity: 'uncommon', price: 6, sellValue: 3, category: 'economy', shortDesc: '+1 Chum each round. Catches pay $1 per Chum left (max $3)' },
   { id: 'tax_collector', name: 'Tax Collector', rarity: 'uncommon', price: 6, sellValue: 3, category: 'economy', shortDesc: '+$4 on Epic or better catches' },
   { id: 'pearl_diver', name: 'Pearl Diver', rarity: 'rare', price: 7, sellValue: 3, category: 'economy', shortDesc: '+1 Pearl on Uncommon or better catches' },
   { id: 'mythic_magnet', name: 'Mythic Magnet', rarity: 'epic', price: 9, sellValue: 4, category: 'economy', shortDesc: '+50% Rare+ luck. +1 Pearl on Rare or better catches' },
@@ -35,7 +35,7 @@ export const LURE_LIST: LureDef[] = [
   // Utility and risk
   { id: 'gamblers_dice', name: "Gambler's Dice", rarity: 'rare', price: 7, sellValue: 3, category: 'xmult', shortDesc: '1 in 3 chance of ×3 Mult, otherwise +20 Score' },
   { id: 'lucky_clover', name: 'Lucky Clover', rarity: 'rare', price: 7, sellValue: 3, category: 'utility', shortDesc: 'Doubles lucky chances. +15% edition chance' },
-  { id: 'snap_insurance', name: 'Snap Insurance', rarity: 'common', price: 4, sellValue: 2, category: 'utility', shortDesc: 'Saves 1 snapped line per blind' },
+  { id: 'snap_insurance', name: 'Snap Insurance', rarity: 'common', price: 4, sellValue: 2, category: 'utility', shortDesc: 'Saves 1 snapped line per round' },
   { id: 'schooling_net', name: 'Schooling Net', rarity: 'rare', price: 7, sellValue: 3, category: 'utility', shortDesc: 'Retriggers Shoreline and Reef fish, with their Foil or Holo bonus' },
   { id: 'bait_hoarder', name: 'Bait Hoarder', rarity: 'uncommon', price: 6, sellValue: 3, category: 'scaling', maxScalable: true, shortDesc: '+2 Mult per Bait held. Gains +3 Mult per Bait used' },
 ];
