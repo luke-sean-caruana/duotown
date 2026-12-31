@@ -24,6 +24,7 @@ const MASK_COLOR = 'rgba(5, 11, 18, 0.72)';
 const SPOTLIGHT_PAD = 6;
 const VIEWPORT_MARGIN = 16;
 const CARD_GAP = 14;
+// Used only until the first layout measurement
 const DEFAULT_CARD_WIDTH = 420;
 const DEFAULT_CARD_HEIGHT = 240;
 
@@ -261,7 +262,8 @@ export function TutorialOverlay({
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(updateCardSize);
-      ro.observe(el);
+      // Border-box so padding changes from font scaling are caught too
+      ro.observe(el, { box: 'border-box' });
     }
 
     return () => {
@@ -269,11 +271,13 @@ export function TutorialOverlay({
     };
   }, [step.id]);
 
-  const maxCardWidth = Math.min(430, Math.max(280, viewport.width - VIEWPORT_MARGIN * 2));
-  const effectiveCardW = Math.min(cardSize.width, maxCardWidth);
+  const effectiveCardW = Math.min(
+    cardSize.width,
+    viewport.width - VIEWPORT_MARGIN * 2,
+  );
   const effectiveCardH = Math.min(
     cardSize.height,
-    Math.max(120, viewport.height - VIEWPORT_MARGIN * 2),
+    viewport.height - VIEWPORT_MARGIN * 2,
   );
 
   const cardPos = computeCardPosition(
@@ -395,121 +399,128 @@ export function TutorialOverlay({
           position: 'fixed',
           left: cardPos.left,
           top: cardPos.top,
-          width: maxCardWidth,
+          width: `min(27rem, ${viewport.width - VIEWPORT_MARGIN * 2}px)`,
           maxHeight: viewport.height - VIEWPORT_MARGIN * 2,
-          padding: '16px 18px',
+          padding: '1rem 1.125rem',
           display: 'flex',
           flexDirection: 'column',
-          gap: 12,
+          gap: '0.75rem',
           pointerEvents: 'auto',
-          background: 'var(--bg-panel)',
         }}
       >
-        {/* Header: Step indicator + Skip */}
         <div
           style={{
+            flexShrink: 0,
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'baseline',
             justifyContent: 'space-between',
-            gap: 12,
+            gap: '0.75rem',
           }}
         >
-          <div
+          <h3
             className="font-display"
             style={{
-              fontSize: 11,
-              color: 'var(--text-muted)',
-              letterSpacing: '0.04em',
+              fontSize: '1.0625rem',
+              color: 'var(--text-main)',
+              lineHeight: 1.25,
             }}
           >
-            Step {stepIndex + 1} of {totalSteps}
-          </div>
-
-          <button
-            type="button"
-            className="pixel-btn"
-            onClick={onSkip}
+            {step.title}
+          </h3>
+          <span
             style={{
-              padding: '5px 10px',
-              fontSize: 11,
+              flexShrink: 0,
+              fontSize: '1.125rem',
               color: 'var(--text-muted)',
             }}
           >
-            Skip
-          </button>
+            {stepIndex + 1} of {totalSteps}
+          </span>
         </div>
 
-        {/* Title */}
-        <h3
-          className="font-display"
+        {/* Scrolls only when the viewport is too short; actions stay visible */}
+        <div
+          key={step.id}
+          className="pixel-scroll"
           style={{
-            fontSize: 16,
-            color: 'var(--gold)',
-            lineHeight: 1.25,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.75rem',
           }}
         >
-          {step.title}
-        </h3>
-
-        {/* Body Copy */}
-        <p
-          className="font-body"
-          style={{
-            fontSize: 21,
-            color: 'var(--text-main)',
-            lineHeight: 1.22,
-          }}
-        >
-          {step.body}
-        </p>
-
-        {/* Optional Keycap Chips */}
-        {step.keycaps && step.keycaps.length > 0 && (
-          <div
+          <p
+            className="font-body"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 8,
+              flexShrink: 0,
+              fontSize: '1.25rem',
+              color: 'var(--text-main)',
+              lineHeight: 1.22,
             }}
           >
-            {step.keycaps.map((cap) => (
-              <kbd
-                key={cap}
-                className="font-display"
-                style={{
-                  fontSize: 11,
-                  color: 'var(--gold)',
-                  background: 'var(--bg-panel-deep)',
-                  border: '2px solid var(--border-pixel-light)',
-                  boxShadow: 'inset 0 -2px 0 #070e16, 0 2px 0 #070e16',
-                  padding: '4px 9px',
-                  lineHeight: 1.1,
-                }}
-              >
-                {cap}
-              </kbd>
-            ))}
-          </div>
-        )}
+            {step.body}
+          </p>
 
-        {/* Footer Actions */}
+          {step.keycaps && step.keycaps.length > 0 && (
+            <div
+              style={{
+                flexShrink: 0,
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+              }}
+            >
+              {step.keycaps.map((cap) => (
+                <kbd
+                  key={cap}
+                  className="font-display pixel-surface"
+                  style={{
+                    fontSize: '0.75rem',
+                    color: 'var(--text-main)',
+                    padding: '0.25rem 0.5rem',
+                    lineHeight: 1.1,
+                  }}
+                >
+                  {cap}
+                </kbd>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div
           style={{
+            flexShrink: 0,
             display: 'flex',
             alignItems: 'center',
-            justifyContent: canGoBack ? 'space-between' : 'flex-end',
-            gap: 10,
-            paddingTop: 6,
-            borderTop: '2px solid var(--border-pixel-dark)',
+            flexWrap: 'wrap',
+            gap: '0.5rem',
           }}
         >
+          <button
+            type="button"
+            onClick={onSkip}
+            style={{
+              marginRight: 'auto',
+              padding: '0.5rem 0',
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              fontFamily: 'var(--font-body)',
+              fontSize: '1.125rem',
+              color: 'var(--text-muted)',
+              textDecoration: 'underline',
+            }}
+          >
+            Skip Tutorial
+          </button>
+
           {canGoBack && (
             <button
               type="button"
               className="pixel-btn"
               onClick={onBack}
-              style={{ padding: '10px 16px', fontSize: 12 }}
+              style={{ fontSize: '0.8125rem' }}
             >
               Back
             </button>
@@ -519,7 +530,7 @@ export function TutorialOverlay({
             type="button"
             className="pixel-btn pixel-btn-primary"
             onClick={onNext}
-            style={{ padding: '10px 20px', fontSize: 13 }}
+            style={{ fontSize: '0.8125rem' }}
           >
             {step.actionLabel ?? 'Next'}
           </button>

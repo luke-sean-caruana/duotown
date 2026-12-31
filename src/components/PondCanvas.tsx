@@ -839,7 +839,12 @@ export function PondCanvas(props: ExtendedPondCanvasProps) {
         height: '100%',
         objectFit: 'contain',
         imageRendering: 'pixelated',
-        cursor: props.subPhase === 'idle' ? 'crosshair' : props.subPhase === 'bite' ? 'pointer' : 'default',
+        cursor:
+          props.subPhase === 'idle'
+            ? 'crosshair'
+            : props.subPhase === 'bite' || props.subPhase === 'reeling'
+              ? 'pointer'
+              : 'default',
       }}
       onMouseMove={(e) => {
         hover.current = point(e);

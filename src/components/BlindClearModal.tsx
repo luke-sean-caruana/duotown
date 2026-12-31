@@ -7,229 +7,127 @@ export interface BlindClearModalProps {
   onContinue: () => void;
 }
 
+const HAIRLINE = '1px solid rgba(52, 78, 105, 0.45)';
+
+const ROW_STYLE = {
+  display: 'flex',
+  alignItems: 'baseline',
+  justifyContent: 'space-between',
+  gap: '1rem',
+  padding: '0.4rem 0',
+} as const;
+
 export function BlindClearModal({
   summary,
   hasBossReward,
   onContinue,
 }: BlindClearModalProps) {
+  const cashRows = [
+    { label: 'Base reward', amount: summary.baseReward },
+    { label: 'Interest', amount: summary.interestEarned },
+    { label: 'Unused casts', amount: summary.unusedCastBonus },
+  ].filter((row) => row.amount !== 0);
+
   return (
     <div
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Water Cleared"
+      aria-label={`${summary.blindName} cleared`}
     >
       <div
-        className="pixel-panel anim-banner-in"
+        className="pixel-panel pixel-scroll anim-banner-in"
         style={{
-          width: 'min(440px, 94vw)',
-          padding: '22px 24px',
+          width: 'min(24rem, 94vw)',
+          maxHeight: '90vh',
+          padding: '1.25rem 1.5rem',
           display: 'flex',
           flexDirection: 'column',
-          gap: 16,
+          gap: '1rem',
         }}
       >
-        {/* Header */}
-        <div style={{ textAlign: 'center' }}>
+        <div style={{ flexShrink: 0 }}>
           <h2
             className="font-display"
             style={{
-              fontSize: 22,
-              color: 'var(--emerald)',
-              letterSpacing: '0.03em',
+              fontSize: '1.375rem',
+              color: 'var(--text-main)',
+              lineHeight: 1.2,
             }}
           >
-            Water Cleared
+            {summary.blindName} cleared
           </h2>
-          <div style={{ fontSize: 19, color: 'var(--text-muted)', marginTop: 4 }}>
-            {summary.blindName}
-          </div>
+          <p
+            style={{
+              marginTop: '0.3rem',
+              fontSize: '1.25rem',
+              color: 'var(--text-muted)',
+            }}
+          >
+            Scored {summary.achievedScore.toLocaleString()} of{' '}
+            {summary.targetScore.toLocaleString()}
+          </p>
         </div>
 
-        {/* Target vs Achieved score */}
-        <div
+        <dl
           style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 12,
-            background: 'rgba(11, 22, 34, 0.72)',
-            padding: '10px 14px',
+            flexShrink: 0,
+            fontSize: '1.25rem',
+            fontVariantNumeric: 'tabular-nums',
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontSize: 15, color: 'var(--text-muted)' }}>Target score</span>
-            <span
-              className="font-display"
-              style={{
-                fontSize: 16,
-                color: 'var(--gold)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              {summary.targetScore.toLocaleString()}
-            </span>
-          </div>
+          {cashRows.map((row) => (
+            <div key={row.label} style={{ ...ROW_STYLE, borderBottom: HAIRLINE }}>
+              <dt style={{ color: 'var(--text-muted)' }}>{row.label}</dt>
+              <dd className="font-display" style={{ fontSize: '1rem' }}>
+                +${row.amount}
+              </dd>
+            </div>
+          ))}
 
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-              textAlign: 'right',
-            }}
-          >
-            <span style={{ fontSize: 15, color: 'var(--text-muted)' }}>Your score</span>
-            <span
+          <div style={{ ...ROW_STYLE, alignItems: 'center', paddingTop: '0.6rem' }}>
+            <dt>Cash earned</dt>
+            <dd
               className="font-display anim-step-pop"
               style={{
-                fontSize: 20,
-                color: 'var(--emerald)',
-                textShadow: '0 2px 0 rgba(0,0,0,0.55)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              {summary.achievedScore.toLocaleString()}
-            </span>
-          </div>
-        </div>
-
-        {/* Cash-Out Ledger */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'baseline',
-              paddingBottom: 6,
-              borderBottom: '1px solid rgba(52, 78, 105, 0.45)',
-            }}
-          >
-            <span style={{ fontSize: 19, color: 'var(--text-muted)' }}>Base reward</span>
-            <span
-              className="font-display"
-              style={{
-                fontSize: 15,
-                color: 'var(--gold)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              +${summary.baseReward}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'baseline',
-              paddingBottom: 6,
-              borderBottom: '1px solid rgba(52, 78, 105, 0.45)',
-            }}
-          >
-            <span style={{ fontSize: 19, color: 'var(--text-muted)' }}>Interest earned</span>
-            <span
-              className="font-display"
-              style={{
-                fontSize: 15,
-                color: summary.interestEarned > 0 ? 'var(--gold)' : 'var(--text-dim)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              +${summary.interestEarned}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'baseline',
-              paddingBottom: 6,
-              borderBottom: '1px solid rgba(52, 78, 105, 0.45)',
-            }}
-          >
-            <span style={{ fontSize: 19, color: 'var(--text-muted)' }}>Unused cast bonus</span>
-            <span
-              className="font-display"
-              style={{
-                fontSize: 15,
-                color: summary.unusedCastBonus > 0 ? 'var(--gold)' : 'var(--text-dim)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              +${summary.unusedCastBonus}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingBottom: 8,
-              borderBottom: '2px solid rgba(52, 78, 105, 0.7)',
-            }}
-          >
-            <span style={{ fontSize: 19, color: 'var(--text-muted)' }}>Pearls earned</span>
-            <span
-              className="font-display"
-              style={{
-                fontSize: 15,
-                color: summary.pearlsEarned > 0 ? 'var(--pearl)' : 'var(--text-dim)',
-                fontVariantNumeric: 'tabular-nums',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <PixelSprite id="ui_pearl" size={16} />+{summary.pearlsEarned}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '8px 10px',
-              background: 'rgba(255, 195, 18, 0.12)',
-              border: '2px solid rgba(255, 195, 18, 0.45)',
-            }}
-          >
-            <span className="font-display" style={{ fontSize: 14, color: 'var(--text-main)' }}>
-              Total cash earned
-            </span>
-            <span
-              className="font-display anim-step-pop"
-              style={{
-                fontSize: 24,
+                gap: '0.4rem',
+                fontSize: '1.625rem',
                 color: 'var(--gold)',
-                textShadow: '0 3px 0 rgba(0,0,0,0.55)',
-                fontVariantNumeric: 'tabular-nums',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
               }}
             >
               <PixelSprite id="ui_coin" size={20} />
               +${summary.totalMoneyEarned}
-            </span>
+            </dd>
           </div>
-        </div>
 
-        {/* Single primary CTA */}
+          {summary.pearlsEarned > 0 && (
+            <div style={{ ...ROW_STYLE, alignItems: 'center' }}>
+              <dt>Pearls earned</dt>
+              <dd
+                className="font-display"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  fontSize: '1.125rem',
+                  color: 'var(--pearl)',
+                }}
+              >
+                <PixelSprite id="ui_pearl" size={16} />+{summary.pearlsEarned}
+              </dd>
+            </div>
+          )}
+        </dl>
+
         <button
           type="button"
-          className={`pixel-btn ${hasBossReward ? 'pixel-btn-gold' : 'pixel-btn-primary'}`}
+          className="pixel-btn pixel-btn-primary"
           onClick={onContinue}
-          style={{
-            width: '100%',
-            padding: '12px 16px',
-            fontSize: 14,
-            textTransform: 'none',
-          }}
+          style={{ flexShrink: 0, width: '100%', fontSize: '0.875rem' }}
         >
-          {hasBossReward ? 'Claim Boss Trophy' : 'Visit Harbor Dock'}
+          {hasBossReward ? 'Choose Boss Reward' : 'Visit Harbor Dock'}
         </button>
       </div>
     </div>

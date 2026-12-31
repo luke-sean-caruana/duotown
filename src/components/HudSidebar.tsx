@@ -39,6 +39,8 @@ const WATER_COLORS: Record<WaterType, { bg: string; text: string }> = {
   abyssal: { bg: 'rgba(197, 108, 240, 0.2)', text: '#ddb0ff' },
 };
 
+const HAIRLINE = '1px solid rgba(52, 78, 105, 0.48)';
+
 function formatMult(mult: number): string {
   if (Number.isInteger(mult)) return String(mult);
   return mult.toFixed(1).replace(/\.0$/, '');
@@ -52,7 +54,6 @@ export function HudSidebar({
   activeRelicRodId,
   liveScore,
   liveMult,
-  crtEnabled,
   sfxMuted,
   bgmMuted,
   unlockedBadgesCount,
@@ -63,7 +64,6 @@ export function HudSidebar({
   onOpenHandbook,
   onOpenAchievements,
   onOpenHotkeys,
-  onToggleCrt,
   onToggleSfx,
   onToggleBgm,
   onQuitToTitle,
@@ -95,28 +95,28 @@ export function HudSidebar({
       style={{
         width: '100%',
         height: '100%',
-        padding: '10px 12px',
+        padding: '0.6rem 0.7rem',
         display: 'flex',
         flexDirection: 'column',
-        gap: 8,
+        gap: '0.5rem',
         overflow: 'hidden',
         position: 'relative',
       }}
     >
       {/* Header: Tide / Endless + Location */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.18rem', flexShrink: 0 }}>
         <div
           style={{
             display: 'flex',
             alignItems: 'baseline',
             justifyContent: 'space-between',
-            gap: 6,
+            gap: '0.35rem',
           }}
         >
           <span
             className="font-display"
             style={{
-              fontSize: 15,
+              fontSize: '0.92rem',
               color: run.endless ? 'var(--pearl)' : 'var(--gold)',
               letterSpacing: '0.02em',
             }}
@@ -126,7 +126,7 @@ export function HudSidebar({
           {activeBlind && (
             <span
               style={{
-                fontSize: 16,
+                fontSize: '0.95rem',
                 color: 'var(--text-muted)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
@@ -143,12 +143,12 @@ export function HudSidebar({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 6,
+            gap: '0.35rem',
           }}
         >
           <span
             style={{
-              fontSize: 19,
+              fontSize: '1.12rem',
               color: locationPicked ? 'var(--text-main)' : 'var(--text-muted)',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
@@ -160,8 +160,8 @@ export function HudSidebar({
           {locationPicked && (
             <span
               style={{
-                fontSize: 14,
-                padding: '1px 6px',
+                fontSize: '0.82rem',
+                padding: '0.06rem 0.35rem',
                 background: waterStyle.bg,
                 color: waterStyle.text,
                 flexShrink: 0,
@@ -173,508 +173,538 @@ export function HudSidebar({
         </div>
       </div>
 
-      {/* Active Rival Boss card */}
-      {boss && bossRule && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '6px 8px',
-            background: 'rgba(166, 30, 43, 0.22)',
-            border: '2px solid var(--mult-red-dark)',
-          }}
-        >
-          <div style={{ flexShrink: 0, lineHeight: 0 }}>
-            <ExpansionSprite id={boss.portraitId} size={44} alt={boss.name} />
-          </div>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div
-              className="font-display"
-              style={{
-                fontSize: 11,
-                color: '#ff9aa4',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {boss.name}
-            </div>
-            <div style={{ fontSize: 15, color: 'var(--text-main)', lineHeight: 1.1 }}>
-              {bossRule.name}
-            </div>
-            <div style={{ fontSize: 14, color: '#ffd0d4', lineHeight: 1.1, marginTop: 1 }}>
-              {bossRule.shortDesc}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Target Goal & Round Score */}
+      {/* Scrollable middle body (only scrolls if needed at XL scale on short screens) */}
       <div
+        className="pixel-scroll"
         style={{
-          borderTop: '1px solid rgba(52, 78, 105, 0.55)',
-          paddingTop: 7,
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
-          gap: 4,
+          gap: '0.5rem',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span style={{ fontSize: 16, color: 'var(--text-muted)' }}>Goal</span>
-          <span
-            className="font-display"
-            style={{ fontSize: 14, color: 'var(--gold)', fontVariantNumeric: 'tabular-nums' }}
-          >
-            {run.targetScore.toLocaleString()}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span style={{ fontSize: 16, color: 'var(--text-muted)' }}>Round score</span>
-          <span
-            className="font-display"
-            style={{
-              fontSize: 15,
-              color: goalCleared ? 'var(--emerald)' : 'var(--text-main)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {run.roundScore.toLocaleString()}
-          </span>
-        </div>
-
-        <div
-          aria-label={`Round progress ${progressPct}%`}
-          style={{
-            height: 10,
-            background: 'var(--bg-panel-deep)',
-            border: '2px solid var(--border-pixel-dark)',
-            overflow: 'hidden',
-            marginTop: 2,
-          }}
-        >
+        {/* Active Rival Boss card */}
+        {boss && bossRule && (
           <div
-            style={{
-              width: `${progressPct}%`,
-              height: '100%',
-              background: goalCleared ? 'var(--emerald)' : 'var(--score-blue)',
-              transition: 'width 180ms ease',
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Balatro Score x Mult readout */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-        }}
-      >
-        <div
-          className="score-chip"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            padding: '5px 6px',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ fontSize: 9, opacity: 0.92, letterSpacing: '0.04em' }}>Score</div>
-          <div
-            style={{
-              fontSize: 15,
-              marginTop: 2,
-              fontVariantNumeric: 'tabular-nums',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {Math.round(liveScore).toLocaleString()}
-          </div>
-        </div>
-
-        <span
-          className="font-display"
-          aria-hidden="true"
-          style={{ fontSize: 15, color: 'var(--text-muted)', flexShrink: 0 }}
-        >
-          ×
-        </span>
-
-        <div
-          className="mult-chip"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            padding: '5px 6px',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ fontSize: 9, opacity: 0.92, letterSpacing: '0.04em' }}>Mult</div>
-          <div
-            style={{
-              fontSize: 15,
-              marginTop: 2,
-              fontVariantNumeric: 'tabular-nums',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {formatMult(liveMult)}
-          </div>
-        </div>
-      </div>
-
-      {/* 2x2 Resource grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 6,
-        }}
-      >
-        <div
-          style={{
-            background: 'rgba(11, 22, 34, 0.68)',
-            padding: '6px 8px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-          }}
-        >
-          <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Casts</span>
-          <span
-            className="font-display"
-            style={{
-              fontSize: 15,
-              color: run.castsRemaining <= 1 ? 'var(--mult-red)' : 'var(--score-blue)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {run.castsRemaining}/{run.maxCasts}
-          </span>
-        </div>
-
-        <div
-          style={{
-            background: 'rgba(11, 22, 34, 0.68)',
-            padding: '6px 8px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-          }}
-        >
-          <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Chum</span>
-          <span
-            className="font-display"
-            style={{
-              fontSize: 15,
-              color: run.chumRemaining > 0 ? 'var(--emerald)' : 'var(--text-dim)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {run.chumRemaining}/{run.maxChum}
-          </span>
-        </div>
-
-        <div
-          style={{
-            background: 'rgba(11, 22, 34, 0.68)',
-            padding: '6px 8px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Cash</span>
-            <span
-              style={{
-                fontSize: 13,
-                color: nextInterest > 0 ? '#e8c468' : 'var(--text-muted)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-              title={`Next interest: +$${nextInterest} (cap $${interestCap})`}
-            >
-              +${nextInterest}
-            </span>
-          </div>
-          <span
-            className="font-display"
-            style={{
-              fontSize: 15,
-              color: 'var(--gold)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            ${run.money}
-          </span>
-        </div>
-
-        <div
-          style={{
-            background: 'rgba(11, 22, 34, 0.68)',
-            padding: '6px 8px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-          }}
-        >
-          <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Pearls</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <PixelSprite id="ui_pearl" size={16} />
-            <span
-              className="font-display"
-              style={{
-                fontSize: 15,
-                color: 'var(--pearl)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              {run.pearls}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Active Gear: Rod & Hat */}
-      <div
-        style={{
-          borderTop: '1px solid rgba(52, 78, 105, 0.55)',
-          paddingTop: 6,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 4,
-          position: 'relative',
-        }}
-      >
-        <div
-          tabIndex={0}
-          onMouseEnter={() => setHoveredGear('rod')}
-          onMouseLeave={() => setHoveredGear((prev) => (prev === 'rod' ? null : prev))}
-          onFocus={() => setHoveredGear('rod')}
-          onBlur={() => setHoveredGear((prev) => (prev === 'rod' ? null : prev))}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            cursor: 'default',
-          }}
-        >
-          {relicRod ? (
-            <ExpansionSprite id={relicRod.id} size={20} alt={relicRod.name} />
-          ) : (
-            <PixelSprite id={baseRod.spriteId} size={20} alt={baseRod.name} />
-          )}
-          <span style={{ fontSize: 14, color: 'var(--text-muted)', flexShrink: 0 }}>Rod</span>
-          <span
-            style={{
-              fontSize: 17,
-              color: relicRod ? 'var(--gold)' : 'var(--text-main)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {relicRod ? relicRod.name : baseRod.name}
-          </span>
-        </div>
-
-        {hat && (
-          <div
-            tabIndex={0}
-            onMouseEnter={() => setHoveredGear('hat')}
-            onMouseLeave={() => setHoveredGear((prev) => (prev === 'hat' ? null : prev))}
-            onFocus={() => setHoveredGear('hat')}
-            onBlur={() => setHoveredGear((prev) => (prev === 'hat' ? null : prev))}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
+              gap: '0.45rem',
+              padding: '0.38rem 0.48rem',
+              background: 'rgba(166, 30, 43, 0.22)',
+              border: '1px solid rgba(201, 42, 56, 0.55)',
+            }}
+          >
+            <div style={{ flexShrink: 0, lineHeight: 0 }}>
+              <ExpansionSprite id={boss.portraitId} size={40} alt={boss.name} />
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                className="font-display"
+                style={{
+                  fontSize: '0.68rem',
+                  color: '#ff9aa4',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {boss.name}
+              </div>
+              <div style={{ fontSize: '0.92rem', color: 'var(--text-main)', lineHeight: 1.1 }}>
+                {bossRule.name}
+              </div>
+              <div
+                style={{
+                  fontSize: '0.84rem',
+                  color: '#ffd0d4',
+                  lineHeight: 1.1,
+                  marginTop: '0.08rem',
+                }}
+              >
+                {bossRule.shortDesc}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Target Goal & Round Score */}
+        <div
+          style={{
+            borderTop: HAIRLINE,
+            paddingTop: '0.42rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.24rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <span style={{ fontSize: '0.95rem', color: 'var(--text-muted)' }}>Goal</span>
+            <span
+              className="font-display"
+              style={{
+                fontSize: '0.86rem',
+                color: 'var(--gold)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {run.targetScore.toLocaleString()}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <span style={{ fontSize: '0.95rem', color: 'var(--text-muted)' }}>Round score</span>
+            <span
+              className="font-display"
+              style={{
+                fontSize: '0.92rem',
+                color: goalCleared ? 'var(--emerald)' : 'var(--text-main)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {run.roundScore.toLocaleString()}
+            </span>
+          </div>
+
+          <div
+            aria-label={`Round progress ${progressPct}%`}
+            className="pixel-surface"
+            style={{
+              height: '0.55rem',
+              overflow: 'hidden',
+              marginTop: '0.12rem',
+            }}
+          >
+            <div
+              style={{
+                width: `${progressPct}%`,
+                height: '100%',
+                background: goalCleared ? 'var(--emerald)' : 'var(--score-blue)',
+                transition: 'width 180ms ease',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Balatro Score x Mult readout */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.35rem',
+          }}
+        >
+          <div
+            className="score-chip"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: '0.32rem 0.35rem',
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: '0.56rem', opacity: 0.92, letterSpacing: '0.04em' }}>
+              Score
+            </div>
+            <div
+              style={{
+                fontSize: '0.92rem',
+                marginTop: '0.12rem',
+                fontVariantNumeric: 'tabular-nums',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {Math.round(liveScore).toLocaleString()}
+            </div>
+          </div>
+
+          <span
+            className="font-display"
+            aria-hidden="true"
+            style={{ fontSize: '0.9rem', color: 'var(--text-muted)', flexShrink: 0 }}
+          >
+            ×
+          </span>
+
+          <div
+            className="mult-chip"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: '0.32rem 0.35rem',
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: '0.56rem', opacity: 0.92, letterSpacing: '0.04em' }}>
+              Mult
+            </div>
+            <div
+              style={{
+                fontSize: '0.92rem',
+                marginTop: '0.12rem',
+                fontVariantNumeric: 'tabular-nums',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {formatMult(liveMult)}
+            </div>
+          </div>
+        </div>
+
+        {/* 2x2 Resource grid */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '0.35rem',
+          }}
+        >
+          <div
+            className="pixel-surface"
+            style={{
+              padding: '0.34rem 0.48rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.1rem',
+            }}
+          >
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Casts</span>
+            <span
+              className="font-display"
+              style={{
+                fontSize: '0.9rem',
+                color: run.castsRemaining <= 1 ? 'var(--mult-red)' : 'var(--score-blue)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {run.castsRemaining}/{run.maxCasts}
+            </span>
+          </div>
+
+          <div
+            className="pixel-surface"
+            style={{
+              padding: '0.34rem 0.48rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.1rem',
+            }}
+          >
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Chum</span>
+            <span
+              className="font-display"
+              style={{
+                fontSize: '0.9rem',
+                color: run.chumRemaining > 0 ? 'var(--emerald)' : 'var(--text-dim)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {run.chumRemaining}/{run.maxChum}
+            </span>
+          </div>
+
+          <div
+            className="pixel-surface"
+            style={{
+              padding: '0.34rem 0.48rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.1rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Cash</span>
+              <span
+                style={{
+                  fontSize: '0.78rem',
+                  color: nextInterest > 0 ? '#e8c468' : 'var(--text-dim)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+                title={`Next interest: +$${nextInterest} (cap $${interestCap})`}
+              >
+                +${nextInterest}
+              </span>
+            </div>
+            <span
+              className="font-display"
+              style={{
+                fontSize: '0.9rem',
+                color: 'var(--gold)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              ${run.money}
+            </span>
+          </div>
+
+          <div
+            className="pixel-surface"
+            style={{
+              padding: '0.34rem 0.48rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.1rem',
+            }}
+          >
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Pearls</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+              <PixelSprite id="ui_pearl" size={16} />
+              <span
+                className="font-display"
+                style={{
+                  fontSize: '0.9rem',
+                  color: 'var(--pearl)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {run.pearls}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Active Gear: Rod & Hat */}
+        <div
+          style={{
+            borderTop: HAIRLINE,
+            paddingTop: '0.38rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.24rem',
+            position: 'relative',
+          }}
+        >
+          <div
+            tabIndex={0}
+            onMouseEnter={() => setHoveredGear('rod')}
+            onMouseLeave={() => setHoveredGear((prev) => (prev === 'rod' ? null : prev))}
+            onFocus={() => setHoveredGear('rod')}
+            onBlur={() => setHoveredGear((prev) => (prev === 'rod' ? null : prev))}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.35rem',
               cursor: 'default',
             }}
           >
-            <ExpansionSprite id={hat.id} size={20} alt={hat.name} />
-            <span style={{ fontSize: 14, color: 'var(--text-muted)', flexShrink: 0 }}>Hat</span>
+            {relicRod ? (
+              <ExpansionSprite id={relicRod.id} size={20} alt={relicRod.name} />
+            ) : (
+              <PixelSprite id={baseRod.spriteId} size={20} alt={baseRod.name} />
+            )}
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+              Rod
+            </span>
             <span
               style={{
-                fontSize: 17,
-                color: 'var(--text-main)',
+                fontSize: '1rem',
+                color: relicRod ? 'var(--gold)' : 'var(--text-main)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               }}
             >
-              {hat.name}
+              {relicRod ? relicRod.name : baseRod.name}
             </span>
           </div>
-        )}
 
-        {hoveredGear === 'rod' && (
-          <div
-            className="pixel-panel"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 'calc(100% + 4px)',
-              padding: '7px 9px',
-              zIndex: 60,
-              pointerEvents: 'none',
-            }}
-          >
-            <div className="font-display" style={{ fontSize: 11, color: 'var(--gold)' }}>
-              {relicRod ? relicRod.name : baseRod.name}
-            </div>
-            {relicRod ? (
-              <>
-                <div style={{ fontSize: 15, color: 'var(--emerald)', marginTop: 2 }}>
-                  {relicRod.upside}
-                </div>
-                <div style={{ fontSize: 15, color: '#ff9aa4', marginTop: 1 }}>
-                  {relicRod.tradeoff}
-                </div>
-              </>
-            ) : (
-              <div style={{ fontSize: 15, color: 'var(--text-muted)', marginTop: 2 }}>
-                {baseRod.shortDesc}
-              </div>
-            )}
-          </div>
-        )}
-
-        {hoveredGear === 'hat' && hat && (
-          <div
-            className="pixel-panel"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 'calc(100% + 4px)',
-              padding: '7px 9px',
-              zIndex: 60,
-              pointerEvents: 'none',
-            }}
-          >
-            <div className="font-display" style={{ fontSize: 11, color: 'var(--text-main)' }}>
-              {hat.name}
-            </div>
-            <div style={{ fontSize: 15, color: 'var(--emerald)', marginTop: 2 }}>
-              {hat.upside}
-            </div>
-            <div style={{ fontSize: 15, color: '#ff9aa4', marginTop: 1 }}>
-              {hat.tradeoff}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Livewell mini row (up to 6 catches) */}
-      <div
-        style={{
-          borderTop: '1px solid rgba(52, 78, 105, 0.55)',
-          paddingTop: 6,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 5,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span style={{ fontSize: 15, color: 'var(--text-muted)' }}>Livewell</span>
-          <span
-            style={{
-              fontSize: 14,
-              color: 'var(--text-muted)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {run.livewell.length} caught
-          </span>
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(6, 1fr)',
-            gap: 4,
-          }}
-        >
-          {Array.from({ length: 6 }).map((_, idx) => {
-            const fish = recentLivewell[idx];
-            return (
-              <div
-                key={fish ? fish.uid : `empty-${idx}`}
-                title={
-                  fish
-                    ? `${fish.name} (${fish.weightKg.toFixed(1)} kg, ${fish.scoreValue.toLocaleString()} pts)`
-                    : 'Empty livewell slot'
-                }
+          {hat && (
+            <div
+              tabIndex={0}
+              onMouseEnter={() => setHoveredGear('hat')}
+              onMouseLeave={() => setHoveredGear((prev) => (prev === 'hat' ? null : prev))}
+              onFocus={() => setHoveredGear('hat')}
+              onBlur={() => setHoveredGear((prev) => (prev === 'hat' ? null : prev))}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                cursor: 'default',
+              }}
+            >
+              <ExpansionSprite id={hat.id} size={20} alt={hat.name} />
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                Hat
+              </span>
+              <span
                 style={{
-                  height: 36,
-                  background: 'rgba(11, 22, 34, 0.72)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+                  fontSize: '1rem',
+                  color: 'var(--text-main)',
+                  whiteSpace: 'nowrap',
                   overflow: 'hidden',
+                  textOverflow: 'ellipsis',
                 }}
               >
-                {fish ? (
-                  <PixelSprite
-                    id={fish.speciesId}
-                    size={30}
-                    edition={fish.edition}
-                    alt={fish.name}
-                  />
-                ) : null}
+                {hat.name}
+              </span>
+            </div>
+          )}
+
+          {hoveredGear === 'rod' && (
+            <div
+              className="pixel-panel"
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 'calc(100% + 0.25rem)',
+                padding: '0.45rem 0.55rem',
+                zIndex: 60,
+                pointerEvents: 'none',
+              }}
+            >
+              <div className="font-display" style={{ fontSize: '0.68rem', color: 'var(--gold)' }}>
+                {relicRod ? relicRod.name : baseRod.name}
               </div>
-            );
-          })}
+              {relicRod ? (
+                <>
+                  <div style={{ fontSize: '0.9rem', color: 'var(--emerald)', marginTop: '0.15rem' }}>
+                    {relicRod.upside}
+                  </div>
+                  <div style={{ fontSize: '0.9rem', color: '#ff9aa4', marginTop: '0.1rem' }}>
+                    {relicRod.tradeoff}
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                  {baseRod.shortDesc}
+                </div>
+              )}
+            </div>
+          )}
+
+          {hoveredGear === 'hat' && hat && (
+            <div
+              className="pixel-panel"
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 'calc(100% + 0.25rem)',
+                padding: '0.45rem 0.55rem',
+                zIndex: 60,
+                pointerEvents: 'none',
+              }}
+            >
+              <div className="font-display" style={{ fontSize: '0.68rem', color: 'var(--text-main)' }}>
+                {hat.name}
+              </div>
+              <div style={{ fontSize: '0.9rem', color: 'var(--emerald)', marginTop: '0.15rem' }}>
+                {hat.upside}
+              </div>
+              <div style={{ fontSize: '0.9rem', color: '#ff9aa4', marginTop: '0.1rem' }}>
+                {hat.tradeoff}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Livewell mini row (up to 6 catches) */}
+        <div
+          style={{
+            borderTop: HAIRLINE,
+            paddingTop: '0.38rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.28rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>Livewell</span>
+            <span
+              style={{
+                fontSize: '0.82rem',
+                color: 'var(--text-muted)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {run.livewell.length} caught
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(6, 1fr)',
+              gap: '0.25rem',
+            }}
+          >
+            {Array.from({ length: 6 }).map((_, idx) => {
+              const fish = recentLivewell[idx];
+              return (
+                <div
+                  key={fish ? fish.uid : `empty-${idx}`}
+                  className="pixel-surface"
+                  title={
+                    fish
+                      ? `${fish.name} (${fish.weightKg.toFixed(1)} kg, ${fish.scoreValue.toLocaleString()} pts)`
+                      : undefined
+                  }
+                  style={{
+                    height: '2.1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {fish ? (
+                    <PixelSprite
+                      id={fish.speciesId}
+                      size={28}
+                      edition={fish.edition}
+                      alt={fish.name}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Bottom compact buttons & toggles */}
+      {/* Bottom 2-row compact menu (always visible) */}
       <div
         style={{
-          marginTop: 'auto',
-          borderTop: '1px solid rgba(52, 78, 105, 0.55)',
-          paddingTop: 8,
+          flexShrink: 0,
+          borderTop: HAIRLINE,
+          paddingTop: '0.45rem',
           display: 'flex',
           flexDirection: 'column',
-          gap: 6,
+          gap: '0.35rem',
         }}
       >
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',
-            gap: 6,
+            gap: '0.32rem',
           }}
         >
           <button
             type="button"
             className="pixel-btn"
+            title={`Aquarium (${collectionCount}/30)`}
             onClick={onOpenAquarium}
             style={{
-              padding: '6px 6px',
-              fontSize: 10,
-              textTransform: 'none',
+              padding: '0.36rem 0.35rem',
+              fontSize: '0.62rem',
               whiteSpace: 'nowrap',
             }}
           >
-            Aquarium ({collectionCount}/30)
+            Aquarium
           </button>
           <button
             type="button"
             className="pixel-btn"
             onClick={onOpenLocker}
             style={{
-              padding: '6px 6px',
-              fontSize: 10,
-              textTransform: 'none',
+              padding: '0.36rem 0.35rem',
+              fontSize: '0.62rem',
               whiteSpace: 'nowrap',
             }}
           >
@@ -685,9 +715,8 @@ export function HudSidebar({
             className="pixel-btn"
             onClick={onOpenHandbook}
             style={{
-              padding: '6px 6px',
-              fontSize: 10,
-              textTransform: 'none',
+              padding: '0.36rem 0.35rem',
+              fontSize: '0.62rem',
               whiteSpace: 'nowrap',
             }}
           >
@@ -696,55 +725,37 @@ export function HudSidebar({
           <button
             type="button"
             className="pixel-btn"
+            title={`Badges (${unlockedBadgesCount}/18)`}
             onClick={onOpenAchievements}
             style={{
-              padding: '6px 6px',
-              fontSize: 10,
-              textTransform: 'none',
+              padding: '0.36rem 0.35rem',
+              fontSize: '0.62rem',
               whiteSpace: 'nowrap',
             }}
           >
-            Badges ({unlockedBadgesCount}/18)
+            Badges
           </button>
         </div>
-
-        {onOpenHotkeys && (
-          <button
-            type="button"
-            className="pixel-btn"
-            onClick={onOpenHotkeys}
-            style={{
-              width: '100%',
-              padding: '5px 6px',
-              fontSize: 10,
-              textTransform: 'none',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            Hotkeys
-          </button>
-        )}
 
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: 4,
+            gap: '0.25rem',
           }}
         >
           <button
             type="button"
             className="pixel-btn"
-            aria-pressed={crtEnabled}
-            title="Toggle CRT scanline filter"
-            onClick={onToggleCrt}
+            title="Settings and hotkeys"
+            onClick={() => onOpenHotkeys?.()}
             style={{
-              padding: '5px 4px',
-              fontSize: 10,
-              color: crtEnabled ? 'var(--emerald)' : 'var(--text-muted)',
+              padding: '0.34rem 0.2rem',
+              fontSize: '0.58rem',
+              whiteSpace: 'nowrap',
             }}
           >
-            CRT
+            Settings
           </button>
           <button
             type="button"
@@ -753,8 +764,8 @@ export function HudSidebar({
             title="Toggle sound effects"
             onClick={onToggleSfx}
             style={{
-              padding: '5px 4px',
-              fontSize: 10,
+              padding: '0.34rem 0.2rem',
+              fontSize: '0.58rem',
               color: sfxMuted ? 'var(--text-muted)' : 'var(--text-main)',
               textDecoration: sfxMuted ? 'line-through' : 'none',
             }}
@@ -768,8 +779,8 @@ export function HudSidebar({
             title="Toggle background music"
             onClick={onToggleBgm}
             style={{
-              padding: '5px 4px',
-              fontSize: 10,
+              padding: '0.34rem 0.2rem',
+              fontSize: '0.58rem',
               color: bgmMuted ? 'var(--text-muted)' : 'var(--text-main)',
               textDecoration: bgmMuted ? 'line-through' : 'none',
             }}
@@ -781,9 +792,8 @@ export function HudSidebar({
             className="pixel-btn"
             onClick={onQuitToTitle}
             style={{
-              padding: '5px 4px',
-              fontSize: 10,
-              textTransform: 'none',
+              padding: '0.34rem 0.2rem',
+              fontSize: '0.58rem',
               color: '#ff9aa4',
             }}
           >

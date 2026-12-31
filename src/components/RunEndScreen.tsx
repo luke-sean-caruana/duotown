@@ -3,6 +3,8 @@ import type { RunState } from '../types/game';
 import { FISH_BY_ID, RARITY_COLORS } from '../data/fish';
 import { PixelSprite } from './PixelSprite';
 
+const HAIRLINE = '1px solid rgba(52, 78, 105, 0.45)';
+
 export interface RunEndScreenProps {
   mode: 'victory' | 'gameover';
   run: RunState;
@@ -61,6 +63,13 @@ export function RunEndScreen({
     }
   }
 
+  const stats = [
+    { label: 'Fish caught', value: run.totalFishCaught.toLocaleString() },
+    { label: 'Cash earned', value: `$${run.totalMoneyEarned.toLocaleString()}` },
+    // The count comes from the saved profile, so it spans every run
+    { label: 'All-time bosses', value: defeatedBossCount.toLocaleString() },
+  ];
+
   return (
     <div
       className="modal-backdrop"
@@ -69,295 +78,191 @@ export function RunEndScreen({
       aria-label={isVictory ? 'Victory' : 'Line Broke'}
     >
       <div
-        className="pixel-panel anim-banner-in"
+        className="pixel-panel pixel-scroll anim-banner-in"
         style={{
-          width: 'min(520px, 94vw)',
-          padding: '24px 28px',
+          width: 'min(28rem, 94vw)',
+          maxHeight: '90vh',
+          padding: '1.25rem 1.5rem',
           display: 'flex',
           flexDirection: 'column',
-          gap: 18,
+          gap: '1rem',
         }}
       >
-        {/* Outcome Header */}
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ marginBottom: 8 }}>
-            <PixelSprite
-              id={isVictory ? 'ui_trophy' : 'ui_hook'}
-              size={48}
-              alt={isVictory ? 'Trophy' : 'Broken hook'}
-            />
-          </div>
+        <div style={{ flexShrink: 0, textAlign: 'center' }}>
+          <PixelSprite id={isVictory ? 'ui_trophy' : 'ui_hook'} size={48} />
           <h1
             className="font-display"
             style={{
-              fontSize: 26,
-              color: isVictory ? 'var(--gold)' : 'var(--mult-red)',
-              letterSpacing: '0.03em',
+              marginTop: '0.5rem',
+              fontSize: '1.625rem',
+              color: isVictory ? 'var(--gold)' : '#ff7583',
             }}
           >
             {isVictory ? 'Victory' : 'Line Broke'}
           </h1>
-          <div style={{ fontSize: 19, color: 'var(--text-muted)', marginTop: 4 }}>
+          <div style={{ fontSize: '1.25rem', color: 'var(--text-muted)' }}>
             {isVictory ? 'Tide 8 cleared' : `Run ended on Tide ${run.tide}`}
           </div>
         </div>
 
-        {/* Best Catch Highlight */}
         {bestSpecies && (
           <div
+            className="pixel-surface"
             style={{
+              flexShrink: 0,
               display: 'flex',
               alignItems: 'center',
-              gap: 14,
-              background: 'rgba(11, 22, 34, 0.72)',
-              padding: '10px 14px',
+              gap: '0.875rem',
+              padding: '0.6rem 0.875rem',
             }}
           >
             <div style={{ flexShrink: 0, lineHeight: 0 }}>
-              <PixelSprite
-                id={bestSpecies.id}
-                size={56}
-                animate
-                alt={bestSpecies.name}
-              />
+              <PixelSprite id={bestSpecies.id} size={56} animate />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 15, color: 'var(--text-muted)' }}>Best catch</div>
+              <div style={{ fontSize: '1.125rem', color: 'var(--text-muted)' }}>
+                Best catch
+              </div>
               <div
                 className="font-display"
                 style={{
-                  fontSize: 14,
+                  fontSize: '0.9375rem',
                   color: RARITY_COLORS[bestSpecies.rarity],
-                  marginTop: 2,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  overflowWrap: 'anywhere',
                 }}
               >
                 {bestSpecies.name}
               </div>
             </div>
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-              <div style={{ fontSize: 15, color: 'var(--text-muted)' }}>Score</div>
-              <div
-                className="font-display"
-                style={{
-                  fontSize: 17,
-                  color: 'var(--gold)',
-                  fontVariantNumeric: 'tabular-nums',
-                  marginTop: 2,
-                }}
-              >
-                {run.bestCatchScore.toLocaleString()}
-              </div>
+            <div
+              className="font-display"
+              aria-label={`Score ${run.bestCatchScore.toLocaleString()}`}
+              style={{
+                flexShrink: 0,
+                fontSize: '1.125rem',
+                color: 'var(--gold)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {run.bestCatchScore.toLocaleString()}
             </div>
           </div>
         )}
 
-        {/* Run Summary Grid */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: 8,
-          }}
-        >
-          <div
-            style={{
-              background: 'rgba(11, 22, 34, 0.65)',
-              padding: '8px 10px',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>Tide</div>
+        <dl style={{ flexShrink: 0 }}>
+          {stats.map((stat, idx) => (
             <div
-              className="font-display"
+              key={stat.label}
               style={{
-                fontSize: 17,
-                color: 'var(--text-main)',
-                marginTop: 3,
-                fontVariantNumeric: 'tabular-nums',
+                display: 'flex',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: '1rem',
+                padding: '0.35rem 0',
+                borderTop: idx > 0 ? HAIRLINE : undefined,
               }}
             >
-              {run.tide}
+              <dt style={{ fontSize: '1.1875rem', color: 'var(--text-muted)' }}>
+                {stat.label}
+              </dt>
+              <dd
+                className="font-display"
+                style={{
+                  fontSize: '1rem',
+                  color: 'var(--text-main)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {stat.value}
+              </dd>
             </div>
-          </div>
-
+          ))}
           <div
             style={{
-              background: 'rgba(11, 22, 34, 0.65)',
-              padding: '8px 10px',
-              textAlign: 'center',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              paddingTop: '0.5rem',
+              borderTop: HAIRLINE,
             }}
           >
-            <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>Fish caught</div>
-            <div
-              className="font-display"
+            <dt style={{ fontSize: '1.1875rem', color: 'var(--text-muted)' }}>
+              Seed
+            </dt>
+            <dd
               style={{
-                fontSize: 17,
-                color: 'var(--text-main)',
-                marginTop: 3,
-                fontVariantNumeric: 'tabular-nums',
+                flex: 1,
+                minWidth: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: '0.75rem',
               }}
             >
-              {run.totalFishCaught}
-            </div>
-          </div>
-
-          <div
-            style={{
-              background: 'rgba(11, 22, 34, 0.65)',
-              padding: '8px 10px',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>Cash earned</div>
-            <div
-              className="font-display"
-              style={{
-                fontSize: 17,
-                color: 'var(--gold)',
-                marginTop: 3,
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              ${run.totalMoneyEarned}
-            </div>
-          </div>
-
-          <div
-            style={{
-              background: 'rgba(11, 22, 34, 0.65)',
-              padding: '8px 10px',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>Bosses beaten</div>
-            <div
-              className="font-display"
-              style={{
-                fontSize: 17,
-                color: 'var(--emerald)',
-                marginTop: 3,
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              {defeatedBossCount}
-            </div>
-          </div>
-        </div>
-
-        {/* Shareable Seed Code */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            background: 'rgba(11, 22, 34, 0.72)',
-            padding: '8px 12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
-            <span style={{ fontSize: 16, color: 'var(--text-muted)', flexShrink: 0 }}>Seed</span>
-            <code
-              style={{
-                fontFamily: 'monospace',
-                fontSize: 16,
-                color: 'var(--text-main)',
-                letterSpacing: '0.08em',
-                userSelect: 'text',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {seedCode}
-            </code>
-          </div>
-          <button
-            type="button"
-            className="pixel-btn"
-            onClick={handleCopySeed}
-            style={{
-              padding: '6px 12px',
-              fontSize: 11,
-              textTransform: 'none',
-              minWidth: 102,
-              flexShrink: 0,
-              color: copied ? 'var(--emerald)' : 'var(--text-main)',
-            }}
-          >
-            {copied ? 'Copied' : 'Copy Seed'}
-          </button>
-        </div>
-
-        {/* Action Buttons: Single filled primary + secondary actions */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {canEnterEndless ? (
-            <button
-              type="button"
-              className="pixel-btn pixel-btn-gold"
-              onClick={onEnterEndless}
-              style={{
-                width: '100%',
-                padding: '12px 16px',
-                fontSize: 14,
-                textTransform: 'none',
-              }}
-            >
-              Enter Endless
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="pixel-btn pixel-btn-primary"
-              onClick={onNewRun}
-              style={{
-                width: '100%',
-                padding: '12px 16px',
-                fontSize: 14,
-                textTransform: 'none',
-              }}
-            >
-              Play Again
-            </button>
-          )}
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: canEnterEndless ? '1fr 1fr' : '1fr',
-              gap: 10,
-            }}
-          >
-            {canEnterEndless && (
+              <code
+                style={{
+                  minWidth: 0,
+                  fontFamily: 'monospace',
+                  fontSize: '1rem',
+                  color: 'var(--text-main)',
+                  userSelect: 'text',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {seedCode}
+              </code>
               <button
                 type="button"
                 className="pixel-btn"
-                onClick={onNewRun}
+                onClick={handleCopySeed}
                 style={{
-                  padding: '9px 14px',
-                  fontSize: 12,
-                  textTransform: 'none',
+                  flexShrink: 0,
+                  minWidth: '7rem',
+                  padding: '0.4rem 0.6rem',
+                  fontSize: '0.75rem',
                 }}
               >
-                New Run
+                {copied ? 'Copied' : 'Copy Seed'}
               </button>
-            )}
+            </dd>
+          </div>
+        </dl>
+
+        {/* One filled primary; the rest stay neutral */}
+        <div
+          style={{
+            flexShrink: 0,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.6rem',
+          }}
+        >
+          {canEnterEndless && (
             <button
               type="button"
-              className="pixel-btn"
-              onClick={onBackToTitle}
-              style={{
-                padding: '9px 14px',
-                fontSize: 12,
-                textTransform: 'none',
-              }}
+              className="pixel-btn pixel-btn-primary"
+              onClick={onEnterEndless}
+              style={{ flex: '1 0 100%', fontSize: '0.875rem' }}
             >
-              Main Menu
+              Enter Endless
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            className={`pixel-btn${canEnterEndless ? '' : ' pixel-btn-primary'}`}
+            onClick={onNewRun}
+            style={{ flex: '1 1 0', fontSize: '0.875rem' }}
+          >
+            New Run
+          </button>
+          <button
+            type="button"
+            className="pixel-btn"
+            onClick={onBackToTitle}
+            style={{ flex: '1 1 0', fontSize: '0.875rem' }}
+          >
+            Main Menu
+          </button>
         </div>
       </div>
     </div>

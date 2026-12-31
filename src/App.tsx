@@ -137,10 +137,19 @@ import {
   formatKeyCode,
   loadHotkeys,
   matchesHotkey,
+  mouseEventToCode,
   resetHotkeys,
   saveHotkeys,
   type HotkeyMap,
 } from './systems/hotkeys';
+import {
+  applyDisplaySettings,
+  loadDisplaySettings,
+  resetDisplaySettings,
+  saveDisplaySettings,
+  type DisplaySettings,
+  type FontScaleValue,
+} from './systems/displaySettings';
 
 type ActiveModal =
   | null
@@ -279,7 +288,10 @@ export default function App() {
   const [hotkeys, setHotkeys] = useState<HotkeyMap>(() => loadHotkeys());
   const hotkeysRef = useRef<HotkeyMap>(hotkeys);
   hotkeysRef.current = hotkeys;
-  const [crtEnabled, setCrtEnabled] = useState(false);
+  const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(() =>
+    loadDisplaySettings(),
+  );
+  const crtEnabled = displaySettings.crtEnabled;
   const [sfxMuted, setSfxMuted] = useState(() => synth.isMuted());
   const [bgmMuted, setBgmMuted] = useState(() => music.isMuted());
   const [bursts, setBursts] = useState<VfxBurstEvent[]>([]);
@@ -436,6 +448,26 @@ export default function App() {
   useEffect(() => {
     saveHotkeys(hotkeys);
   }, [hotkeys]);
+  useEffect(() => {
+    applyDisplaySettings(displaySettings);
+    saveDisplaySettings(displaySettings);
+  }, [displaySettings]);
+
+  const handleChangeFontScale = useCallback((fontScale: FontScaleValue) => {
+    synth.playClick();
+    setDisplaySettings((prev) => ({ ...prev, fontScale }));
+  }, []);
+
+  const handleToggleCrt = useCallback(() => {
+    synth.playClick();
+    setDisplaySettings((prev) => ({ ...prev, crtEnabled: !prev.crtEnabled }));
+  }, []);
+
+  const handleResetSettings = useCallback(() => {
+    synth.playClick();
+    setHotkeys(resetHotkeys());
+    setDisplaySettings(resetDisplaySettings());
+  }, []);
 
   // Persist full active session whenever meaningful run state changes
   useEffect(() => {
@@ -1696,43 +1728,99 @@ export default function App() {
     setActiveModal(modal);
   };
 
-  // Global keyboard shortcuts during active fishing
+  // Global keyboard & mouse shortcuts during active fishing
   useEffect(() => {
     if (!run || run.phase !== 'fishing' || activeModal || activeEvent || tutorialVisible) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+
+    const handleActionCode = (code: string, preventDefault: () => void) => {
       if (
-        matchesHotkey(e.code, hotkeys.castHook) &&
+        matchesHotkey(code, hotkeys.castHook) &&
         (subPhase === 'idle' || subPhase === 'bite')
       ) {
-        e.preventDefault();
+        preventDefault();
         handleBeginCast();
-      } else if (matchesHotkey(e.code, hotkeys.useChum) && subPhase === 'idle') {
+      } else if (matchesHotkey(code, hotkeys.useChum) && subPhase === 'idle') {
+        preventDefault();
         handleUseChum();
-      } else if (subPhase === 'idle' && matchesHotkey(e.code, hotkeys.bet1)) {
+      } else if (subPhase === 'idle' && matchesHotkey(code, hotkeys.bet1)) {
+        preventDefault();
         setCastTier(1);
-      } else if (subPhase === 'idle' && matchesHotkey(e.code, hotkeys.bet2)) {
+      } else if (subPhase === 'idle' && matchesHotkey(code, hotkeys.bet2)) {
+        preventDefault();
         if (run.money >= getCastTierCost(2, run.rodId)) setCastTier(2);
-      } else if (subPhase === 'idle' && matchesHotkey(e.code, hotkeys.bet3)) {
+      } else if (subPhase === 'idle' && matchesHotkey(code, hotkeys.bet3)) {
+        preventDefault();
         if (run.money >= getCastTierCost(3, run.rodId)) setCastTier(3);
-      } else if (matchesHotkey(e.code, hotkeys.openAquarium) && subPhase === 'idle') {
+      } else if (matchesHotkey(code, hotkeys.openAquarium) && subPhase === 'idle') {
+        preventDefault();
         setActiveModal('aquarium');
-      } else if (matchesHotkey(e.code, hotkeys.toggleMute)) {
+      } else if (matchesHotkey(code, hotkeys.toggleMute)) {
+        preventDefault();
         const next = !synth.isMuted();
         synth.setMuted(next);
         setSfxMuted(next);
       }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      handleActionCode(e.code, () => e.preventDefault());
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (matchesHotkey(e.code, hotkeys.castHook) && subPhase === 'casting') {
         handleReleaseCast();
       }
     };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[role="dialog"]')) return;
+      if (e.button === 0) {
+        if (
+          target?.closest('button, a, input, canvas[aria-label="Fishing cove"]')
+        ) {
+          return;
+        }
+      }
+      handleActionCode(mouseEventToCode(e.button), () => e.preventDefault());
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (
+        matchesHotkey(mouseEventToCode(e.button), hotkeys.castHook) &&
+        subPhase === 'casting'
+      ) {
+        handleReleaseCast();
+      }
+    };
+
+    const isFishingMouseBound = (code: string) =>
+      matchesHotkey(code, hotkeys.castHook) ||
+      matchesHotkey(code, hotkeys.useChum) ||
+      matchesHotkey(code, hotkeys.bet1) ||
+      matchesHotkey(code, hotkeys.bet2) ||
+      matchesHotkey(code, hotkeys.bet3) ||
+      matchesHotkey(code, hotkeys.openAquarium) ||
+      matchesHotkey(code, hotkeys.toggleMute);
+
+    const onContextMenu = (e: MouseEvent) => {
+      if (isFishingMouseBound('MouseRight')) e.preventDefault();
+    };
+    const onAuxClick = (e: MouseEvent) => {
+      if (isFishingMouseBound(mouseEventToCode(e.button))) e.preventDefault();
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerdown', onPointerDown, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('contextmenu', onContextMenu);
+    window.addEventListener('auxclick', onAuxClick);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('contextmenu', onContextMenu);
+      window.removeEventListener('auxclick', onAuxClick);
     };
   }, [
     run,
@@ -1774,14 +1862,15 @@ export default function App() {
           <HotkeysPage
             hotkeys={hotkeys}
             inRun={false}
+            fontScale={displaySettings.fontScale}
+            onChangeFontScale={handleChangeFontScale}
+            crtEnabled={crtEnabled}
+            onToggleCrt={handleToggleCrt}
             onChangeHotkeys={(next) => {
               synth.playClick();
               setHotkeys(next);
             }}
-            onResetDefaults={() => {
-              synth.playClick();
-              setHotkeys(resetHotkeys());
-            }}
+            onResetDefaults={handleResetSettings}
             onBack={() => {
               synth.playClick();
               setActiveModal(null);
@@ -1838,7 +1927,7 @@ export default function App() {
                 synth.playClick();
                 safeOpenModal('hotkeys');
               }}
-              onToggleCrt={() => setCrtEnabled((v) => !v)}
+              onToggleCrt={handleToggleCrt}
               onToggleSfx={() => {
                 const next = !sfxMuted;
                 synth.setMuted(next);
@@ -1959,10 +2048,10 @@ export default function App() {
                           style={{
                             position: 'absolute',
                             left: '50%',
-                            bottom: 14,
+                            bottom: '0.85rem',
                             transform: 'translateX(-50%)',
                             zIndex: 30,
-                            width: 'min(620px, 94%)',
+                            width: 'min(42rem, 94%)',
                           }}
                         >
                           <ReelBar
@@ -2001,10 +2090,10 @@ export default function App() {
                         <div
                           style={{
                             position: 'absolute',
-                            top: 12,
-                            right: 12,
+                            top: '0.7rem',
+                            right: '0.7rem',
                             display: 'flex',
-                            gap: 6,
+                            gap: '0.35rem',
                             flexWrap: 'wrap',
                             zIndex: 20,
                           }}
@@ -2081,140 +2170,149 @@ export default function App() {
                       data-tour="cast-dock"
                       className="pixel-panel-deep"
                       style={{
-                        padding: '10px 16px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 14,
+                        padding: '0.45rem 0.9rem',
                         borderTop: '3px solid var(--border-pixel-dark)',
                       }}
                     >
-                      {/* Cast Tier Selector */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span
-                          style={{
-                            fontSize: 16,
-                            color: 'var(--text-muted)',
-                            marginRight: 4,
-                          }}
-                        >
-                          Cast Bet
-                        </span>
-                        {([1, 2, 3] as CastTier[]).map((tier) => {
-                          const cost = getCastTierCost(tier, currentRod.id);
-                          const disabled =
-                            subPhase !== 'idle' || run.money < cost;
-                          const selected = castTier === tier;
-                          return (
-                            <button
-                              key={tier}
-                              type="button"
-                              className="pixel-btn"
-                              disabled={disabled}
-                              title={getCastTierTooltip(tier, cost)}
-                              onClick={() => {
-                                synth.playClick();
-                                setCastTier(tier);
-                              }}
-                              style={{
-                                padding: '7px 11px',
-                                fontSize: 12,
-                                boxShadow: selected
-                                  ? 'inset 0 0 0 2px var(--gold), 0 4px 0 0 rgba(0,0,0,0.5)'
-                                  : undefined,
-                                color: selected
-                                  ? 'var(--gold)'
-                                  : 'var(--text-main)',
-                              }}
-                            >
-                              ×{tier} {cost > 0 ? `$${cost}` : 'Free'}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* Center Main Action */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        {subPhase === 'casting' && (
-                          <div
+                      <div
+                        style={{
+                          width: '100%',
+                          maxWidth: '54rem',
+                          margin: '0 auto',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '0.85rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        {/* Cast Tier Selector */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <span
                             style={{
-                              width: 140,
-                              height: 16,
-                              background: '#08121d',
-                              border: '2px solid #070e16',
-                              position: 'relative',
+                              fontSize: '0.95rem',
+                              color: 'var(--text-muted)',
+                              marginRight: '0.25rem',
                             }}
                           >
-                            <div
-                              style={{
-                                position: 'absolute',
-                                top: 0,
-                                bottom: 0,
-                                left: '72%',
-                                right: 0,
-                                background: 'rgba(255, 195, 18, 0.25)',
-                              }}
-                            />
-                            <div
-                              style={{
-                                width: `${Math.round(castPower * 100)}%`,
-                                height: '100%',
-                                background:
-                                  castPower >= 0.72
+                            Cast Bet
+                          </span>
+                          {([1, 2, 3] as CastTier[]).map((tier) => {
+                            const cost = getCastTierCost(tier, currentRod.id);
+                            const disabled =
+                              subPhase !== 'idle' || run.money < cost;
+                            const selected = castTier === tier;
+                            return (
+                              <button
+                                key={tier}
+                                type="button"
+                                className="pixel-btn"
+                                disabled={disabled}
+                                title={getCastTierTooltip(tier, cost)}
+                                onClick={() => {
+                                  synth.playClick();
+                                  setCastTier(tier);
+                                }}
+                                style={{
+                                  padding: '0.38rem 0.65rem',
+                                  fontSize: '0.7rem',
+                                  boxShadow: selected
+                                    ? 'inset 0 0 0 2px var(--gold), 0 4px 0 0 rgba(0,0,0,0.5)'
+                                    : undefined,
+                                  color: selected
                                     ? 'var(--gold)'
-                                    : 'var(--emerald)',
-                              }}
-                            />
-                          </div>
-                        )}
+                                    : 'var(--text-main)',
+                                }}
+                              >
+                                ×{tier} {cost > 0 ? `$${cost}` : 'Free'}
+                              </button>
+                            );
+                          })}
+                        </div>
 
+                        {/* Center Main Action */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                          {subPhase === 'casting' && (
+                            <div
+                              style={{
+                                width: '8.2rem',
+                                height: '0.95rem',
+                                background: '#08121d',
+                                border: '2px solid #070e16',
+                                position: 'relative',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  top: 0,
+                                  bottom: 0,
+                                  left: '72%',
+                                  right: 0,
+                                  background: 'rgba(255, 195, 18, 0.25)',
+                                }}
+                              />
+                              <div
+                                style={{
+                                  width: `${Math.round(castPower * 100)}%`,
+                                  height: '100%',
+                                  background:
+                                    castPower >= 0.72
+                                      ? 'var(--gold)'
+                                      : 'var(--emerald)',
+                                }}
+                              />
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            className={`pixel-btn ${
+                              subPhase === 'bite'
+                                ? 'pixel-btn-red anim-shake'
+                                : subPhase === 'waiting'
+                                  ? ''
+                                  : 'pixel-btn-primary'
+                            }`}
+                            disabled={
+                              subPhase === 'waiting' ||
+                              subPhase === 'reeling' ||
+                              subPhase === 'reveal'
+                            }
+                            onPointerDown={handleCastPointerDown}
+                            onPointerUp={handleReleaseCast}
+                            style={{
+                              minWidth: '11.2rem',
+                              padding: '0.52rem 1.25rem',
+                              fontSize: '0.82rem',
+                            }}
+                          >
+                            <PixelSprite id="ui_hook" size={18} />
+                            {subPhase === 'bite'
+                              ? 'Set Hook!'
+                              : subPhase === 'casting'
+                                ? 'Release!'
+                                : subPhase === 'waiting'
+                                  ? 'Waiting...'
+                                  : subPhase === 'reeling'
+                                    ? 'Reeling...'
+                                    : 'Cast Line'}
+                          </button>
+                        </div>
+
+                        {/* Chum Action (neutral button; location already shown in sidebar) */}
                         <button
                           type="button"
-                          className={`pixel-btn ${
-                            subPhase === 'bite'
-                              ? 'pixel-btn-red anim-shake'
-                              : subPhase === 'waiting'
-                                ? ''
-                                : 'pixel-btn-primary'
-                          }`}
-                          disabled={
-                            subPhase === 'waiting' ||
-                            subPhase === 'reeling' ||
-                            subPhase === 'reveal'
-                          }
-                          onPointerDown={handleCastPointerDown}
-                          onPointerUp={handleReleaseCast}
-                          style={{
-                            minWidth: 196,
-                            padding: '10px 22px',
-                            fontSize: 14,
-                          }}
+                          className="pixel-btn"
+                          disabled={subPhase !== 'idle' || run.chumRemaining <= 0}
+                          title={`Reroll the pond shadows and guarantee at least one Rare+ glint (Key: ${formatKeyCode(hotkeys.useChum.primary)})`}
+                          onClick={handleUseChum}
+                          style={{ padding: '0.4rem 0.78rem', fontSize: '0.72rem' }}
                         >
-                          <PixelSprite id="ui_hook" size={18} />
-                          {subPhase === 'bite'
-                            ? 'Set Hook!'
-                            : subPhase === 'casting'
-                              ? 'Release!'
-                              : subPhase === 'waiting'
-                                ? 'Waiting...'
-                                : subPhase === 'reeling'
-                                  ? 'Reeling...'
-                                  : 'Cast Line'}
+                          <PixelSprite id="ui_chum" size={16} />
+                          Chum ({run.chumRemaining})
                         </button>
                       </div>
-
-                      {/* Chum Action (neutral button; location already shown in sidebar) */}
-                      <button
-                        type="button"
-                        className="pixel-btn"
-                        disabled={subPhase !== 'idle' || run.chumRemaining <= 0}
-                        title={`Reroll the pond shadows and guarantee at least one Rare+ glint (Key: ${formatKeyCode(hotkeys.useChum.primary)})`}
-                        onClick={handleUseChum}
-                        style={{ padding: '7px 14px', fontSize: 12 }}
-                      >
-                        <PixelSprite id="ui_chum" size={16} />
-                        Chum ({run.chumRemaining})
-                      </button>
                     </div>
                   </div>
                 ) : run.phase === 'shop' ? (
@@ -2266,10 +2364,10 @@ export default function App() {
           className="pixel-panel anim-step-pop"
           style={{
             position: 'fixed',
-            top: 16,
+            top: '0.9rem',
             left: '50%',
             transform: 'translateX(-50%)',
-            padding: '8px 18px',
+            padding: '0.45rem 1rem',
             background:
               noticeBanner.tone === 'red'
                 ? 'var(--mult-red)'
@@ -2283,7 +2381,7 @@ export default function App() {
                 ? 'inset 0 0 0 2px var(--gold), 0 6px 0 rgba(0,0,0,0.6)'
                 : undefined,
             fontFamily: 'var(--font-display)',
-            fontSize: 12,
+            fontSize: '0.75rem',
             zIndex: 850,
             pointerEvents: 'none',
           }}
@@ -2384,14 +2482,15 @@ export default function App() {
         <HotkeysPage
           hotkeys={hotkeys}
           inRun
+          fontScale={displaySettings.fontScale}
+          onChangeFontScale={handleChangeFontScale}
+          crtEnabled={crtEnabled}
+          onToggleCrt={handleToggleCrt}
           onChangeHotkeys={(next) => {
             synth.playClick();
             setHotkeys(next);
           }}
-          onResetDefaults={() => {
-            synth.playClick();
-            setHotkeys(resetHotkeys());
-          }}
+          onResetDefaults={handleResetSettings}
           onBack={() => {
             synth.playClick();
             setActiveModal(null);
@@ -2405,13 +2504,13 @@ export default function App() {
           className="pixel-panel anim-step-pop"
           style={{
             position: 'fixed',
-            top: 16,
-            right: 16,
+            top: '0.9rem',
+            right: '0.9rem',
             zIndex: 900,
-            padding: '10px 14px',
+            padding: '0.6rem 0.85rem',
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
+            gap: '0.6rem',
             boxShadow: 'inset 0 0 0 2px var(--gold), 0 6px 0 rgba(0,0,0,0.6)',
           }}
         >
@@ -2419,14 +2518,14 @@ export default function App() {
           <div>
             <div
               className="font-display"
-              style={{ fontSize: 11, color: 'var(--gold)' }}
+              style={{ fontSize: '0.68rem', color: 'var(--gold)' }}
             >
               Badge Unlocked
             </div>
-            <div className="font-display" style={{ fontSize: 13 }}>
+            <div className="font-display" style={{ fontSize: '0.78rem' }}>
               {activeToast.name}
             </div>
-            <div style={{ fontSize: 15, color: 'var(--pearl)' }}>
+            <div style={{ fontSize: '0.95rem', color: 'var(--pearl)' }}>
               +{activeToast.rewardPearls}{' '}
               {activeToast.rewardPearls === 1 ? 'Pearl' : 'Pearls'}
             </div>
@@ -2451,7 +2550,7 @@ export default function App() {
                 keycaps: [
                   formatBindingPair(hotkeys.pullLeft),
                   formatBindingPair(hotkeys.pullRight),
-                  formatKeyCode(hotkeys.reelPump.primary),
+                  formatBindingPair(hotkeys.reelPump),
                 ],
               };
             }

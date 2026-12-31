@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { AquariumModalProps } from '../types/components';
 import type { FishFamily, FishSpeciesId, Rarity } from '../types/game';
 import {
-  FAMILY_COLORS,
   FAMILY_LABELS,
   FISH_BY_ID,
   FISH_LIST,
@@ -24,11 +23,11 @@ const STD_THRESHOLDS = [1, 3, 6, 10, 15];
 const SCARCE_THRESHOLDS = [1, 2, 4, 6, 8];
 
 function rankProgress(count: number, rank: number, rarity: Rarity) {
-  if (rank >= 5) return 'MAX ★5';
+  if (rank >= 5) return null;
   const isScarce =
     rarity === 'epic' || rarity === 'legendary' || rarity === 'mythic';
   const nextNeed = (isScarce ? SCARCE_THRESHOLDS : STD_THRESHOLDS)[rank] ?? 15;
-  return `${count}/${nextNeed} → ★${rank + 1}`;
+  return `${count}/${nextNeed} caught for star ${rank + 1}`;
 }
 
 export function AquariumModal({
@@ -76,19 +75,33 @@ export function AquariumModal({
     }
   };
 
+  const auraTotals = [
+    auras.scoreFlat > 0 && `+${Number(auras.scoreFlat.toFixed(2))} Score`,
+    auras.multFlat > 0 && `+${Number(auras.multFlat.toFixed(2))} Mult`,
+    auras.multX > 1 && `×${Number(auras.multX.toFixed(3))} Mult`,
+    auras.rarityLuck > 0 && `+${Number((auras.rarityLuck * 100).toFixed(2))}% Luck`,
+  ].filter((label): label is string => Boolean(label));
+
+  const filters: { id: FishFamily | 'all' | 'caught'; label: string }[] = [
+    { id: 'all', label: 'All' },
+    ...(caughtCount > 0 ? [{ id: 'caught' as const, label: 'Caught' }] : []),
+    ...FAMILIES.map((fam) => ({ id: fam, label: FAMILY_LABELS[fam] })),
+  ];
+
   return (
     <div
       className="modal-backdrop"
       onClick={onClose}
       role="dialog"
+      aria-modal="true"
       aria-label="Aquarium and Fish Index"
     >
       <div
         className="pixel-panel-warm"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 'min(980px, 95vw)',
-          height: 'min(820px, 92vh)',
+          width: 'min(61rem, 95vw)',
+          maxHeight: '90vh',
           padding: '14px 18px',
           display: 'flex',
           flexDirection: 'column',
@@ -96,405 +109,299 @@ export function AquariumModal({
           overflow: 'hidden',
         }}
       >
-        {/* Header */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
             gap: 12,
+            flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <PixelSprite id="ui_trophy" size={24} />
-            <h2
-              className="font-display"
-              style={{ fontSize: 18, color: 'var(--gold)' }}
-            >
-              Aquarium
-            </h2>
-            <span style={{ color: '#e6d3bd', fontSize: 18 }}>
-              {caughtCount}/{FISH_LIST.length} species
-            </span>
-          </div>
-
+          <h2
+            className="font-display"
+            style={{ fontSize: '1.125rem', color: 'var(--gold)' }}
+          >
+            Aquarium
+          </h2>
+          <span style={{ color: '#f4e6d4', fontSize: '1.125rem' }}>
+            {caughtCount}/{FISH_LIST.length} species
+          </span>
           <button
             type="button"
-            className="pixel-btn pixel-btn-red"
+            className="pixel-btn"
             onClick={onClose}
             aria-label="Close aquarium"
-            style={{ padding: '6px 12px', fontSize: 12 }}
+            style={{ marginLeft: 'auto', padding: '6px 12px', fontSize: '0.75rem' }}
           >
             X
           </button>
         </div>
 
-        {/* Top Half: Live Tank + Active Auras */}
         <div
+          className="pixel-scroll"
           style={{
-            display: 'grid',
-            gridTemplateColumns: '640px 1fr',
-            gap: 12,
-            alignItems: 'stretch',
-          }}
-        >
-          <div
-            className="pixel-panel-deep"
-            style={{
-              width: 640,
-              height: 204,
-              overflow: 'hidden',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: '#081726',
-            }}
-          >
-            <AquariumCanvas
-              fishIds={meta.aquariumSlots}
-              width={634}
-              height={198}
-            />
-          </div>
-
-          {/* Active Aquarium Auras Summary */}
-          <div
-            className="pixel-panel-deep pixel-scroll"
-            style={{
-              height: 204,
-              padding: '10px 12px',
-              background: '#1c120d',
-              boxShadow: 'inset 0 0 0 2px #5c3a21',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
-            <div
-              className="font-display"
-              style={{ fontSize: 12, color: 'var(--gold)' }}
-            >
-              Active Tank Auras
-            </div>
-
-            {auras.activeLabels.length === 0 ? (
-              <div style={{ fontSize: 17, color: '#c4ab91', lineHeight: 1.25 }}>
-                Place caught fish into display slots below to activate permanent
-                bonuses on every run.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', color: 'var(--gold)', fontSize: 16 }}>
-                  <span>+{Number(auras.scoreFlat.toFixed(2))} Score</span>
-                  <span>+{Number(auras.multFlat.toFixed(2))} Mult</span>
-                  <span>×{Number(auras.multX.toFixed(3))} Mult</span>
-                  <span>+{Number((auras.rarityLuck * 100).toFixed(2))}% Luck</span>
-                </div>
-                {auras.activeLabels.map((item, idx) => (
-                  <div
-                    key={`${item.speciesId}-${idx}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      fontSize: 16,
-                      color: '#f4e6d4',
-                    }}
-                  >
-                    <PixelSprite id={item.speciesId} size={22} />
-                    <span>{item.label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 6 Clickable Display Tank Slots */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(6, 1fr)',
-            gap: 8,
-          }}
-        >
-          {meta.aquariumSlots.map((slotSpeciesId, idx) => {
-            const isSelected = idx === selectedSlot;
-            const species = slotSpeciesId ? FISH_BY_ID[slotSpeciesId] : null;
-            return (
-              <div
-                key={idx}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedSlot(idx)}
-                onKeyDown={(e) => {
-                  if (e.code === 'Enter' || e.code === 'Space') {
-                    e.preventDefault();
-                    setSelectedSlot(idx);
-                  }
-                }}
-                className="pixel-panel-deep"
-                style={{
-                  position: 'relative',
-                  height: 70,
-                  padding: '6px 8px',
-                  background: isSelected ? '#362316' : '#1b110c',
-                  boxShadow: isSelected
-                    ? 'inset 0 0 0 2px var(--gold)'
-                    : 'inset 0 0 0 2px #4e321d',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 2,
-                  cursor: 'pointer',
-                }}
-              >
-                {species ? (
-                  <>
-                    <PixelSprite id={species.id} size={34} animate />
-                    <span
-                      style={{
-                        fontSize: 14,
-                        color: '#f4e6d4',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        maxWidth: '100%',
-                      }}
-                    >
-                      {species.name}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${species.name} from slot ${idx + 1}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSetSlot(idx, null);
-                      }}
-                      style={{
-                        position: 'absolute',
-                        top: 2,
-                        right: 3,
-                        background: 'transparent',
-                        border: 'none',
-                        color: '#e08283',
-                        fontFamily: 'var(--font-display)',
-                        fontSize: 10,
-                        cursor: 'pointer',
-                        padding: '1px 3px',
-                      }}
-                    >
-                      ×
-                    </button>
-                  </>
-                ) : (
-                  <span
-                    className="font-display"
-                    style={{
-                      fontSize: 10,
-                      color: isSelected ? 'var(--gold)' : '#8d725a',
-                    }}
-                  >
-                    + Slot {idx + 1}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Bottom Half: Filterable 30-Species Fish Index */}
-        <div
-          style={{
-            flex: 1,
             minHeight: 0,
             display: 'flex',
             flexDirection: 'column',
-            gap: 8,
+            gap: 12,
+            paddingRight: 4,
           }}
         >
-          {/* Family Filter Bar */}
+          {/* Tank and active bonuses */}
           <div
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              flexWrap: 'wrap',
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 634px) minmax(12rem, 1fr)',
+              gap: 14,
+              flexShrink: 0,
             }}
           >
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className={`pixel-btn ${familyFilter === 'all' ? 'pixel-btn-gold' : ''}`}
-                onClick={() => setFamilyFilter('all')}
-                style={{ padding: '5px 10px', fontSize: 11 }}
-              >
-                All ({FISH_LIST.length})
-              </button>
-              {caughtCount > 0 && (
-                <button
-                  type="button"
-                  className={`pixel-btn ${familyFilter === 'caught' ? 'pixel-btn-gold' : ''}`}
-                  onClick={() => setFamilyFilter('caught')}
-                  style={{ padding: '5px 10px', fontSize: 11 }}
-                >
-                  Caught ({caughtCount})
-                </button>
-              )}
-              {FAMILIES.map((fam) => (
-                <button
-                  key={fam}
-                  type="button"
-                  className={`pixel-btn ${familyFilter === fam ? 'pixel-btn-gold' : ''}`}
-                  onClick={() => setFamilyFilter(fam)}
-                  style={{
-                    padding: '5px 10px',
-                    fontSize: 11,
-                    borderColor:
-                      familyFilter === fam
-                        ? 'var(--border-pixel-dark)'
-                        : undefined,
-                  }}
-                >
-                  {FAMILY_LABELS[fam]}
-                </button>
-              ))}
+            <div style={{ alignSelf: 'start' }}>
+              <AquariumCanvas fishIds={meta.aquariumSlots} width={634} height={198} />
             </div>
 
-            <span style={{ fontSize: 16, color: '#d8c2ab' }}>
-              Click a caught fish to place in Slot {selectedSlot + 1}
-            </span>
+            {/* Absolute body: a long bonus list scrolls instead of stretching past the tank */}
+            <div style={{ position: 'relative' }}>
+              <div
+                className="pixel-scroll"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  fontSize: '1rem',
+                  color: '#f4e6d4',
+                }}
+              >
+                <h3
+                  className="font-display"
+                  style={{ fontSize: '0.8125rem', fontWeight: 400, color: 'var(--gold)' }}
+                >
+                  Tank bonuses
+                </h3>
+                {auras.activeLabels.length === 0 ? (
+                  <p style={{ lineHeight: 1.25 }}>
+                    Fish in the tank give permanent bonuses on every run.
+                  </p>
+                ) : (
+                  <>
+                    {auraTotals.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', color: 'var(--gold)' }}>
+                        {auraTotals.map((label) => (
+                          <span key={label}>{label}</span>
+                        ))}
+                      </div>
+                    )}
+                    {auras.activeLabels.map((item, idx) => (
+                      <div
+                        key={`${item.speciesId}-${idx}`}
+                        style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                      >
+                        <PixelSprite id={item.speciesId} size={22} />
+                        <span>{item.label}</span>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            </div>
           </div>
 
-          {/* Species Grid */}
+          {/* Slots and filters stay visible while the species list scrolls */}
           <div
-            className="pixel-scroll"
             style={{
-              flex: 1,
-              minHeight: 0,
+              position: 'sticky',
+              top: 0,
+              zIndex: 2,
+              flexShrink: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              padding: '4px 4px 8px',
+              background: '#2b1d14',
+            }}
+          >
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                gap: 8,
+              }}
+            >
+              {meta.aquariumSlots.map((slotSpeciesId, idx) => {
+                const isSelected = idx === selectedSlot;
+                const species = slotSpeciesId ? FISH_BY_ID[slotSpeciesId] : null;
+                return (
+                  <div
+                    key={idx}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedSlot(idx)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.code === 'Enter' || e.code === 'Space') {
+                        e.preventDefault();
+                        setSelectedSlot(idx);
+                      }
+                    }}
+                    className="pixel-surface"
+                    style={{
+                      position: 'relative',
+                      minHeight: 'calc(46px + 1.25rem)',
+                      padding: '4px 6px',
+                      borderColor: isSelected ? 'var(--gold)' : undefined,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 2,
+                      cursor: 'pointer',
+                      fontSize: '1rem',
+                      color: isSelected ? 'var(--gold)' : '#f4e6d4',
+                    }}
+                  >
+                    {species ? (
+                      <>
+                        <PixelSprite id={species.id} size={34} animate />
+                        <span
+                          title={species.name}
+                          style={{
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            maxWidth: '100%',
+                          }}
+                        >
+                          {species.name}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${species.name} from slot ${idx + 1}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSetSlot(idx, null);
+                          }}
+                          style={{
+                            position: 'absolute',
+                            top: 0,
+                            right: 0,
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#f4e6d4',
+                            fontFamily: 'var(--font-display)',
+                            fontSize: '0.8125rem',
+                            cursor: 'pointer',
+                            padding: '4px 7px',
+                          }}
+                        >
+                          ×
+                        </button>
+                      </>
+                    ) : (
+                      <span>Slot {idx + 1}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {filters.map((filter) => {
+                const active = familyFilter === filter.id;
+                return (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    className="pixel-btn"
+                    aria-pressed={active}
+                    onClick={() => setFamilyFilter(filter.id)}
+                    style={{
+                      padding: '5px 10px',
+                      fontSize: '0.75rem',
+                      color: active ? 'var(--gold)' : 'var(--text-main)',
+                      borderColor: active ? 'var(--gold)' : undefined,
+                    }}
+                  >
+                    {filter.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {caughtCount > 0 && (
+              <span style={{ fontSize: '1rem', color: '#f4e6d4' }}>
+                Click a caught fish to put it in slot {selectedSlot + 1}
+              </span>
+            )}
+          </div>
+
+          {/* Species list */}
+          <div
+            style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(12.5rem, 1fr))',
               gap: 8,
-              paddingRight: 4,
+              padding: '0 4px 4px',
               alignContent: 'start',
+              flexShrink: 0,
             }}
           >
             {filteredFish.map((sp) => {
               const entry = meta.collection[sp.id];
-              const isCaught = Boolean(entry);
               const inTank = meta.aquariumSlots.includes(sp.id);
-              const rColor = RARITY_COLORS[sp.rarity] ?? 'var(--rarity-common)';
-              const famColor = FAMILY_COLORS[sp.family] ?? 'var(--border-pixel)';
+              const progress = entry
+                ? rankProgress(entry.caughtCount, entry.starRank, sp.rarity)
+                : null;
 
               return (
                 <button
                   key={sp.id}
                   type="button"
-                  disabled={!isCaught}
-                  onClick={() => isCaught && handleAssignFish(sp.id)}
-                  title={
-                    isCaught
-                      ? `${sp.name}: ${sp.aquariumBuff.label}`
-                      : 'Uncaught species'
-                  }
-                  className="pixel-panel-deep"
+                  disabled={!entry}
+                  onClick={() => entry && handleAssignFish(sp.id)}
+                  className="pixel-surface font-body"
                   style={{
-                    padding: '8px 6px',
-                    background: isCaught ? '#1d2d3e' : '#121922',
-                    boxShadow: isCaught
-                      ? `inset 0 0 0 2px ${inTank ? 'var(--gold)' : rColor}`
-                      : 'inset 0 0 0 2px #213040',
+                    padding: 8,
+                    borderColor: inTank ? 'var(--gold)' : undefined,
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
                     gap: 4,
-                    cursor: isCaught ? 'pointer' : 'default',
+                    cursor: entry ? 'pointer' : 'default',
                     color: 'var(--text-main)',
                     textAlign: 'center',
+                    fontSize: '1rem',
                   }}
                 >
-                  <div
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      fontSize: 13,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        background: famColor,
-                        border: '1px solid #070e16',
-                        display: 'inline-block',
-                      }}
-                    />
-                    {inTank && (
-                      <span
-                        className="font-display"
-                        style={{ fontSize: 9, color: 'var(--gold)' }}
-                      >
-                        In Tank
-                      </span>
-                    )}
+                  <div style={entry ? undefined : { filter: 'brightness(0) invert(0.55)' }}>
+                    <PixelSprite id={sp.id} size={42} animate={Boolean(entry)} />
                   </div>
-
-                  <div
-                    style={{
-                      filter: isCaught ? 'none' : 'brightness(0.32) contrast(0.95)',
-                      opacity: isCaught ? 1 : 0.78,
-                    }}
-                  >
-                    <PixelSprite id={sp.id} size={42} animate={isCaught} />
-                  </div>
-
-                  <div
-                    className="font-display"
-                    style={{
-                      fontSize: 10,
-                      color: isCaught ? 'var(--text-main)' : '#9eb8d0',
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {isCaught ? sp.name : '???'}
-                  </div>
-
-                  {isCaught && entry ? (
+                  <span className="font-display" style={{ fontSize: '0.75rem', lineHeight: 1.2 }}>
+                    {entry ? sp.name : 'Not caught'}
+                  </span>
+                  <span style={{ color: RARITY_COLORS[sp.rarity], textTransform: 'capitalize' }}>
+                    {sp.rarity}
+                  </span>
+                  {entry && (
                     <>
                       <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 2,
-                        }}
+                        role="img"
+                        aria-label={`Star rank ${entry.starRank}`}
+                        style={{ display: 'flex', gap: 2 }}
                       >
                         {Array.from({ length: entry.starRank }, (_, i) => (
                           <PixelSprite key={i} id="ui_star" size={12} />
                         ))}
                       </div>
-                      <div className="font-body" style={{ fontSize: 16, color: 'var(--text-main)' }}>
-                        {sp.aquariumBuff.label}
-                      </div>
-                      <div className="font-body" style={{ fontSize: 16, color: 'var(--gold)' }}>
-                        {rankProgress(entry.caughtCount, entry.starRank, sp.rarity)}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 15,
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        {entry.bestWeightKg.toFixed(1)} kg
-                      </div>
+                      <span>{sp.aquariumBuff.label}</span>
+                      {progress && <span style={{ color: 'var(--text-muted)' }}>{progress}</span>}
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        Best {entry.bestWeightKg.toFixed(1)} kg
+                      </span>
+                      {inTank && <span style={{ color: 'var(--gold)' }}>In tank</span>}
                     </>
-                  ) : (
-                    <div style={{ fontSize: 14, color: '#9eb8d0' }}>
-                      {sp.rarity}
-                    </div>
                   )}
                 </button>
               );

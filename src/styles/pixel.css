@@ -32,7 +32,33 @@
   --font-display: 'Silkscreen', 'Courier New', monospace;
   --font-body: 'VT323', 'Courier New', monospace;
 
-  --sidebar-w: clamp(276px, 17.5vw, 332px);
+  --vp-scale: 1;
+  --font-scale: 1;
+  --sidebar-w: clamp(232px, 16rem, 320px);
+}
+
+@media (max-width: 1280px) {
+  :root {
+    --vp-scale: 0.92;
+  }
+}
+
+@media (min-width: 1920px) {
+  :root {
+    --vp-scale: 1.06;
+  }
+}
+
+@media (min-width: 2560px) and (min-height: 1000px) {
+  :root {
+    --vp-scale: 1.12;
+  }
+}
+
+@media (min-width: 3200px) and (min-height: 1200px) {
+  :root {
+    --vp-scale: 1.2;
+  }
 }
 
 * {
@@ -41,7 +67,14 @@
   padding: 0;
 }
 
-html,
+html {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-abyss);
+  font-size: calc(16px * var(--vp-scale) * var(--font-scale));
+}
+
 body,
 #root {
   width: 100%;
@@ -50,7 +83,7 @@ body,
   background-color: var(--bg-abyss);
   color: var(--text-main);
   font-family: var(--font-body);
-  font-size: 20px;
+  font-size: 1.15rem;
   line-height: 1.15;
   -webkit-font-smoothing: none;
   user-select: none;
@@ -79,6 +112,12 @@ img.pixel-sprite,
   box-shadow: inset 0 3px 0 0 rgba(0, 0, 0, 0.45), inset 0 0 0 2px #21364c;
 }
 
+/* Subtle tonal inner-card surface (replaces nested 3px dark borders) */
+.pixel-surface {
+  background: rgba(9, 19, 30, 0.58);
+  border: 1px solid rgba(52, 78, 105, 0.45);
+}
+
 .pixel-panel-warm {
   background: #2b1d14;
   border: 4px solid #120b07;
@@ -90,12 +129,12 @@ img.pixel-sprite,
 
 .pixel-btn {
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 0.78rem;
   letter-spacing: 0.04em;
   color: var(--text-main);
   background: var(--bg-panel-elevated);
   border: 3px solid var(--border-pixel-dark);
-  padding: 10px 16px;
+  padding: 0.55rem 0.9rem;
   cursor: pointer;
   box-shadow:
     inset 0 3px 0 0 rgba(255, 255, 255, 0.16),
@@ -105,7 +144,7 @@ img.pixel-sprite,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 0.45rem;
 }
 
 .pixel-btn:hover:not(:disabled) {
@@ -210,8 +249,8 @@ img.pixel-sprite,
 
 .rarity-badge {
   font-family: var(--font-display);
-  font-size: 10px;
-  padding: 2px 6px;
+  font-size: 0.625rem;
+  padding: 0.12rem 0.38rem;
   background: var(--r-color, var(--rarity-common));
   color: #0b121b;
   border: 2px solid #070e16;
@@ -221,8 +260,8 @@ img.pixel-sprite,
 
 .edition-tag {
   font-family: var(--font-display);
-  font-size: 9px;
-  padding: 1px 5px;
+  font-size: 0.56rem;
+  padding: 0.08rem 0.32rem;
   border: 2px solid #070e16;
   display: inline-block;
 }
@@ -273,34 +312,31 @@ img.pixel-sprite,
   height: 100%;
   display: grid;
   grid-template-columns: var(--sidebar-w) 1fr;
-  gap: 12px;
-  padding: 12px;
+  gap: 0.65rem;
+  padding: 0.65rem;
 }
 
 @media (min-width: 1920px) and (min-aspect-ratio: 19/10) {
   .game-layout {
-    gap: 16px;
-    padding: 16px 24px;
+    gap: 0.85rem;
+    padding: 0.85rem 1.25rem;
   }
   .game-main-col {
-    gap: 12px;
+    gap: 0.65rem;
   }
 }
 
 @media (max-width: 1180px) {
-  :root {
-    --sidebar-w: 252px;
-  }
   .game-layout {
-    gap: 8px;
-    padding: 8px;
+    gap: 0.5rem;
+    padding: 0.5rem;
   }
 }
 
 .game-main-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.55rem;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -432,9 +468,9 @@ img.pixel-sprite,
 
 .lure-card {
   position: relative;
-  width: 96px;
-  height: 112px;
-  padding: 6px;
+  width: clamp(68px, 4.9rem, 96px);
+  height: clamp(72px, 5.1rem, 98px);
+  padding: 0.25rem;
   background: var(--bg-panel-elevated);
   border: 3px solid var(--border-pixel-dark);
   box-shadow:

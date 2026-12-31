@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type {
   ExpansionMetaState,
   HatDef,
@@ -12,7 +12,7 @@ import {
   RIVAL_BOSS_BY_RULE,
 } from '../expansion/bossUnlocks';
 import { BOSS_RULE_BY_ID } from '../data/catalog';
-import { PixelSprite } from './PixelSprite';
+import { RARITY_COLORS } from '../data/fish';
 import { ExpansionSprite } from './ExpansionSprite';
 
 export interface TrophyLockerModalProps {
@@ -23,6 +23,90 @@ export interface TrophyLockerModalProps {
 }
 
 type LockerTab = 'hats' | 'rods' | 'bosses';
+
+const CARD_STYLE: CSSProperties = {
+  padding: '10px 12px',
+  display: 'flex',
+  gap: 12,
+  alignItems: 'flex-start',
+};
+
+const CARD_BODY_STYLE: CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: 4,
+  fontSize: '1.0625rem',
+  color: 'var(--text-main)',
+};
+
+const CARD_HEADING_STYLE: CSSProperties = {
+  width: '100%',
+  display: 'flex',
+  alignItems: 'baseline',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '2px 8px',
+};
+
+function GearCard({
+  gear,
+  unlocked,
+  lockedName,
+  selected = false,
+  children,
+}: {
+  gear: HatDef | RelicRodDef;
+  unlocked: boolean;
+  lockedName: string;
+  selected?: boolean;
+  /** Shown only once the gear is unlocked. */
+  children?: ReactNode;
+}) {
+  const bossRule = BOSS_RULE_BY_ID[gear.bossRuleId];
+  const rival = RIVAL_BOSS_BY_RULE[gear.bossRuleId];
+
+  return (
+    <div
+      className="pixel-surface"
+      style={{ ...CARD_STYLE, borderColor: selected ? 'var(--gold)' : undefined }}
+    >
+      <div
+        style={{
+          flexShrink: 0,
+          filter: unlocked ? undefined : 'brightness(0) invert(0.55)',
+        }}
+      >
+        <ExpansionSprite id={gear.id} size={52} alt={unlocked ? gear.name : lockedName} />
+      </div>
+      <div style={CARD_BODY_STYLE}>
+        <div style={CARD_HEADING_STYLE}>
+          <span className="font-display" style={{ fontSize: '0.8125rem' }}>
+            {unlocked ? gear.name : lockedName}
+          </span>
+          {unlocked && (
+            <span style={{ color: RARITY_COLORS[gear.rarity], textTransform: 'capitalize' }}>
+              {gear.rarity}
+            </span>
+          )}
+        </div>
+        {unlocked ? (
+          <>
+            <div style={{ color: 'var(--emerald)' }}>{gear.upside}</div>
+            <div style={{ color: '#ff9aa4' }}>{gear.tradeoff}</div>
+            {children}
+          </>
+        ) : (
+          <div style={{ color: 'var(--text-muted)' }}>
+            Defeat {rival?.name ?? bossRule?.name ?? gear.bossRuleId} to unlock
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function TrophyLockerModal({
   inRun,
@@ -48,6 +132,19 @@ export function TrophyLockerModal({
   const unlockedRodSet = new Set(expMeta.unlockedRelicRods);
   const defeatedBossSet = new Set(expMeta.defeatedBosses);
 
+  const tabs: { id: LockerTab; label: string }[] = [
+    { id: 'hats', label: `Boss Hats (${expMeta.unlockedHats.length}/${HAT_LIST.length})` },
+    { id: 'rods', label: `Relic Rods (${expMeta.unlockedRelicRods.length}/${RELIC_ROD_LIST.length})` },
+    { id: 'bosses', label: `Rival Bosses (${expMeta.defeatedBosses.length}/${rivalBosses.length})` },
+  ];
+
+  const note =
+    activeTab === 'hats' && inRun
+      ? 'Your starting hat applies to your next run'
+      : activeTab === 'rods' && unlockedRodSet.size > 0
+        ? 'Unlocked rods can appear in the shop'
+        : null;
+
   return (
     <div
       className="modal-backdrop"
@@ -60,8 +157,8 @@ export function TrophyLockerModal({
         className="pixel-panel-warm"
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 'min(980px, 95vw)',
-          maxHeight: '88vh',
+          width: 'min(61rem, 95vw)',
+          maxHeight: '90vh',
           padding: '14px 18px',
           display: 'flex',
           flexDirection: 'column',
@@ -69,469 +166,141 @@ export function TrophyLockerModal({
           overflow: 'hidden',
         }}
       >
-        {/* Header */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
+            flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <PixelSprite id="ui_trophy" size={24} />
-            <h2
-              className="font-display"
-              style={{ fontSize: 18, color: 'var(--gold)' }}
-            >
-              Trophy Locker
-            </h2>
-          </div>
-
+          <h2
+            className="font-display"
+            style={{ fontSize: '1.125rem', color: 'var(--gold)' }}
+          >
+            Trophy Locker
+          </h2>
           <button
             type="button"
-            className="pixel-btn pixel-btn-red"
+            className="pixel-btn"
             onClick={onClose}
             aria-label="Close trophy locker"
-            style={{ padding: '6px 12px', fontSize: 12 }}
+            style={{ padding: '6px 12px', fontSize: '0.75rem' }}
           >
             X
           </button>
         </div>
 
-        {/* Tab Bar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`pixel-btn ${activeTab === 'hats' ? 'pixel-btn-gold' : ''}`}
-            onClick={() => setActiveTab('hats')}
-            style={{ padding: '8px 14px', fontSize: 12 }}
-          >
-            Boss Hats ({expMeta.unlockedHats.length}/{HAT_LIST.length})
-          </button>
-
-          <button
-            type="button"
-            className={`pixel-btn ${activeTab === 'rods' ? 'pixel-btn-gold' : ''}`}
-            onClick={() => setActiveTab('rods')}
-            style={{ padding: '8px 14px', fontSize: 12 }}
-          >
-            Relic Rods ({expMeta.unlockedRelicRods.length}/{RELIC_ROD_LIST.length})
-          </button>
-
-          <button
-            type="button"
-            className={`pixel-btn ${activeTab === 'bosses' ? 'pixel-btn-gold' : ''}`}
-            onClick={() => setActiveTab('bosses')}
-            style={{ padding: '8px 14px', fontSize: 12 }}
-          >
-            Rival Bosses ({expMeta.defeatedBosses.length}/{rivalBosses.length})
-          </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                className="pixel-btn"
+                aria-pressed={active}
+                onClick={() => setActiveTab(tab.id)}
+                style={{
+                  padding: '8px 14px',
+                  fontSize: '0.75rem',
+                  color: active ? 'var(--gold)' : 'var(--text-main)',
+                  borderColor: active ? 'var(--gold)' : undefined,
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        {inRun && activeTab === 'hats' && (
-          <div style={{ color: 'var(--gold)', fontSize: 18 }}>
-            Starting hat applies to your next run
-          </div>
+        {note && (
+          <div style={{ color: '#f4e6d4', fontSize: '1.125rem', flexShrink: 0 }}>{note}</div>
         )}
 
-        {/* Tab Content */}
         <div
           className="pixel-scroll"
           style={{
             minHeight: 0,
-            paddingRight: 4,
+            padding: 4,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 22rem), 1fr))',
+            gap: 10,
           }}
         >
-          {activeTab === 'hats' && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, 1fr)',
-                gap: 10,
-              }}
-            >
-              {HAT_LIST.map((hat: HatDef) => {
-                const isUnlocked = unlockedHatSet.has(hat.id);
-                const isEquipped = expMeta.equippedStartHat === hat.id;
-                const bossRule = BOSS_RULE_BY_ID[hat.bossRuleId];
-                const rival = RIVAL_BOSS_BY_RULE[hat.bossRuleId];
-
-                return (
-                  <div
-                    key={hat.id}
-                    className="pixel-panel"
+          {activeTab === 'hats' &&
+            HAT_LIST.map((hat: HatDef) => {
+              const isUnlocked = unlockedHatSet.has(hat.id);
+              const isEquipped = expMeta.equippedStartHat === hat.id;
+              return (
+                <GearCard
+                  key={hat.id}
+                  gear={hat}
+                  unlocked={isUnlocked}
+                  lockedName="Locked hat"
+                  selected={isEquipped}
+                >
+                  <button
+                    type="button"
+                    className="pixel-btn"
+                    aria-label={`${isEquipped ? 'Unequip' : 'Equip'} ${hat.name}`}
+                    onClick={() => onSelectStartHat(isEquipped ? null : hat.id)}
                     style={{
-                      padding: '10px 12px',
-                      display: 'flex',
-                      gap: 12,
-                      alignItems: 'flex-start',
+                      minWidth: '6.5rem',
+                      marginTop: 4,
+                      padding: '5px 10px',
+                      fontSize: '0.75rem',
                     }}
                   >
-                    <div
-                      className="pixel-panel-deep"
-                      style={{
-                        padding: 6,
-                        flexShrink: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <div
-                        style={
-                          isUnlocked
-                            ? undefined
-                            : { filter: 'brightness(0.35)', opacity: 0.85 }
-                        }
-                      >
-                        <ExpansionSprite
-                          id={hat.id}
-                          size={52}
-                          alt={isUnlocked ? hat.name : 'Locked boss hat'}
-                        />
-                      </div>
-                    </div>
+                    {isEquipped ? 'Unequip' : 'Equip'}
+                  </button>
+                </GearCard>
+              );
+            })}
 
-                    <div
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span
-                          className="font-display"
-                          style={{
-                            fontSize: 13,
-                            color: isUnlocked ? 'var(--text-main)' : 'var(--text-muted)',
-                          }}
-                        >
-                          {isUnlocked ? hat.name : 'Locked Hat'}
-                        </span>
+          {activeTab === 'rods' &&
+            RELIC_ROD_LIST.map((rod: RelicRodDef) => (
+              <GearCard
+                key={rod.id}
+                gear={rod}
+                unlocked={unlockedRodSet.has(rod.id)}
+                lockedName="Locked relic rod"
+              />
+            ))}
 
-                        {isUnlocked ? (
-                          <span className={`rarity-badge rarity-${hat.rarity}`}>
-                            {hat.rarity}
-                          </span>
-                        ) : (
-                          <span
-                            className="font-display"
-                            style={{ fontSize: 10, color: 'var(--text-dim)' }}
-                          >
-                            Locked
-                          </span>
-                        )}
-                      </div>
-
-                      {isUnlocked ? (
-                        <>
-                          <div style={{ fontSize: 17, color: 'var(--emerald)' }}>
-                            <strong className="font-display" style={{ fontSize: 10, marginRight: 6 }}>
-                              Upside
-                            </strong>
-                            {hat.upside}
-                          </div>
-                          <div style={{ fontSize: 17, color: '#ff8a80' }}>
-                            <strong className="font-display" style={{ fontSize: 10, marginRight: 6 }}>
-                              Trade-Off
-                            </strong>
-                            {hat.tradeoff}
-                          </div>
-
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 8,
-                              marginTop: 2,
-                            }}
-                          >
-                            {isEquipped ? (
-                              <>
-                                <span
-                                  className="font-display"
-                                  style={{ fontSize: 10, color: 'var(--gold)' }}
-                                >
-                                  Equipped
-                                </span>
-                                <button
-                                  type="button"
-                                  className="pixel-btn pixel-btn-red"
-                                  onClick={() => onSelectStartHat(null)}
-                                  style={{ padding: '5px 10px', fontSize: 10 }}
-                                >
-                                  Unequip
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                className="pixel-btn pixel-btn-primary"
-                                onClick={() => onSelectStartHat(hat.id)}
-                                style={{ padding: '5px 10px', fontSize: 10 }}
-                              >
-                                Equip For Runs
-                              </button>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <div style={{ fontSize: 17, color: 'var(--text-muted)' }}>
-                          Defeat {rival ? rival.name : bossRule?.name ?? hat.bossRuleId}
-                          {bossRule ? ` (${bossRule.name})` : ''} to unlock.
-                        </div>
+          {activeTab === 'bosses' &&
+            rivalBosses.map((boss) => {
+              const isDefeated = defeatedBossSet.has(boss.bossRuleId);
+              const bossRule = BOSS_RULE_BY_ID[boss.bossRuleId];
+              return (
+                <div key={boss.bossRuleId} className="pixel-surface" style={CARD_STYLE}>
+                  <div
+                    style={{
+                      flexShrink: 0,
+                      filter: isDefeated ? undefined : 'grayscale(1) brightness(0.75)',
+                    }}
+                  >
+                    <ExpansionSprite id={boss.portraitId} size={60} alt={boss.name} />
+                  </div>
+                  <div style={CARD_BODY_STYLE}>
+                    <div style={CARD_HEADING_STYLE}>
+                      <span className="font-display" style={{ fontSize: '0.8125rem' }}>
+                        {boss.name}
+                      </span>
+                      {isDefeated && (
+                        <span style={{ color: 'var(--emerald)' }}>Defeated</span>
                       )}
                     </div>
+                    <div style={{ color: 'var(--text-muted)' }}>{boss.title}</div>
+                    {bossRule && <div>Boss rule: {bossRule.name}</div>}
+                    {isDefeated && (
+                      <p style={{ color: 'var(--text-muted)' }}>&ldquo;{boss.taunt}&rdquo;</p>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-
-          {activeTab === 'rods' && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, 1fr)',
-                gap: 12,
-              }}
-            >
-              {RELIC_ROD_LIST.map((rod: RelicRodDef) => {
-                const isUnlocked = unlockedRodSet.has(rod.id);
-                const bossRule = BOSS_RULE_BY_ID[rod.bossRuleId];
-                const rival = RIVAL_BOSS_BY_RULE[rod.bossRuleId];
-
-                return (
-                  <div
-                    key={rod.id}
-                    className="pixel-panel"
-                    style={{
-                      padding: '12px 14px',
-                      display: 'flex',
-                      gap: 14,
-                      alignItems: 'flex-start',
-                    }}
-                  >
-                    <div
-                      className="pixel-panel-deep"
-                      style={{
-                        padding: 6,
-                        flexShrink: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <div
-                        style={
-                          isUnlocked
-                            ? undefined
-                            : { filter: 'brightness(0.35)', opacity: 0.85 }
-                        }
-                      >
-                        <ExpansionSprite
-                          id={rod.id}
-                          size={58}
-                          alt={isUnlocked ? rod.name : 'Locked relic rod'}
-                        />
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 7,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span
-                          className="font-display"
-                          style={{
-                            fontSize: 14,
-                            color: isUnlocked ? 'var(--text-main)' : 'var(--text-muted)',
-                          }}
-                        >
-                          {isUnlocked ? rod.name : 'Locked Relic Rod'}
-                        </span>
-
-                        {isUnlocked ? (
-                          <span className={`rarity-badge rarity-${rod.rarity}`}>
-                            {rod.rarity}
-                          </span>
-                        ) : (
-                          <span
-                            className="font-display"
-                            style={{ fontSize: 10, color: 'var(--text-dim)' }}
-                          >
-                            Locked
-                          </span>
-                        )}
-                      </div>
-
-                      {isUnlocked ? (
-                        <>
-                          <div style={{ fontSize: 18, color: 'var(--emerald)' }}>
-                            <strong className="font-display" style={{ fontSize: 10, marginRight: 6 }}>
-                              Upside
-                            </strong>
-                            {rod.upside}
-                          </div>
-                          <div style={{ fontSize: 18, color: '#ff8a80' }}>
-                            <strong className="font-display" style={{ fontSize: 10, marginRight: 6 }}>
-                              Trade-Off
-                            </strong>
-                            {rod.tradeoff}
-                          </div>
-                          <div
-                            className="font-display"
-                            style={{ fontSize: 10, color: 'var(--gold)', marginTop: 2 }}
-                          >
-                            Appears in Harbor Shop
-                          </div>
-                        </>
-                      ) : (
-                        <div style={{ fontSize: 18, color: 'var(--text-muted)' }}>
-                          Defeat {rival ? rival.name : bossRule?.name ?? rod.bossRuleId}
-                          {bossRule ? ` (${bossRule.name})` : ''} to unlock.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {activeTab === 'bosses' && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, 1fr)',
-                gap: 10,
-              }}
-            >
-              {rivalBosses.map((boss) => {
-                const isDefeated = defeatedBossSet.has(boss.bossRuleId);
-                const bossRule = BOSS_RULE_BY_ID[boss.bossRuleId];
-
-                return (
-                  <div
-                    key={boss.bossRuleId}
-                    className="pixel-panel"
-                    style={{
-                      padding: '10px 12px',
-                      display: 'flex',
-                      gap: 12,
-                      alignItems: 'center',
-                    }}
-                  >
-                    <div
-                      className="pixel-panel-deep"
-                      style={{
-                        padding: 5,
-                        flexShrink: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <div
-                        style={
-                          isDefeated
-                            ? undefined
-                            : { filter: 'brightness(0.35)', opacity: 0.85 }
-                        }
-                      >
-                        <ExpansionSprite
-                          id={boss.portraitId}
-                          size={60}
-                          alt={boss.name}
-                        />
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                        }}
-                      >
-                        <span
-                          className="font-display"
-                          style={{ fontSize: 13, color: 'var(--text-main)' }}
-                        >
-                          {boss.name}
-                        </span>
-
-                        <span
-                          className="font-display"
-                          style={{
-                            fontSize: 9,
-                            padding: '2px 6px',
-                            background: isDefeated ? 'var(--emerald)' : 'var(--bg-panel-deep)',
-                            color: isDefeated ? '#062112' : 'var(--text-dim)',
-                            border: '2px solid #070e16',
-                          }}
-                        >
-                          {isDefeated ? 'Defeated' : 'Undefeated'}
-                        </span>
-                      </div>
-
-                      <div style={{ fontSize: 17, color: 'var(--gold)' }}>
-                        {boss.title}
-                        {bossRule ? ` (${bossRule.name})` : ''}
-                      </div>
-
-                      <p
-                        style={{
-                          fontSize: 16,
-                          color: 'var(--text-muted)',
-                          lineHeight: 1.15,
-                        }}
-                      >
-                        &ldquo;{boss.taunt}&rdquo;
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                </div>
+              );
+            })}
         </div>
       </div>
     </div>

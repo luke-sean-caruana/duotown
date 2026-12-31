@@ -16,6 +16,7 @@ import {
   formatBindingPair,
   formatKeyCode,
   matchesHotkey,
+  mouseEventToCode,
   type HotkeyMap,
 } from '../systems/hotkeys';
 import { PixelSprite } from './PixelSprite';
@@ -62,6 +63,8 @@ export function ReelBar({
   const rightKeyHeldRef = useRef(false);
   const leftPtrHeldRef = useRef(false);
   const rightPtrHeldRef = useRef(false);
+  const leftMouseHeldRef = useRef(false);
+  const rightMouseHeldRef = useRef(false);
   const lastDirRef = useRef<-1 | 1>(1);
 
   const pausedRef = useRef(Boolean(paused));
@@ -99,8 +102,12 @@ export function ReelBar({
   };
 
   const getPlayerPull = useCallback((): -1 | 0 | 1 => {
-    const left = leftKeyHeldRef.current || leftPtrHeldRef.current;
-    const right = rightKeyHeldRef.current || rightPtrHeldRef.current;
+    const left =
+      leftKeyHeldRef.current || leftPtrHeldRef.current || leftMouseHeldRef.current;
+    const right =
+      rightKeyHeldRef.current ||
+      rightPtrHeldRef.current ||
+      rightMouseHeldRef.current;
     if (left && right) return lastDirRef.current;
     if (left) return -1;
     if (right) return 1;
@@ -240,15 +247,87 @@ export function ReelBar({
       }
     };
 
+    const mountedAt = performance.now();
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (pausedRef.current || finishedRef.current) return;
+      const hk = hotkeysRef.current;
+      const code = mouseEventToCode(e.button);
+      const isLeft = matchesHotkey(code, hk.pullLeft);
+      const isRight = matchesHotkey(code, hk.pullRight);
+      const isPump = matchesHotkey(code, hk.reelPump);
+      if (!isLeft && !isRight && !isPump) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[role="dialog"]')) return;
+      if (e.button === 0) {
+        if (target?.closest('button, a, input')) return;
+        if (performance.now() - mountedAt < 120) return;
+      }
+
+      e.preventDefault();
+      if (isLeft) {
+        leftMouseHeldRef.current = true;
+        lastDirRef.current = -1;
+      } else if (isRight) {
+        rightMouseHeldRef.current = true;
+        lastDirRef.current = 1;
+      } else if (isPump) {
+        triggerPumpRef.current();
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const hk = hotkeysRef.current;
+      const code = mouseEventToCode(e.button);
+      if (matchesHotkey(code, hk.pullLeft)) {
+        leftMouseHeldRef.current = false;
+      }
+      if (matchesHotkey(code, hk.pullRight)) {
+        rightMouseHeldRef.current = false;
+      }
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      if (pausedRef.current || finishedRef.current) return;
+      const hk = hotkeysRef.current;
+      if (
+        matchesHotkey('MouseRight', hk.pullLeft) ||
+        matchesHotkey('MouseRight', hk.pullRight) ||
+        matchesHotkey('MouseRight', hk.reelPump)
+      ) {
+        e.preventDefault();
+      }
+    };
+
+    const handleAuxClick = (e: MouseEvent) => {
+      if (pausedRef.current || finishedRef.current) return;
+      const hk = hotkeysRef.current;
+      const code = mouseEventToCode(e.button);
+      if (
+        matchesHotkey(code, hk.pullLeft) ||
+        matchesHotkey(code, hk.pullRight) ||
+        matchesHotkey(code, hk.reelPump)
+      ) {
+        e.preventDefault();
+      }
+    };
+
     const handleBlur = () => {
       leftKeyHeldRef.current = false;
       rightKeyHeldRef.current = false;
       leftPtrHeldRef.current = false;
       rightPtrHeldRef.current = false;
+      leftMouseHeldRef.current = false;
+      rightMouseHeldRef.current = false;
     };
 
     window.addEventListener('keydown', handleKeyDown, { passive: false });
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('pointerdown', handlePointerDown, { passive: false });
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('auxclick', handleAuxClick);
     window.addEventListener('blur', handleBlur);
 
     let rafId = 0;
@@ -323,8 +402,14 @@ export function ReelBar({
         window.clearTimeout(feedbackTimerRef.current);
         feedbackTimerRef.current = null;
       }
+      leftMouseHeldRef.current = false;
+      rightMouseHeldRef.current = false;
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('auxclick', handleAuxClick);
       window.removeEventListener('blur', handleBlur);
     };
   }, [
@@ -398,7 +483,7 @@ export function ReelBar({
 
   const leftKeyText = formatKeyCode(hotkeys.pullLeft.primary);
   const rightKeyText = formatKeyCode(hotkeys.pullRight.primary);
-  const pumpKeyText = formatKeyCode(hotkeys.reelPump.primary);
+  const pumpHint = formatBindingPair(hotkeys.reelPump);
   const leftHint = formatBindingPair(hotkeys.pullLeft);
   const rightHint = formatBindingPair(hotkeys.pullRight);
 
@@ -411,7 +496,7 @@ export function ReelBar({
   const statusPillText = view.snagged
     ? 'Snagged!'
     : view.counterPulling
-      ? `Countering — Tap ${pumpKeyText}!`
+      ? `Countering — Tap ${pumpHint}!`
       : view.fishDir === -1
         ? `Hold ${rightHint}`
         : `Hold ${leftHint}`;
@@ -421,7 +506,7 @@ export function ReelBar({
       ? 'Pull opposite!'
       : pumpFeedback === 'snagged'
         ? 'Snagged!'
-        : `Tap ${pumpKeyText}`;
+        : `Tap ${pumpHint}`;
 
   return (
     <div
@@ -433,13 +518,12 @@ export function ReelBar({
       data-fatigue={fatiguePct}
       className="pixel-panel"
       style={{
-        width: 'min(660px, 95%)',
-        maxHeight: 168,
-        padding: '8px 12px',
+        width: 'min(42rem, 94%)',
+        padding: '0.5rem 0.7rem',
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'stretch',
-        gap: 10,
+        gap: '0.6rem',
         background: 'rgba(14, 25, 38, 0.95)',
         borderColor: isDanger
           ? 'var(--mult-red)'
@@ -454,7 +538,7 @@ export function ReelBar({
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          gap: 6,
+          gap: '0.4rem',
         }}
       >
         {/* 1. Compact Status Header + Fish Fatigue Bar */}
@@ -463,29 +547,30 @@ export function ReelBar({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 8,
-            minHeight: 22,
+            gap: '0.5rem',
+            minHeight: '1.35rem',
           }}
         >
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
+              gap: '0.38rem',
               minWidth: 0,
+              flexWrap: 'wrap',
             }}
           >
             <PixelSprite id="ui_hook" size={18} />
             <span
               className="font-display"
-              style={{ fontSize: 12, color: rarityColor, whiteSpace: 'nowrap' }}
+              style={{ fontSize: '0.74rem', color: rarityColor, whiteSpace: 'nowrap' }}
             >
               Hooked
             </span>
             <span
               style={{
                 color: 'var(--text-muted)',
-                fontSize: 17,
+                fontSize: '1rem',
                 whiteSpace: 'nowrap',
               }}
             >
@@ -526,25 +611,25 @@ export function ReelBar({
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
+              gap: '0.38rem',
               flexShrink: 0,
             }}
           >
             <span
               style={{
-                fontSize: 16,
+                fontSize: '0.94rem',
                 color: 'var(--text-muted)',
                 whiteSpace: 'nowrap',
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
               Tiredness {fatiguePct}%
             </span>
             <div
+              className="pixel-surface"
               style={{
-                width: 72,
-                height: 10,
-                background: '#08131f',
-                border: '2px solid var(--border-pixel-dark)',
+                width: '4.4rem',
+                height: '0.55rem',
                 overflow: 'hidden',
               }}
             >
@@ -563,23 +648,23 @@ export function ReelBar({
 
         {/* 2. Pull Direction & Catch Window Track */}
         <div
-          className="pixel-panel-deep"
+          className="pixel-surface"
           style={{
             position: 'relative',
-            height: 54,
-            padding: '4px 10px',
+            minHeight: '3.2rem',
+            padding: '0.28rem 0.55rem',
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
+            gap: '0.2rem',
             overflow: 'hidden',
-            background: '#08131f',
             borderColor: view.telegraphing
               ? 'var(--gold)'
               : view.snagged
                 ? 'var(--mult-red)'
-                : 'var(--border-pixel-dark)',
+                : 'rgba(52, 78, 105, 0.5)',
             boxShadow: view.telegraphing
-              ? 'inset 0 0 0 2px var(--gold)'
+              ? 'inset 0 0 0 1px var(--gold)'
               : undefined,
           }}
         >
@@ -591,13 +676,13 @@ export function ReelBar({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 8,
+              gap: '0.5rem',
             }}
           >
             <span
               className="font-display"
               style={{
-                fontSize: 11,
+                fontSize: '0.68rem',
                 color: view.telegraphing ? 'var(--gold)' : 'var(--text-main)',
                 whiteSpace: 'nowrap',
               }}
@@ -610,11 +695,11 @@ export function ReelBar({
             <span
               className="font-display"
               style={{
-                fontSize: 10,
-                padding: '2px 7px',
+                fontSize: '0.62rem',
+                padding: '0.1rem 0.42rem',
                 background: statusPillBg,
                 color: statusPillColor,
-                border: '2px solid #070e16',
+                border: '1px solid #070e16',
                 whiteSpace: 'nowrap',
                 lineHeight: 1.2,
               }}
@@ -627,7 +712,7 @@ export function ReelBar({
           <div
             style={{
               position: 'relative',
-              height: 22,
+              height: '1.35rem',
               width: '100%',
               backgroundImage:
                 'repeating-linear-gradient(90deg, transparent 0 34px, rgba(92,124,157,0.16) 34px 36px)',
@@ -640,8 +725,8 @@ export function ReelBar({
                 top: '50%',
                 left: `${fishLeftPct}%`,
                 transform: `translate(-50%, -50%) scaleX(${view.fishDir === -1 ? -1 : 1})`,
-                width: 24,
-                height: 24,
+                width: '1.5rem',
+                height: '1.5rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -658,9 +743,8 @@ export function ReelBar({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1.2fr 1fr',
-            gap: 8,
-            height: 38,
+            gridTemplateColumns: '1fr 1.35fr 1fr',
+            gap: '0.45rem',
           }}
         >
           {/* Pull Left */}
@@ -679,9 +763,9 @@ export function ReelBar({
             onPointerLeave={handlePullPointerLeave(-1)}
             aria-label={`Pull Left (${leftKeyText})`}
             style={{
-              height: '100%',
-              padding: '0 8px',
-              fontSize: 11,
+              minHeight: '2.3rem',
+              padding: '0.28rem 0.45rem',
+              fontSize: '0.68rem',
               touchAction: 'none',
               transform: leftActive ? 'translateY(2px)' : undefined,
             }}
@@ -699,12 +783,21 @@ export function ReelBar({
                   ? 'pixel-btn-primary'
                   : 'pixel-btn-blue'
             }`}
-            onClick={triggerPump}
-            aria-label={`Tap ${pumpKeyText} to reel`}
+            onPointerDown={(e) => {
+              if (e.button === 0) {
+                e.preventDefault();
+                triggerPump();
+              }
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) triggerPump();
+            }}
+            aria-label={`Tap ${pumpHint} to reel`}
             style={{
-              height: '100%',
-              padding: '0 8px',
-              fontSize: 11,
+              minHeight: '2.3rem',
+              padding: '0.28rem 0.45rem',
+              fontSize: pumpHint.length > 8 ? '0.6rem' : '0.68rem',
+              whiteSpace: 'nowrap',
               transform:
                 pumpFeedback === 'ok' ? 'translateY(-2px)' : undefined,
             }}
@@ -728,9 +821,9 @@ export function ReelBar({
             onPointerLeave={handlePullPointerLeave(1)}
             aria-label={`Pull Right (${rightKeyText})`}
             style={{
-              height: '100%',
-              padding: '0 8px',
-              fontSize: 11,
+              minHeight: '2.3rem',
+              padding: '0.28rem 0.45rem',
+              fontSize: '0.68rem',
               touchAction: 'none',
               transform: rightActive ? 'translateY(2px)' : undefined,
             }}
@@ -744,19 +837,19 @@ export function ReelBar({
       <div
         className={isDanger ? 'anim-shake' : undefined}
         style={{
-          width: 56,
+          width: '3.4rem',
           flexShrink: 0,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 3,
+          gap: '0.18rem',
         }}
       >
         <span
           className="font-display"
           style={{
-            fontSize: 9,
+            fontSize: '0.56rem',
             color: 'var(--emerald)',
             lineHeight: 1,
           }}
@@ -766,20 +859,19 @@ export function ReelBar({
 
         {/* Vertical pixel track */}
         <div
-          className="pixel-panel-deep"
+          className="pixel-surface"
           style={{
             position: 'relative',
             flex: 1,
-            width: 30,
-            minHeight: 74,
-            background: '#08131f',
+            width: '1.8rem',
+            minHeight: '4.4rem',
             overflow: 'hidden',
             borderColor:
               pumpFeedback === 'ok'
                 ? 'var(--emerald)'
                 : isDanger
                   ? 'var(--mult-red)'
-                  : 'var(--border-pixel-dark)',
+                  : 'rgba(52, 78, 105, 0.5)',
           }}
         >
           {/* Bottom danger zone (0..24%) */}
@@ -821,8 +913,8 @@ export function ReelBar({
               left: '50%',
               bottom: `${Math.max(8, Math.min(92, progressPct))}%`,
               transform: 'translate(-50%, 50%)',
-              width: 18,
-              height: 18,
+              width: '1.1rem',
+              height: '1.1rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -836,7 +928,7 @@ export function ReelBar({
         <span
           className="font-display"
           style={{
-            fontSize: 9,
+            fontSize: '0.56rem',
             color: isDanger ? 'var(--mult-red)' : 'var(--text-dim)',
             lineHeight: 1,
           }}
@@ -847,13 +939,14 @@ export function ReelBar({
         <span
           className="font-display"
           style={{
-            fontSize: 10,
+            fontSize: '0.62rem',
             color: isDanger
               ? 'var(--mult-red)'
               : view.counterPulling
                 ? 'var(--emerald)'
                 : 'var(--text-main)',
             lineHeight: 1,
+            fontVariantNumeric: 'tabular-nums',
           }}
         >
           {Math.round(progressPct)}%

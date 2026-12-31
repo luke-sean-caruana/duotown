@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  FONT_SCALE_OPTIONS,
+  type FontScaleValue,
+} from '../systems/displaySettings';
 import {
   HOTKEY_DEFS,
   HOTKEY_DEF_BY_ID,
   areHotkeysDefault,
   clearAltHotkey,
   formatKeyCode,
+  mouseEventToCode,
   rebindHotkey,
   type HotkeyActionDef,
   type HotkeyActionId,
@@ -17,6 +22,10 @@ export interface HotkeysPageProps {
   onChangeHotkeys: (next: HotkeyMap) => void;
   onResetDefaults: () => void;
   onBack: () => void;
+  fontScale?: FontScaleValue;
+  onChangeFontScale?: (scale: FontScaleValue) => void;
+  crtEnabled?: boolean;
+  onToggleCrt?: () => void;
 }
 
 interface ListeningTarget {
@@ -24,8 +33,20 @@ interface ListeningTarget {
   slot: 'primary' | 'alt';
 }
 
+interface StatusMessage {
+  text: string;
+  tone: 'muted' | 'gold' | 'red';
+}
+
 const headingShadow =
   '0 2px 0 #070e16, 0 -1px 0 #070e16, 2px 0 0 #070e16, -2px 0 0 #070e16';
+
+const activeSegmentStyle = {
+  background: 'var(--bg-panel-elevated)',
+  color: 'var(--gold)',
+  boxShadow:
+    'inset 0 0 0 2px var(--gold), inset 0 -3px 0 0 rgba(0, 0, 0, 0.45), 0 3px 0 0 rgba(0, 0, 0, 0.5)',
+};
 
 export function HotkeysPage({
   hotkeys,
@@ -33,39 +54,25 @@ export function HotkeysPage({
   onChangeHotkeys,
   onResetDefaults,
   onBack,
+  fontScale = 1,
+  onChangeFontScale,
+  crtEnabled = false,
+  onToggleCrt,
 }: HotkeysPageProps) {
   const [listening, setListening] = useState<ListeningTarget | null>(null);
-  const [status, setStatus] = useState<{
-    text: string;
-    tone: 'muted' | 'gold' | 'red';
-  }>({
-    text: 'Click any key binding to reassign it. Changes save automatically.',
-    tone: 'muted',
-  });
+  const suppressNextClickRef = useRef(false);
+  const [status, setStatus] = useState<StatusMessage | null>(null);
 
-  // Capture-phase listener while listening so Space/Enter rebinds cleanly without re-clicking buttons
+  // Capture-phase keyboard & mouse listeners while listening so any key or mouse button can bind cleanly
   useEffect(() => {
     if (!listening) return;
 
-    const onCaptureKeyDown = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat) return;
-
-      if (e.code === 'Escape') {
-        setListening(null);
-        setStatus({
-          text: 'Rebind cancelled. Changes save automatically.',
-          tone: 'muted',
-        });
-        return;
-      }
-
+    const applyBinding = (code: string) => {
       const result = rebindHotkey(
         hotkeys,
         listening.actionId,
         listening.slot,
-        e.code,
+        code,
       );
       setListening(null);
 
@@ -82,14 +89,69 @@ export function HotkeysPage({
         });
       } else {
         setStatus({
-          text: `Bound ${HOTKEY_DEF_BY_ID[listening.actionId].label} to ${formatKeyCode(e.code)}.`,
+          text: `Bound ${HOTKEY_DEF_BY_ID[listening.actionId].label} to ${formatKeyCode(code)}.`,
           tone: 'muted',
         });
       }
     };
 
+    const onCaptureKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+
+      if (e.code === 'Escape') {
+        setListening(null);
+        setStatus(null);
+        return;
+      }
+
+      applyBinding(e.code);
+    };
+
+    const onCaptureMouseDown = (e: MouseEvent) => {
+      if (e.button === 0) {
+        const btn = (e.target as HTMLElement | null)?.closest('button');
+        const isSameListeningBtn = Boolean(
+          btn &&
+            btn.dataset.hotkeySlot === listening.slot &&
+            btn
+              .closest('[data-hotkey-action]')
+              ?.getAttribute('data-hotkey-action') === listening.actionId,
+        );
+        // Allow clicking navigation buttons (Back/Done/Reset/Alt clear) or switching slots
+        if (btn && !isSameListeningBtn) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 120);
+        applyBinding('MouseLeft');
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      applyBinding(mouseEventToCode(e.button));
+    };
+
+    const preventAuxOrMenu = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
     window.addEventListener('keydown', onCaptureKeyDown, true);
-    return () => window.removeEventListener('keydown', onCaptureKeyDown, true);
+    window.addEventListener('mousedown', onCaptureMouseDown, true);
+    window.addEventListener('contextmenu', preventAuxOrMenu, true);
+    window.addEventListener('auxclick', preventAuxOrMenu, true);
+    return () => {
+      window.removeEventListener('keydown', onCaptureKeyDown, true);
+      window.removeEventListener('mousedown', onCaptureMouseDown, true);
+      window.removeEventListener('contextmenu', preventAuxOrMenu, true);
+      window.removeEventListener('auxclick', preventAuxOrMenu, true);
+    };
   }, [listening, hotkeys, onChangeHotkeys]);
 
   // Escape closes the page when not actively capturing a key
@@ -110,12 +172,17 @@ export function HotkeysPage({
   const fishingDefs = HOTKEY_DEFS.filter(
     (d) => d.category === 'fishing' || d.category === 'shortcuts',
   );
-  const isDefault = areHotkeysDefault(hotkeys);
+  const isDefault =
+    areHotkeysDefault(hotkeys) && fontScale === 1 && !crtEnabled;
 
   const startListening = (actionId: HotkeyActionId, slot: 'primary' | 'alt') => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     setListening({ actionId, slot });
     setStatus({
-      text: `Listening for ${HOTKEY_DEF_BY_ID[actionId].label}: press any key, or Esc to cancel`,
+      text: `Listening for ${HOTKEY_DEF_BY_ID[actionId].label}: press any key or mouse button (Esc to cancel)`,
       tone: 'gold',
     });
   };
@@ -131,19 +198,18 @@ export function HotkeysPage({
       <div
         key={def.id}
         data-hotkey-action={def.id}
+        className="pixel-surface"
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
-          padding: '8px 10px',
-          background: 'rgba(11, 22, 34, 0.72)',
-          border: '2px solid var(--border-pixel-dark)',
+          gap: '0.75rem',
+          padding: '0.45rem 0.65rem',
         }}
       >
         <span
           style={{
-            fontSize: 20,
+            fontSize: '1.15rem',
             color: 'var(--text-main)',
             whiteSpace: 'nowrap',
           }}
@@ -151,23 +217,23 @@ export function HotkeysPage({
           {def.label}
         </span>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
           <button
             type="button"
             className={`pixel-btn ${listeningPrimary ? 'pixel-btn-gold' : ''}`}
             data-hotkey-slot="primary"
             onClick={() => startListening(def.id, 'primary')}
             style={{
-              minWidth: 92,
-              padding: '7px 10px',
-              fontSize: 11,
+              minWidth: '5.5rem',
+              padding: '0.4rem 0.6rem',
+              fontSize: '0.7rem',
             }}
           >
             {listeningPrimary ? 'Press key...' : formatKeyCode(binding.primary)}
           </button>
 
           {def.supportsAlt && (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
               <button
                 type="button"
                 className={`pixel-btn ${listeningAlt ? 'pixel-btn-gold' : ''}`}
@@ -175,9 +241,9 @@ export function HotkeysPage({
                 title="Optional secondary key"
                 onClick={() => startListening(def.id, 'alt')}
                 style={{
-                  minWidth: 78,
-                  padding: '7px 10px',
-                  fontSize: 11,
+                  minWidth: '4.6rem',
+                  padding: '0.4rem 0.6rem',
+                  fontSize: '0.7rem',
                   color: listeningAlt
                     ? undefined
                     : binding.alt
@@ -205,8 +271,8 @@ export function HotkeysPage({
                     });
                   }}
                   style={{
-                    padding: '7px 8px',
-                    fontSize: 11,
+                    padding: '0.4rem 0.5rem',
+                    fontSize: '0.7rem',
                     color: 'var(--text-muted)',
                   }}
                 >
@@ -224,10 +290,11 @@ export function HotkeysPage({
     <div
       data-hotkeys-page="true"
       style={{
-        width: 'min(1100px, 92%)',
+        width: 'min(68rem, 94%)',
+        margin: 'auto 0',
         display: 'flex',
         flexDirection: 'column',
-        gap: 14,
+        gap: '0.75rem',
       }}
     >
       {/* Top Bar */}
@@ -236,7 +303,7 @@ export function HotkeysPage({
           display: 'grid',
           gridTemplateColumns: '1fr auto 1fr',
           alignItems: 'center',
-          gap: 12,
+          gap: '0.75rem',
         }}
       >
         <div style={{ justifySelf: 'start' }}>
@@ -244,7 +311,7 @@ export function HotkeysPage({
             type="button"
             className="pixel-btn"
             onClick={onBack}
-            style={{ padding: '10px 18px', fontSize: 12 }}
+            style={{ padding: '0.55rem 1.05rem', fontSize: '0.75rem' }}
           >
             {inRun ? 'Back to Game' : 'Back'}
           </button>
@@ -253,14 +320,14 @@ export function HotkeysPage({
         <h2
           className="font-display"
           style={{
-            fontSize: 22,
+            fontSize: '1.35rem',
             letterSpacing: '0.06em',
             color: 'var(--gold)',
             textShadow: headingShadow,
             textAlign: 'center',
           }}
         >
-          Change Hotkeys
+          Settings & Hotkeys
         </h2>
 
         <div style={{ justifySelf: 'end' }}>
@@ -272,108 +339,217 @@ export function HotkeysPage({
               setListening(null);
               onResetDefaults();
               setStatus({
-                text: 'Restored default hotkeys.',
+                text: 'Restored default settings.',
                 tone: 'muted',
               });
             }}
-            style={{ padding: '10px 16px', fontSize: 12 }}
+            style={{ padding: '0.55rem 0.95rem', fontSize: '0.75rem' }}
           >
             Reset Defaults
           </button>
         </div>
       </div>
 
-      {/* Reserved Fixed-Height Status Line (no layout shift) */}
+      {/* Reserved Fixed-Height Status Strip (quiet when idle, zero layout shift) */}
       <div
-        className="pixel-panel-deep"
+        role="status"
+        aria-live="polite"
+        className={status ? 'pixel-surface' : undefined}
         style={{
-          minHeight: 38,
-          padding: '6px 14px',
+          minHeight: '2.1rem',
+          padding: '0.3rem 0.85rem',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           textAlign: 'center',
-          fontSize: 19,
+          fontSize: '1.05rem',
           color:
-            status.tone === 'gold'
+            status?.tone === 'gold'
               ? 'var(--gold)'
-              : status.tone === 'red'
+              : status?.tone === 'red'
                 ? '#ff8e98'
                 : 'var(--text-muted)',
         }}
       >
-        {status.text}
+        {status?.text ?? ''}
       </div>
 
-      {/* Side-by-Side Keybinding Cards */}
+      {/* Balanced 2-Column Layout */}
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: '1fr 1fr',
-          gap: 16,
+          gap: '0.9rem',
           alignItems: 'stretch',
         }}
       >
-        {/* Left: Reeling Controls */}
-        <section
-          className="pixel-panel"
-          aria-label="Reeling controls"
+        {/* Left Column: Display + Reeling Controls */}
+        <div
           style={{
-            padding: '14px 16px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
+            gap: '0.85rem',
           }}
         >
-          <div
-            className="font-display"
+          {/* Display Card */}
+          <section
+            className="pixel-panel"
+            aria-label="Display"
             style={{
-              fontSize: 13,
-              color: 'var(--gold)',
-              letterSpacing: '0.04em',
+              padding: '0.85rem 1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.65rem',
             }}
           >
-            Reeling Controls
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {reelingDefs.map(renderRow)}
-          </div>
-          <p
-            style={{
-              marginTop: 'auto',
-              paddingTop: 10,
-              borderTop: '1px solid rgba(52, 78, 105, 0.45)',
-              fontSize: 16,
-              color: 'var(--text-dim)',
-              lineHeight: 1.2,
-            }}
-          >
-            Reeling keys can share keys with fishing actions like Cast Line and Open Aquarium.
-          </p>
-        </section>
+            <div
+              className="font-display"
+              style={{
+                fontSize: '0.8rem',
+                color: 'var(--gold)',
+                letterSpacing: '0.04em',
+              }}
+            >
+              Display
+            </div>
 
-        {/* Right: Fishing & Shortcuts */}
+            {/* Font Size Row */}
+            <div
+              className="pixel-surface"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.45rem',
+                padding: '0.55rem 0.65rem',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '1.1rem',
+                  color: 'var(--text-main)',
+                }}
+              >
+                Font Size
+              </span>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                  gap: '0.35rem',
+                }}
+              >
+                {FONT_SCALE_OPTIONS.map((opt) => {
+                  const isActive = fontScale === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className="pixel-btn"
+                      data-font-scale={opt.value}
+                      aria-pressed={isActive}
+                      onClick={() => onChangeFontScale?.(opt.value)}
+                      style={{
+                        padding: '0.42rem 0.35rem',
+                        fontSize: '0.72rem',
+                        ...(isActive ? activeSegmentStyle : {}),
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* CRT Scanlines Row */}
+            {onToggleCrt && (
+              <div
+                className="pixel-surface"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  padding: '0.45rem 0.65rem',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '1.1rem',
+                    color: 'var(--text-main)',
+                  }}
+                >
+                  CRT Scanlines
+                </span>
+                <button
+                  type="button"
+                  className="pixel-btn"
+                  aria-pressed={crtEnabled}
+                  onClick={onToggleCrt}
+                  style={{
+                    minWidth: '4.5rem',
+                    padding: '0.4rem 0.75rem',
+                    fontSize: '0.72rem',
+                    ...(crtEnabled ? activeSegmentStyle : {}),
+                  }}
+                >
+                  {crtEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* Reeling Controls Card */}
+          <section
+            className="pixel-panel"
+            aria-label="Reeling controls"
+            style={{
+              flex: 1,
+              padding: '0.85rem 1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.6rem',
+            }}
+          >
+            <div
+              className="font-display"
+              style={{
+                fontSize: '0.8rem',
+                color: 'var(--gold)',
+                letterSpacing: '0.04em',
+              }}
+            >
+              Reeling Controls
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              {reelingDefs.map(renderRow)}
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: Fishing & Shortcuts */}
         <section
           className="pixel-panel"
           aria-label="Fishing and shortcuts"
           style={{
-            padding: '14px 16px',
+            height: '100%',
+            padding: '0.85rem 1rem',
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
+            gap: '0.6rem',
           }}
         >
           <div
             className="font-display"
             style={{
-              fontSize: 13,
+              fontSize: '0.8rem',
               color: 'var(--gold)',
               letterSpacing: '0.04em',
             }}
           >
-            Fishing and Shortcuts
+            Fishing & Shortcuts
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
             {fishingDefs.map(renderRow)}
           </div>
         </section>
@@ -385,14 +561,14 @@ export function HotkeysPage({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          marginTop: 2,
+          marginTop: '0.15rem',
         }}
       >
         <button
           type="button"
           className="pixel-btn pixel-btn-primary"
           onClick={onBack}
-          style={{ padding: '12px 34px', fontSize: 14 }}
+          style={{ padding: '0.68rem 2rem', fontSize: '0.85rem' }}
         >
           Done
         </button>
@@ -404,16 +580,18 @@ export function HotkeysPage({
     return (
       <div
         role="dialog"
-        aria-label="Change Hotkeys"
+        aria-label="Settings and Hotkeys"
+        className="pixel-scroll"
         style={{
           position: 'fixed',
           inset: 0,
           zIndex: 550,
           background: 'rgba(5, 11, 18, 0.88)',
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
-          padding: 24,
+          padding: '1.25rem',
+          overflowY: 'auto',
         }}
       >
         {content}
@@ -423,14 +601,15 @@ export function HotkeysPage({
 
   return (
     <div
+      className="pixel-scroll"
       style={{
         width: '100%',
         height: '100%',
         display: 'flex',
+        flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-        overflow: 'hidden',
+        padding: '1.25rem',
+        overflowY: 'auto',
       }}
     >
       {content}
