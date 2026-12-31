@@ -60,6 +60,7 @@ import type {
 import type { LibraryTab, WhisperToast } from '../types/ui';
 import { FishingStage } from './FishingStage';
 import { LureAndCrewTray } from './LureAndCrewTray';
+import { toNauticalCopy } from './nauticalCopy';
 import {
   DebtAuditModal,
   DrydockModal,
@@ -94,11 +95,13 @@ const VALID_SOUND_CUES = new Set<SoundCue>([
 ]);
 
 function formatMechanicCaption(key: ReelMechanicKey): string {
-  return MECHANIC_REVEAL_CAPTIONS[key]
-    .replace(/\s*—\s*/g, ': ')
-    .replace(/\[1\]/g, '[Q]')
-    .replace(/\[2\]/g, '[E]')
-    .replace(/\[3\]/g, '[R]');
+  return toNauticalCopy(
+    MECHANIC_REVEAL_CAPTIONS[key]
+      .replace(/\s*—\s*/g, ': ')
+      .replace(/\[1\]/g, '[Q]')
+      .replace(/\[2\]/g, '[E]')
+      .replace(/\[3\]/g, '[R]'),
+  );
 }
 
 function formatPearls(count: number): string {
@@ -159,7 +162,7 @@ function diffGachaResults(
         spriteId: charm.spriteId,
         newCharmRank: rank,
         title: charm.name,
-        subtitle: `Rank ${rank}/${charm.maxRank}: ${charm.activeDesc(rank)}`,
+        subtitle: toNauticalCopy(`Rank ${rank}/${charm.maxRank}: ${charm.activeDesc(rank)}`),
       });
     }
   }

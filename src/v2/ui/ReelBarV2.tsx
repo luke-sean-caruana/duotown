@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { formatKeyCode, type HotkeyMap } from '../../systems/hotkeys';
 import { HOT_DRAG_MAX, HOT_DRAG_MIN, INK_WIPE_FLIP_GAIN } from '../fishing/reelPhysics';
 import type { TackleSkillId } from '../types/ids';
@@ -8,6 +8,8 @@ export interface ReelBarV2Props {
   live: V2ReelLiveState;
   anchorFloorProgress: number;
   inkOpacity?: number;
+  wrongPumps?: number;
+  overheatRemaining?: number;
   hotkeys: HotkeyMap;
   holdToPump: boolean;
   onToggleHoldToPump: () => void;
@@ -36,6 +38,8 @@ export function ReelBarV2({
   live,
   anchorFloorProgress,
   inkOpacity = 0,
+  wrongPumps = 0,
+  overheatRemaining = 0,
   hotkeys,
   holdToPump,
   onToggleHoldToPump,
@@ -52,6 +56,105 @@ export function ReelBarV2({
   const pullRightKey = formatKeyCode(hotkeys.pullRight.primary);
   const pumpKey = formatKeyCode(hotkeys.reelPump.primary);
 
+  const isOverheated = live.overheated || overheatRemaining > 0;
+
+  // Reactive bar, lane shake, and parry burst triggers
+  const prevFxRef = useRef({
+    pumpSeq: live.pumpSeq,
+    wrongPumps,
+    inSnagZone: live.inSnagZone,
+    overheated: isOverheated,
+    parrySeq: live.parrySeq,
+    parryWindowOpen: live.parryWindowOpen,
+  });
+  const [fxState, setFxState] = useState({
+    pumpSeq: 0,
+    pumpActive: false,
+    shakeSeq: 0,
+    shakeActive: false,
+    parrySeq: 0,
+    parryActive: false,
+  });
+  const timersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    return () => {
+      for (const id of Object.values(timersRef.current)) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevFxRef.current;
+    const pumpHit = live.pumpSeq > prev.pumpSeq;
+    const dangerHit =
+      wrongPumps > prev.wrongPumps ||
+      (live.inSnagZone && !prev.inSnagZone) ||
+      (isOverheated && !prev.overheated);
+    const parryHit =
+      live.parrySeq > prev.parrySeq || (live.parryWindowOpen && !prev.parryWindowOpen);
+
+    prevFxRef.current = {
+      pumpSeq: live.pumpSeq,
+      wrongPumps,
+      inSnagZone: live.inSnagZone,
+      overheated: isOverheated,
+      parrySeq: live.parrySeq,
+      parryWindowOpen: live.parryWindowOpen,
+    };
+
+    if (!pumpHit && !dangerHit && !parryHit) return;
+
+    setFxState((cur) => ({
+      pumpSeq: pumpHit ? cur.pumpSeq + 1 : cur.pumpSeq,
+      pumpActive: pumpHit ? true : cur.pumpActive,
+      shakeSeq: dangerHit ? cur.shakeSeq + 1 : cur.shakeSeq,
+      shakeActive: dangerHit ? true : cur.shakeActive,
+      parrySeq: parryHit ? cur.parrySeq + 1 : cur.parrySeq,
+      parryActive: parryHit ? true : cur.parryActive,
+    }));
+
+    const scheduleClear = (key: string, ms: number, clear: () => void) => {
+      if (timersRef.current[key]) window.clearTimeout(timersRef.current[key]);
+      timersRef.current[key] = window.setTimeout(() => {
+        delete timersRef.current[key];
+        clear();
+      }, ms);
+    };
+
+    if (pumpHit) {
+      scheduleClear('pump', 260, () => setFxState((c) => ({ ...c, pumpActive: false })));
+    }
+    if (dangerHit) {
+      scheduleClear('shake', 300, () => setFxState((c) => ({ ...c, shakeActive: false })));
+    }
+    if (parryHit) {
+      scheduleClear('parry', 360, () => setFxState((c) => ({ ...c, parryActive: false })));
+    }
+  }, [live.pumpSeq, wrongPumps, live.inSnagZone, isOverheated, live.parrySeq, live.parryWindowOpen]);
+
+  const pumpBarAnim = fxState.pumpActive
+    ? fxState.pumpSeq % 2 === 0
+      ? 'v2-bar-flash-a'
+      : 'v2-bar-flash-b'
+    : '';
+  const pumpPctAnim = fxState.pumpActive
+    ? fxState.pumpSeq % 2 === 0
+      ? 'v2-chip-pop-a'
+      : 'v2-chip-pop-b'
+    : '';
+  const laneShakeAnim = fxState.shakeActive
+    ? fxState.shakeSeq % 2 === 0
+      ? 'v2-hit-shake-a'
+      : 'v2-hit-shake-b'
+    : '';
+  const laneParryAnim = fxState.parryActive
+    ? fxState.parrySeq % 2 === 0
+      ? 'v2-parry-flash-a'
+      : 'v2-parry-flash-b'
+    : '';
+
   const counterPullDir: -1 | 1 = live.fishDir === 1 ? -1 : 1;
   const isShockActive =
     unlocks.shockMove &&
@@ -59,7 +162,7 @@ export function ReelBarV2({
   const heatPct = Math.round(live.lineHeat * 100);
   const inHotDrag =
     unlocks.heatAndSlack &&
-    !live.overheated &&
+    !isOverheated &&
     live.lineHeat >= HOT_DRAG_MIN &&
     live.lineHeat <= HOT_DRAG_MAX;
   const depthPct = Math.round(live.depthAlignment * 100);
@@ -135,11 +238,39 @@ export function ReelBarV2({
     isShockActive ||
     unlocks.inkAndHarpoon;
 
+  const laneDangerActive = live.inSnagZone || isOverheated;
+  const uxGuideParts = [
+    `Counter-pull with [${pullLeftKey} / ${pullRightKey}] or Pull button`,
+    `Click pond or [${pumpKey}] to Pump`,
+  ];
+  if (unlocks.depthAndSnags) uxGuideParts.push('Move mouse vertically or [W / S] = Depth');
+  if (unlocks.heatAndSlack) uxGuideParts.push('[Shift] = Brake');
+  if (unlocks.lungeParryAndSonar) uxGuideParts.push('Right-Click or [F] = Parry');
+  const uxGuideText = uxGuideParts.join(' · ');
+
   return (
     <div className="v2-panel v2-reelbar-frame" data-testid="v2-reel-bar">
+      {/* Compact Context-Aware Mouse + Keyboard UX Guidance */}
+      <div className="v2-ux-guide" data-testid="v2-ux-guide" title={uxGuideText}>
+        {uxGuideText}
+      </div>
+
       {/* Row 1: Fish Lane (with Tide 7+ Ink Smear) + Progress + Hold-to-Pump / Cut Slack */}
       <div className="v2-reel-top">
-        <div className="v2-reel-lane" aria-label="Fish position lane">
+        <div
+          className={`v2-reel-lane ${laneDangerActive ? 'v2-lane-danger' : ''} ${laneShakeAnim} ${laneParryAnim}`.trim()}
+          aria-label="Fish position lane"
+        >
+          {!isShockActive && !showInkOverlay && (
+            <span
+              className={`v2-lane-pull-hint ${
+                counterPullDir === -1 ? 'v2-lane-pull-left' : 'v2-lane-pull-right'
+              }`}
+              aria-hidden="true"
+            >
+              {counterPullDir === -1 ? '◀◀' : '▶▶'}
+            </span>
+          )}
           {unlocks.mimicMove && live.mimicDecoyX !== null && (
             <div
               className="v2-reel-marker"
@@ -174,8 +305,23 @@ export function ReelBarV2({
                         : 'Fish swimming left'
             }
           >
-            {markerSymbol}
+            {!isShockActive && counterPullDir === -1 && (
+              <span className="v2-marker-chevron v2-marker-chevron-left" aria-hidden="true">
+                ◀◀
+              </span>
+            )}
+            <span>{markerSymbol}</span>
+            {!isShockActive && counterPullDir === 1 && (
+              <span className="v2-marker-chevron v2-marker-chevron-right" aria-hidden="true">
+                ▶▶
+              </span>
+            )}
           </div>
+          {fxState.parryActive && (
+            <span className="v2-parry-starburst" aria-hidden="true">
+              ✦ PARRY ✦
+            </span>
+          )}
           {!showInkOverlay && laneStatusBadge && (
             <span className={`v2-tag v2-reel-lane-pill ${laneStatusBadge.tone}`}>
               {laneStatusBadge.text}
@@ -199,13 +345,16 @@ export function ReelBarV2({
                 ? `Stage ${live.stageIndex + 1}/${live.totalStages}`
                 : 'Reel'}
             </span>
-            <span className="v2-display" style={{ fontSize: '0.94rem' }}>
+            <span
+              className={`v2-display ${pumpPctAnim}`}
+              style={{ fontSize: '0.94rem' }}
+            >
               {Math.round(live.progress)}%
             </span>
           </div>
           <div className="v2-reel-progress-track">
             <div
-              className="v2-reel-progress-fill"
+              className={`v2-reel-progress-fill v2-land-fill ${pumpBarAnim}`}
               style={{ width: `${Math.max(0, Math.min(100, live.progress))}%` }}
             />
             {skills.anchor.activeRemaining > 0 && (
@@ -265,19 +414,19 @@ export function ReelBarV2({
           {/* Tide 3+: Line Heat & Drag Brake */}
           {unlocks.heatAndSlack && (
             <div
-              className="v2-mech-slot"
+              className={`v2-mech-slot ${inHotDrag ? 'v2-hot-glow' : ''}`.trim()}
               title="Hold Shift to Brake. Keep Heat in 60-90% for ★ Hot Drag bonus."
             >
-              <span className={live.overheated ? 'v2-crimson' : inHotDrag ? 'v2-gold' : 'v2-muted'}>
-                {live.overheated ? 'Overheat' : inHotDrag ? '★ Hot Drag' : `Heat ${heatPct}%`}
+              <span className={isOverheated ? 'v2-crimson' : inHotDrag ? 'v2-gold' : 'v2-muted'}>
+                {isOverheated ? 'Overheat' : inHotDrag ? '★ Hot Drag' : `Heat ${heatPct}%`}
               </span>
-              <span className="v2-mini-bar">
+              <span className={`v2-mini-bar ${inHotDrag ? 'v2-hot-bar-glow' : ''}`.trim()}>
                 <span className="v2-mini-bar-hot" />
                 <span
                   className="v2-mini-bar-fill"
                   style={{
                     width: `${heatPct}%`,
-                    background: live.overheated
+                    background: isOverheated
                       ? 'var(--v2-crimson)'
                       : inHotDrag
                         ? 'var(--v2-gold)'
@@ -337,7 +486,7 @@ export function ReelBarV2({
                 type="button"
                 className={`v2-btn v2-btn-sm v2-mech-btn ${
                   isParryReady ? 'v2-btn-gold' : isParryStunned ? 'v2-btn-blue' : ''
-                }`}
+                } ${fxState.parryActive ? 'v2-chip-pop-a' : ''}`.trim()}
                 disabled={lunge.parryWhiffRemaining > 0}
                 onClick={onTriggerParry}
                 title="Parry [F / Right-Click]: Stun Lunges, deflect Shocks, or vent Steam at Tide 9+"
@@ -428,7 +577,12 @@ export function ReelBarV2({
             onPointerCancel={() => onPointerPull(0)}
             onLostPointerCapture={() => onPointerPull(0)}
           >
-            Pull Left [{pullLeftKey}]
+            {!isShockActive && counterPullDir === -1 && (
+              <span className="v2-pull-chevrons v2-pull-left" aria-hidden="true">
+                ◀◀
+              </span>
+            )}
+            <span>Pull Left [{pullLeftKey}]</span>
           </button>
 
           <button
@@ -444,7 +598,7 @@ export function ReelBarV2({
             }}
             onPointerCancel={onPointerPumpUp}
             onLostPointerCapture={onPointerPumpUp}
-            disabled={live.snagged || live.overheated || move.shockStunRemaining > 0}
+            disabled={live.snagged || isOverheated || move.shockStunRemaining > 0}
           >
             Pump [{pumpKey}]
           </button>
@@ -469,7 +623,12 @@ export function ReelBarV2({
             onPointerCancel={() => onPointerPull(0)}
             onLostPointerCapture={() => onPointerPull(0)}
           >
-            Pull Right [{pullRightKey}]
+            <span>Pull Right [{pullRightKey}]</span>
+            {!isShockActive && counterPullDir === 1 && (
+              <span className="v2-pull-chevrons v2-pull-right" aria-hidden="true">
+                ▶▶
+              </span>
+            )}
           </button>
         </div>
       </div>

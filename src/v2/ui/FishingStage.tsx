@@ -6,6 +6,8 @@ import {
   getActiveBossPhaseSpec,
   MINI_BOSS_BY_ID,
   V2_BOSS_BY_ID,
+  type MiniBossDef,
+  type V2BossDef,
 } from '../bosses/bosses';
 import { V2_FAMILY_LABELS, V2_TRAIT_LABELS } from '../content/registry';
 import { getV2CastTierCost } from '../engine/index';
@@ -14,6 +16,7 @@ import { HOLD_PUMP_COOLDOWN, toV2ReelLiveState } from '../fishing/reelPhysics';
 import { actForTide } from '../narrative/campaign';
 import type { TackleSkillId, V2FishId } from '../types/ids';
 import type { FishingStage as FishingStageState, V2RunState } from '../types/state';
+import { getBossArchetypeLabel, toNauticalCopy } from './nauticalCopy';
 import { PondCanvasV2 } from './PondCanvasV2';
 import { ReelBarV2 } from './ReelBarV2';
 import { formatCompact } from './SidebarHud';
@@ -544,18 +547,114 @@ export function FishingStage({
 
   // Boss / Mini-Boss bar metadata
   const bossFight = run.bossFight;
-  const bossDef = bossFight ? V2_BOSS_BY_ID[bossFight.bossId] : null;
-  const miniDef = bossFight?.miniBossId ? MINI_BOSS_BY_ID[bossFight.miniBossId] : null;
-  const bossPhase = bossFight ? getActiveBossPhaseSpec(bossFight) : null;
-  const miniPortraitId = miniDef
-    ? ((miniDef as { portraitId?: string }).portraitId ?? miniDef.id)
+  const bossDef = bossFight
+    ? (V2_BOSS_BY_ID[bossFight.bossId] as V2BossDef & {
+        archetype?: string;
+        mechanicTitle?: string;
+        mechanicSummary?: string;
+      })
     : null;
+  const miniDef = bossFight?.miniBossId
+    ? (MINI_BOSS_BY_ID[bossFight.miniBossId] as MiniBossDef & {
+        portraitId?: string;
+        mechanicTitle?: string;
+        mechanicSummary?: string;
+      })
+    : null;
+  const bossPhase = bossFight ? getActiveBossPhaseSpec(bossFight) : null;
+  const miniPortraitId = miniDef ? (miniDef.portraitId ?? miniDef.id) : null;
   const maxArmorForPhase = bossFight
     ? Math.max(
         bossFight.armorPlatesRemaining,
         miniDef ? miniDef.armorPlates : (bossPhase?.armorPlates ?? 1),
       )
     : 0;
+
+  const bossArchetypeLabel = bossFight
+    ? getBossArchetypeLabel(bossFight.bossId, bossFight.miniBossId, bossDef?.archetype)
+    : null;
+  const bossMechanicTitle = miniDef
+    ? (miniDef.mechanicTitle ?? miniDef.title)
+    : (bossDef?.mechanicTitle ?? bossPhase?.name ?? '');
+  const bossMechanicSummary = toNauticalCopy(
+    miniDef
+      ? (miniDef.mechanicSummary ?? miniDef.shortDesc)
+      : (bossDef?.mechanicSummary ?? bossDef?.shortDesc ?? ''),
+  );
+
+  // Reactive Boss Resolve gold flash + Armor Plate shatter animations
+  const prevBossFxRef = useRef({
+    bossKey: bossFight ? `${bossFight.bossId}:${bossFight.miniBossId ?? ''}` : null,
+    roundScore: run.roundScore,
+    armorRemaining: bossFight?.armorPlatesRemaining ?? 0,
+  });
+  const [bossFx, setBossFx] = useState<{
+    resolveSeq: number;
+    resolveFlash: boolean;
+    shatteringPlates: number[];
+  }>({
+    resolveSeq: 0,
+    resolveFlash: false,
+    shatteringPlates: [],
+  });
+  const bossFxTimersRef = useRef<{ resolve?: number; armor?: number }>({});
+
+  useEffect(() => {
+    return () => {
+      if (bossFxTimersRef.current.resolve) window.clearTimeout(bossFxTimersRef.current.resolve);
+      if (bossFxTimersRef.current.armor) window.clearTimeout(bossFxTimersRef.current.armor);
+    };
+  }, []);
+
+  useEffect(() => {
+    const bossKey = bossFight ? `${bossFight.bossId}:${bossFight.miniBossId ?? ''}` : null;
+    const armorRemaining = bossFight?.armorPlatesRemaining ?? 0;
+    const prev = prevBossFxRef.current;
+
+    if (!bossKey || bossKey !== prev.bossKey) {
+      prevBossFxRef.current = { bossKey, roundScore: run.roundScore, armorRemaining };
+      setBossFx({ resolveSeq: 0, resolveFlash: false, shatteringPlates: [] });
+      return;
+    }
+
+    const resolveHit = run.roundScore > prev.roundScore;
+    const newlyBroken: number[] = [];
+    if (armorRemaining < prev.armorRemaining) {
+      for (let i = armorRemaining; i < prev.armorRemaining; i++) {
+        newlyBroken.push(i);
+      }
+    }
+
+    prevBossFxRef.current = { bossKey, roundScore: run.roundScore, armorRemaining };
+
+    if (!resolveHit && newlyBroken.length === 0) return;
+
+    setBossFx((cur) => ({
+      resolveSeq: resolveHit ? cur.resolveSeq + 1 : cur.resolveSeq,
+      resolveFlash: resolveHit ? true : cur.resolveFlash,
+      shatteringPlates: newlyBroken.length > 0 ? newlyBroken : cur.shatteringPlates,
+    }));
+
+    if (resolveHit) {
+      if (bossFxTimersRef.current.resolve) window.clearTimeout(bossFxTimersRef.current.resolve);
+      bossFxTimersRef.current.resolve = window.setTimeout(() => {
+        setBossFx((c) => ({ ...c, resolveFlash: false }));
+      }, 360);
+    }
+    if (newlyBroken.length > 0) {
+      if (bossFxTimersRef.current.armor) window.clearTimeout(bossFxTimersRef.current.armor);
+      bossFxTimersRef.current.armor = window.setTimeout(() => {
+        setBossFx((c) => ({ ...c, shatteringPlates: [] }));
+      }, 420);
+    }
+  }, [bossFight, run.roundScore]);
+
+  const resolveFlashClass = bossFx.resolveFlash
+    ? bossFx.resolveSeq % 2 === 0
+      ? 'v2-resolve-gold-a'
+      : 'v2-resolve-gold-b'
+    : '';
+  const castKeyLabel = formatKeyCode(hotkeys.castHook.primary);
 
   return (
     <div
@@ -598,18 +697,40 @@ export function FishingStage({
           <div className="v2-boss-id">
             <V2Sprite
               id={miniPortraitId ?? bossDef.portraitId}
-              size={36}
+              size={52}
               alt={miniDef ? miniDef.name : bossDef.name}
             />
-            <div>
-              <div className="v2-display v2-gold" style={{ fontSize: '1.08rem' }}>
-                {miniDef ? miniDef.name : bossDef.name}
+            <div className="v2-boss-meta">
+              <div className="v2-boss-title-row">
+                <span className="v2-display v2-gold" style={{ fontSize: '1.08rem' }}>
+                  {miniDef ? miniDef.name : bossDef.name}
+                </span>
+                {bossArchetypeLabel && (
+                  <span
+                    className={`v2-tag ${
+                      bossArchetypeLabel === 'Sea Monster'
+                        ? 'v2-tag-cursed'
+                        : bossArchetypeLabel === 'Elite Challenger'
+                          ? 'v2-tag-warn'
+                          : 'v2-tag-parry'
+                    }`}
+                    data-testid="v2-boss-archetype"
+                  >
+                    {bossArchetypeLabel}
+                  </span>
+                )}
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
+              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
                 {miniDef
-                  ? `Phase ${Math.min(2, bossFight.currentPhaseIndex + 1)}/2 ${miniDef.title}`
-                  : `Phase ${bossPhase.phaseIndex}/${bossDef.phases.length} ${bossPhase.name}`}
+                  ? `Phase ${Math.min(2, bossFight.currentPhaseIndex + 1)}/2`
+                  : `Phase ${bossPhase.phaseIndex}/${bossDef.phases.length}`}{' '}
+                <strong className="v2-teal">{bossMechanicTitle}</strong>
               </div>
+              {bossMechanicSummary && (
+                <div className="v2-boss-mechanic" title={bossMechanicSummary}>
+                  {bossMechanicSummary}
+                </div>
+              )}
             </div>
           </div>
 
@@ -630,12 +751,18 @@ export function FishingStage({
                 className="v2-armor-row"
                 title={`${bossFight.armorPlatesRemaining} Armor Plates remaining`}
               >
-                {Array.from({ length: maxArmorForPhase }, (_, idx) => (
-                  <span
-                    key={idx}
-                    className={`v2-armor-plate ${idx >= bossFight.armorPlatesRemaining ? 'broken' : ''}`}
-                  />
-                ))}
+                {Array.from({ length: maxArmorForPhase }, (_, idx) => {
+                  const isBroken = idx >= bossFight.armorPlatesRemaining;
+                  const isShattering = bossFx.shatteringPlates.includes(idx);
+                  return (
+                    <span
+                      key={idx}
+                      className={`v2-armor-plate ${isBroken ? 'broken' : ''} ${
+                        isShattering ? 'v2-plate-shatter' : ''
+                      }`.trim()}
+                    />
+                  );
+                })}
               </div>
             </div>
 
@@ -644,7 +771,7 @@ export function FishingStage({
               title={`Resolve ${Math.max(0, bossFight.maxResolve - run.roundScore).toLocaleString()} remaining`}
             >
               <div
-                className="v2-resolve-fill"
+                className={`v2-resolve-fill ${resolveFlashClass}`}
                 style={{
                   width: `${Math.max(0, Math.min(100, ((bossFight.maxResolve - run.roundScore) / Math.max(1, bossFight.maxResolve)) * 100))}%`,
                 }}
@@ -662,7 +789,7 @@ export function FishingStage({
                     key={idx}
                     className="v2-breakbar-tick"
                     style={{ left: `${remainRatio}%` }}
-                    title={`Breakbar at ${cap.toLocaleString()} score`}
+                    title={`Breakbar at ${cap.toLocaleString()} haul`}
                   />
                 );
               })}
@@ -691,6 +818,8 @@ export function FishingStage({
           const tier: CastTier = getTierAffordable(castTier) ? castTier : 1;
           onStartCast(tier, x, y, spotBonus, headSweetSpot, targetedSpeciesId);
         }}
+        onClickJig={onJigTap}
+        onClickHookBite={onHookBite}
         onPointerDepthY={(y) => {
           pointerDepthYRef.current = y;
         }}
@@ -712,6 +841,8 @@ export function FishingStage({
           live={reelLive}
           anchorFloorProgress={stage.reel.anchorFloorProgress}
           inkOpacity={inkOpacity}
+          wrongPumps={stage.reel.wrongPumps}
+          overheatRemaining={stage.reel.overheatRemaining}
           hotkeys={hotkeys}
           holdToPump={holdToPump}
           onToggleHoldToPump={onToggleHoldToPump}
@@ -765,57 +896,65 @@ export function FishingStage({
               !pulseScored && Math.abs(jig.elapsedMs - jig.nextPulseAtMs) <= halfWindow;
 
             return (
-              <div className="v2-jig-panel">
-                <div className="v2-jig-meter">
-                  <div className="v2-progress-meta">
-                    <span className="v2-display" style={{ fontSize: '1.04rem' }}>
-                      Wait Jigging
-                    </span>
-                    <span className="v2-teal">
-                      Hits {jig.jigHits} Streak {jig.jigStreak} (+
-                      {Math.round(bonuses.initialFatigueBonus * 100)}% tire)
-                    </span>
-                  </div>
-                  <div className="v2-jig-track">
-                    <div
-                      className={`v2-jig-sweet ${pulseScored ? 'scored' : ''}`}
-                      style={{
-                        left: `${sweetLeftPct}%`,
-                        width: `${sweetWidthPct}%`,
-                      }}
-                    />
-                    <div
-                      className="v2-jig-center-tick"
-                      style={{ left: `${sweetCenterPct}%` }}
-                    />
-                    <div
-                      className="v2-jig-cursor"
-                      style={{ left: `${cursorPct}%` }}
-                    />
-                  </div>
+              <>
+                <div className="v2-ux-guide" data-testid="v2-ux-guide">
+                  Click water or tap [{castKeyLabel}] in the teal sweet band to Jig faster
                 </div>
-                <button
-                  type="button"
-                  className={`v2-btn ${inWindow ? 'v2-btn-primary' : 'v2-btn-gold'}`}
-                  onPointerDown={(e) => {
-                    if (e.button === 0) {
-                      e.preventDefault();
-                      onJigTap();
-                    }
-                  }}
-                  onClick={(e) => {
-                    if (e.detail === 0) onJigTap();
-                  }}
-                  data-testid="btn-jig-tap"
-                >
-                  Jig Ripple [{formatKeyCode(hotkeys.castHook.primary)}]
-                </button>
-              </div>
+                <div className="v2-jig-panel">
+                  <div className="v2-jig-meter">
+                    <div className="v2-progress-meta">
+                      <span className="v2-display" style={{ fontSize: '1.04rem' }}>
+                        Wait Jigging
+                      </span>
+                      <span className="v2-teal">
+                        Hits {jig.jigHits} Streak {jig.jigStreak} (+
+                        {Math.round(bonuses.initialFatigueBonus * 100)}% tire)
+                      </span>
+                    </div>
+                    <div className="v2-jig-track">
+                      <div
+                        className={`v2-jig-sweet ${pulseScored ? 'scored' : ''}`}
+                        style={{
+                          left: `${sweetLeftPct}%`,
+                          width: `${sweetWidthPct}%`,
+                        }}
+                      />
+                      <div
+                        className="v2-jig-center-tick"
+                        style={{ left: `${sweetCenterPct}%` }}
+                      />
+                      <div
+                        className="v2-jig-cursor"
+                        style={{ left: `${cursorPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`v2-btn ${inWindow ? 'v2-btn-primary' : 'v2-btn-gold'}`}
+                    onPointerDown={(e) => {
+                      if (e.button === 0) {
+                        e.preventDefault();
+                        onJigTap();
+                      }
+                    }}
+                    onClick={(e) => {
+                      if (e.detail === 0) onJigTap();
+                    }}
+                    data-testid="btn-jig-tap"
+                  >
+                    Jig Ripple [{castKeyLabel}]
+                  </button>
+                </div>
+              </>
             );
           })()}
         </div>
       ) : stage.kind === 'bite' ? (
         <div className="v2-panel v2-reelbar-frame" data-testid="v2-bite-panel">
+          <div className="v2-ux-guide v2-ux-guide-bite" data-testid="v2-ux-guide">
+            HOOKED! Click water or press [{castKeyLabel}] NOW!
+          </div>
           <div className="v2-jig-panel">
             <div className="v2-jig-meter">
               <div className="v2-progress-meta">
@@ -849,7 +988,7 @@ export function FishingStage({
               }}
               data-testid="btn-set-hook"
             >
-              Set Hook [{formatKeyCode(hotkeys.castHook.primary)}]
+              Set Hook [{castKeyLabel}]
             </button>
           </div>
         </div>
@@ -863,6 +1002,9 @@ export function FishingStage({
         </div>
       ) : (
         <div className="v2-panel v2-reelbar-frame" data-testid="v2-idle-controls">
+          <div className="v2-ux-guide" data-testid="v2-ux-guide">
+            Click anywhere on the water to cast (aim at a fish snout for +20), or press [{castKeyLabel}]
+          </div>
           <div className="v2-idle-controls">
             <div className="v2-tier-group" role="group" aria-label="Cast tier">
               {CAST_TIERS.map((tier) => {
@@ -885,8 +1027,8 @@ export function FishingStage({
                       tier === 1
                         ? 'Standard cast with zero extra cost'
                         : tier === 2
-                          ? 'Power cast: +2 Mult and +10% Rare+ luck'
-                          : 'Trophy cast: +2 Mult, ×1.4 Mult finisher, +30% Rare+ luck'
+                          ? 'Power cast: +2 Surge and +10% Rare+ luck'
+                          : 'Trophy cast: +2 Surge, ×1.4 Surge finisher, +30% Rare+ luck'
                     }
                   >
                     <span className="v2-display" style={{ fontSize: '0.98rem' }}>
@@ -937,11 +1079,11 @@ export function FishingStage({
             }
           }}
         >
-          <div className="v2-panel v2-reveal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="v2-panel v2-reveal-card v2-reveal-pop" onClick={(e) => e.stopPropagation()}>
             <div className="v2-reveal-head">
               <V2Sprite
                 id={stage.caught.speciesId}
-                size={56}
+                size={72}
                 edition={stage.caught.edition}
                 alt={stage.caught.name}
               />
@@ -1014,11 +1156,11 @@ export function FishingStage({
                     ) : null}
                     {step.multDelta ? (
                       <span className="v2-crimson">
-                        {step.multDelta > 0 ? `+${step.multDelta}` : step.multDelta} Mult
+                        {step.multDelta > 0 ? `+${step.multDelta}` : step.multDelta} Surge
                       </span>
                     ) : null}
                     {step.multFactor && step.multFactor !== 1 ? (
-                      <span className="v2-gold">×{step.multFactor.toFixed(2)}</span>
+                      <span className="v2-gold">×{step.multFactor.toFixed(2)} Surge</span>
                     ) : null}
                     {step.moneyDelta ? (
                       <span className="v2-gold">
@@ -1039,7 +1181,11 @@ export function FishingStage({
             {stage.breakdown.combos.length > 0 && (
               <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                 {stage.breakdown.combos.map((combo) => (
-                  <span key={combo.id} className="v2-tag v2-tag-evolved" title={combo.shortDesc}>
+                  <span
+                    key={combo.id}
+                    className="v2-tag v2-tag-evolved"
+                    title={toNauticalCopy(combo.shortDesc)}
+                  >
                     {combo.name}
                   </span>
                 ))}
@@ -1047,17 +1193,23 @@ export function FishingStage({
             )}
 
             <div className="v2-reveal-totals">
-              <div className="v2-score-mult" style={{ width: '13rem' }}>
-                <div className="v2-chip v2-chip-score">
-                  {stage.breakdown.finalScore >= 1_000_000_000
-                    ? formatCompact(stage.breakdown.finalScore)
-                    : stage.breakdown.finalScore.toLocaleString()}
+              <div className="v2-score-mult" style={{ width: '13.5rem' }}>
+                <div className="v2-chip v2-chip-score" title="Base Haul Points">
+                  <span className="v2-chip-label">Base</span>
+                  <span className="v2-chip-value">
+                    {stage.breakdown.finalScore >= 1_000_000_000
+                      ? formatCompact(stage.breakdown.finalScore)
+                      : stage.breakdown.finalScore.toLocaleString()}
+                  </span>
                 </div>
                 <span className="v2-chip-x">×</span>
-                <div className="v2-chip v2-chip-mult">
-                  {Number.isInteger(stage.breakdown.finalMult)
-                    ? stage.breakdown.finalMult
-                    : stage.breakdown.finalMult.toFixed(1)}
+                <div className="v2-chip v2-chip-mult" title="Surge Multiplier">
+                  <span className="v2-chip-label">Surge</span>
+                  <span className="v2-chip-value">
+                    {Number.isInteger(stage.breakdown.finalMult)
+                      ? stage.breakdown.finalMult
+                      : stage.breakdown.finalMult.toFixed(1)}
+                  </span>
                 </div>
               </div>
 

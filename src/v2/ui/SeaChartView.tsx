@@ -5,6 +5,7 @@ import { V2_LOCATION_BY_ID, V2_WATER_TYPE_LABELS } from '../content/registry';
 import { NPCS } from '../narrative/npcs';
 import type { V2BossRuleId, V2LocationId } from '../types/ids';
 import type { ChartNode, ChartNodeKind, ChartNodeState, V2RunState } from '../types/state';
+import { toNauticalCopy } from './nauticalCopy';
 import { formatCompact } from './SidebarHud';
 import { V2Sprite } from './V2Sprite';
 
@@ -24,11 +25,11 @@ const NODE_KIND_FALLBACK_COPY: Record<ChartNodeKind, { heading: string; desc: st
   water_choice: { heading: 'Starting Waters', desc: 'Chart your opening waters for this tide.' },
   fishing_standard: {
     heading: 'Standard Encounter',
-    desc: 'Meet the quota to advance along the chart.',
+    desc: 'Meet the haul goal to advance along the chart.',
   },
   fishing_choppy: {
     heading: 'Choppy Waters',
-    desc: 'Higher quota and stronger currents for better pay.',
+    desc: 'Higher haul goal and stronger currents for better pay.',
   },
   fishing_elite: {
     heading: 'Elite Encounter',
@@ -36,7 +37,7 @@ const NODE_KIND_FALLBACK_COPY: Record<ChartNodeKind, { heading: string; desc: st
   },
   fishing_trophy: {
     heading: 'Trophy Shoals',
-    desc: 'High-stakes blind with heavy payout and Pearl bonus.',
+    desc: 'High-stakes waters with heavy payout and Pearl bonus.',
   },
   harbor_outpost: {
     heading: 'Harbor Services',
@@ -319,8 +320,12 @@ export function SeaChartView({
             {run.pendingTags.map((tagId, idx) => {
               const tag = TIDE_TAG_BY_ID[tagId];
               return (
-                <span key={`${tagId}-${idx}`} className="v2-tag-chip" title={tag.shortDesc}>
-                  <V2Sprite id={tag.spriteId} size={16} />
+                <span
+                  key={`${tagId}-${idx}`}
+                  className="v2-tag-chip"
+                  title={toNauticalCopy(tag.shortDesc)}
+                >
+                  <V2Sprite id={tag.spriteId} size={18} />
                   {tag.name}
                 </span>
               );
@@ -399,7 +404,7 @@ export function SeaChartView({
                 aria-label={ariaLabel}
                 data-testid={`chart-node-${node.id}`}
               >
-                <V2Sprite id={spriteId} size={26} alt="" />
+                <V2Sprite id={spriteId} size={36} alt="" />
                 <div className="v2-chart-node-body">
                   <span className="v2-chart-node-title">
                     {statusGlyph && (
@@ -425,7 +430,7 @@ export function SeaChartView({
         {pendingBeat && currentBeatLine ? (
           <>
             <div className="v2-footer-left">
-              <V2Sprite id={beatSpeakerSprite} size={42} alt={currentBeatLine.speakerName} />
+              <V2Sprite id={beatSpeakerSprite} size={44} alt={currentBeatLine.speakerName} />
               <div className="v2-footer-copy">
                 <div className="v2-footer-title">
                   <span className={currentBeatLine.isInk ? 'v2-crimson' : 'v2-gold'}>
@@ -460,7 +465,7 @@ export function SeaChartView({
             <div className="v2-footer-left">
               <V2Sprite
                 id={getNodeSpriteId(selectedNode, selectedBossId)}
-                size={40}
+                size={44}
                 alt={
                   selectedBossId === 'abyssal_angler'
                     ? 'Abyssal Angler'
@@ -496,14 +501,16 @@ export function SeaChartView({
                 </div>
 
                 <div className="v2-footer-text">
-                  {selectedLoc
-                    ? selectedLoc.shortDesc
-                    : selectedMini
-                      ? selectedMini.shortDesc
-                      : selectedBoss
-                        ? selectedBoss.shortDesc
-                        : cleanSeparators(selectedNode.subtitle) ||
-                          NODE_KIND_FALLBACK_COPY[selectedNode.kind].desc}
+                  {toNauticalCopy(
+                    selectedLoc
+                      ? selectedLoc.shortDesc
+                      : selectedMini
+                        ? selectedMini.shortDesc
+                        : selectedBoss
+                          ? selectedBoss.shortDesc
+                          : cleanSeparators(selectedNode.subtitle) ||
+                            NODE_KIND_FALLBACK_COPY[selectedNode.kind].desc,
+                  )}
                 </div>
               </div>
             </div>
@@ -514,7 +521,7 @@ export function SeaChartView({
                   type="button"
                   className="v2-btn v2-btn-ghost"
                   onClick={() => onSkipNode(selectedNode.id)}
-                  title={`${selectedSkipTag.shortDesc} [S]`}
+                  title={toNauticalCopy(`${selectedSkipTag.shortDesc} [S]`)}
                   data-testid="btn-skip-node"
                 >
                   Skip for {selectedSkipTag.name} [S]
