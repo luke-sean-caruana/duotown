@@ -389,6 +389,7 @@ export function scoreCatch(input: CatchInput) {
         rawPoints: totalPoints,
         fish: { ...c, perfectHook: p.perfectHook, parryCount: input.parryCount },
         heat: r.heat,
+        tide: r.tide,
         rng: c.rng,
       })
     : null;

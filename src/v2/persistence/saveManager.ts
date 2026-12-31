@@ -288,13 +288,7 @@ export function saveV2GameState(state: V2GameState, options?: SaveV2Options): bo
       if (prevRunId !== null && nextRunId === prevRunId && prevFp !== nextFp) return false;
       const last = lastCommittedByStore.get(store);
       const storeCommit = store.getItem(commitKey);
-      if (
-        last &&
-        storeCommit !== null &&
-        last.commitId !== null &&
-        storeCommit !== last.commitId &&
-        prevFp !== last.fingerprint
-      ) {
+      if (last && storeCommit !== null && last.commitId !== null && storeCommit !== last.commitId) {
         return false;
       }
     }

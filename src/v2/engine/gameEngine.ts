@@ -419,7 +419,6 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
       maxResolve: r.targetScore,
       rng: narr,
     });
-    if (node.miniBossId) fight.breakbarThresholds = [Math.round(r.targetScore * 0.5)];
     r.bossFight = fight;
     if (!node.miniBossId && r.tide >= 11) {
       const endless = getEndlessBossScaling(r.tide);
@@ -855,8 +854,10 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
           ? Math.min(phase.dueAmount, d.principal + upkeep)
           : phase.dueAmount;
       if (c.type !== 'audit.forfeit' && r.money >= effectiveDue) {
+        const upkeepPaid = Math.min(effectiveDue, upkeep);
+        const principalPaid = Math.max(0, effectiveDue - upkeepPaid);
         r.money -= effectiveDue;
-        d.principal = Math.max(0, d.principal - effectiveDue);
+        d.principal = Math.max(0, d.principal - principalPaid);
         d.paidThisTide += effectiveDue;
         d.bloodLienActive = false;
         d.lockedLureSlots = 0;
@@ -1203,7 +1204,19 @@ export function validateV2State(state: V2GameState): string[] {
       (!s.phase.shop ||
         typeof s.phase.shop !== 'object' ||
         !Array.isArray(s.phase.shop.offers) ||
+        s.phase.shop.offers.some(
+          (o) =>
+            !o ||
+            typeof o !== 'object' ||
+            typeof o.offerId !== 'string' ||
+            typeof o.kind !== 'string' ||
+            typeof o.refId !== 'string' ||
+            typeof o.price !== 'number' ||
+            !Number.isFinite(o.price) ||
+            typeof o.sold !== 'boolean',
+        ) ||
         !Array.isArray(s.phase.shop.crewOffers) ||
+        s.phase.shop.crewOffers.some((cid) => typeof cid !== 'string' || !db.getCrew(cid)) ||
         !Number.isFinite(s.phase.shop.rerollCost) ||
         s.phase.shop.rerollCost < 0 ||
         !Number.isInteger(s.phase.shop.rerollsUsed) ||

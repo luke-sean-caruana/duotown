@@ -5,8 +5,8 @@ import { getPassiveGearEffects } from '../../expansion/bossUnlocks';
 import {
   getHeatModifiers,
   getEffectiveBossPhysicsMod,
+  getEffectiveBossCreatureMoves,
   V2_BOSS_BY_ID,
-  MINI_BOSS_BY_ID,
   applyBossFightEvent,
 } from '../bosses/bosses';
 import { getFish, getLocation, V2_FISH_LIST, getBait, getLure } from '../content/registry';
@@ -520,11 +520,11 @@ export function fishing(
       ctx,
     );
     const physicsMod = mergePhysicsMod(
-      b ? getEffectiveBossPhysicsMod(b, r.heat) : getHeatModifiers(r.heat).physicsPatch,
+      b ? getEffectiveBossPhysicsMod(b, r.heat, r.tide) : getHeatModifiers(r.heat).physicsPatch,
       mods,
     );
     if (active(r, 'deck_nix')) physicsMod.ghostFlickerAmp = 0;
-    const moves = b ? (b.miniBossId ? MINI_BOSS_BY_ID[b.miniBossId] : V2_BOSS_BY_ID[b.bossId]).creatureMoves : [];
+    const moves = b ? getEffectiveBossCreatureMoves(b, r.tide) : [];
     const config: V2ReelConfig = {
       difficulty:
         f.reelDifficulty * getLocation(r.chart.selectedLocationId).difficultyMod + (fish.aberrant ? 1 : 0),
