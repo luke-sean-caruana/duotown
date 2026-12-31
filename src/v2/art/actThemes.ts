@@ -60,3 +60,23 @@ export function getActTheme(act: ActId, location?: V2LocationId, dread: DreadTie
   tintedThemes.set(key, tinted);
   return tinted;
 }
+
+const abyssThemes = new WeakMap<ActTheme, ActTheme>();
+
+/** Sinks sky and water so the angler's lamp is the only sun. */
+export function getAbyssTheme(theme: ActTheme): ActTheme {
+  let abyss = abyssThemes.get(theme);
+  if (!abyss) {
+    abyss = {
+      ...theme,
+      sky: mix(theme.sky, '#04020a', 0.72),
+      horizonGlow: mix(theme.horizonGlow, '#2a0718', 0.68),
+      silhouette: mix(theme.silhouette, '#04020a', 0.6),
+      water: mix(theme.water, '#07030f', 0.66),
+      deep: mix(theme.deep, '#020105', 0.7),
+      foam: mix(theme.foam, '#3b2450', 0.45),
+    };
+    abyssThemes.set(theme, abyss);
+  }
+  return abyss;
+}

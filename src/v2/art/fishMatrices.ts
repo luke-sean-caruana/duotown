@@ -292,7 +292,7 @@ export interface BossChampion {
 }
 
 type Crest = 'crown' | 'horn' | 'lamp' | 'sail' | 'shell';
-function champion(speciesId: V2FishId, [body, shade, shine]: Colors, crest: Crest): BossChampion {
+function champion(speciesId: V2FishId, [body, shade, shine]: Colors, crest: Crest, lamp = 'y'): BossChampion {
   function makeFrame(wag: number): Matrix {
     const b = brush(40);
     b.poly(shade, 26, 18, 36, 9 + wag, 34, 19 + wag, 37, 28 + wag, 26, 23);
@@ -321,7 +321,7 @@ function champion(speciesId: V2FishId, [body, shade, shine]: Colors, crest: Cres
         break;
       case 'lamp':
         b.line(shine, 15, 13, 14, 7, 10, 4, 6, 5, 4, 8);
-        b.oval('y', 4, 9, 2);
+        b.oval(lamp, 4, 9, 2);
         b.dot('w', 4, 8);
         break;
       case 'sail':
@@ -355,7 +355,7 @@ export const bossChampions = {
   leviathan: champion('mirage_leviathan', ['V', 'n', 'l'], 'crown'),
   ledger_audit: champion('iron_behemoth', ['d', 'b', 'y'], 'shell'),
   last_light: champion('ember_serpent', ['o', 'R', 'Y'], 'lamp'),
-  abyssal_angler: champion('hadal_gulper', ['m', 'V', 'C'], 'lamp'),
+  abyssal_angler: champion('hadal_gulper', ['m', 'V', 'C'], 'lamp', 'r'),
   mb_gull_gang: champion('flying_sardine', ['a', 's', 'w'], 'sail'),
   mb_tollbooth_crab: champion('hermit_galleon', ['r', 'd', 'y'], 'shell'),
   mb_ledger_clerk: champion('clockwork_nautilus', ['h', 'd', 'c'], 'shell'),

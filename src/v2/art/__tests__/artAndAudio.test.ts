@@ -161,12 +161,14 @@ describe('browser audio', () => {
   function audioFixture() {
     vi.useFakeTimers();
     const start = vi.fn();
+    const tones: { type: string; hz: number; when: number }[] = [];
     const param = () => ({
       value: 0, cancelScheduledValues() {}, setTargetAtTime() {},
-      setValueAtTime() {}, exponentialRampToValueAtTime() {},
+      setValueAtTime(value: number) { this.value = value; }, exponentialRampToValueAtTime() {},
     });
     const node = () => ({
-      gain: param(), frequency: param(), Q: param(), start, stop() {},
+      gain: param(), frequency: param(), Q: param(), type: '', stop() {},
+      start(when = 0) { start(); tones.push({ type: this.type, hz: this.frequency.value, when }); },
       connect(target: unknown) { return target; },
     });
     class Context {
@@ -184,8 +186,74 @@ describe('browser audio', () => {
     }
     const context = new Context();
     vi.stubGlobal('window', { AudioContext: class { constructor() { return context; } } });
-    return { engine: new V2SoundEngine(), context, start };
+    return { engine: new V2SoundEngine(), context, start, tones };
   }
+
+  const midi = (note: number) => 440 * 2 ** ((note - 69) / 12);
+
+  it('plays catch as a rising triad over a splash', async () => {
+    const { engine, context, tones } = audioFixture();
+    context.resume.mockImplementationOnce(async () => { context.state = 'running'; });
+    await engine.start();
+    tones.length = 0;
+    engine.play('catch');
+    const triad = tones.filter((tone) => tone.type === 'triangle');
+    expect(triad.map((tone) => tone.hz)).toEqual([midi(69), midi(73), midi(76)]);
+    expect(triad[0].when).toBeLessThan(triad[2].when);
+    expect(tones.filter((tone) => tone.type === '')).toHaveLength(2);
+    await engine.dispose();
+  });
+
+  it('keeps act changes silent before audio starts', async () => {
+    const { engine, context, tones } = audioFixture();
+    engine.setScene(3, 0);
+    expect(tones).toEqual([]);
+    context.resume.mockImplementationOnce(async () => { context.state = 'running'; });
+    await engine.start();
+    // Only the ambience beds and the first loop step: act III opens on A2.
+    expect(tones.some((tone) => tone.hz === midi(33))).toBe(true);
+    await engine.dispose();
+  });
+
+  it.each([
+    [2, 'sine', [midi(81), midi(86), midi(84)], 1],
+    [5, 'triangle', [midi(68), midi(63)], 2 ** (-35 / 1200)],
+  ] as const)('announces act %i alone on its lead voice', async (act, lead, notes, detune) => {
+    const { engine, context, tones } = audioFixture();
+    context.resume.mockImplementationOnce(async () => { context.state = 'running'; });
+    await engine.start();
+    tones.length = 0;
+    engine.setScene(act, 0);
+    expect(tones.map((tone) => tone.type)).toEqual(notes.map(() => lead));
+    tones.forEach((tone, i) => expect(tone.hz).toBeCloseTo(notes[i] * detune, 6));
+    tones.length = 0;
+    engine.setScene(act, 1);
+    vi.advanceTimersByTime(52);
+    expect(tones).toEqual([]);
+    await engine.dispose();
+  });
+
+  it('adds a double thump only at dread 3', async () => {
+    const { engine, context, tones } = audioFixture();
+    context.resume.mockImplementationOnce(async () => { context.state = 'running'; });
+    await engine.start();
+    const thumps = () => tones.filter((tone) => tone.hz === 74 || tone.hz === 64);
+    engine.setScene(1, 2);
+    vi.advanceTimersByTime(52);
+    expect(thumps()).toEqual([]);
+    engine.setScene(1, 3);
+    vi.advanceTimersByTime(26);
+    expect(thumps().map((tone) => tone.hz)).toEqual([74, 64]);
+    context.currentTime = 1.3;
+    vi.advanceTimersByTime(26);
+    expect(thumps()).toHaveLength(4);
+    engine.stop();
+    tones.length = 0;
+    context.currentTime = 4;
+    vi.advanceTimersByTime(100);
+    expect(thumps()).toEqual([]);
+    await engine.dispose();
+  });
 
   it('retries blocked unlocks, schedules each cue and releases the single scheduler and context', async () => {
     const { engine, context, start } = audioFixture();
@@ -215,5 +283,130 @@ describe('browser audio', () => {
     await engine.dispose();
     expect(await pending).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('atmosphere', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  function scene(width = 400, height = 200) {
+    vi.spyOn(sprites, 'drawV2Sprite').mockReturnValue(true);
+    let rects: { color: string; x: number; y: number; w: number; h: number }[] = [];
+    const shifts: number[] = [];
+    const ctx = {
+      canvas: { width, height },
+      save() {}, restore() {}, fillStyle: '',
+      drawImage(...args: number[]) { shifts.push(args[5]); },
+      fillRect(x: number, y: number, w: number, h: number) {
+        expect([x, y, w, h].every(Number.isFinite)).toBe(true);
+        expect(this.fillStyle).toMatch(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/);
+        rects.push({ color: this.fillStyle, x, y, w, h });
+      },
+    };
+    const draw = (state: PondV2RenderState, t: number) => {
+      rects = [];
+      shifts.length = 0;
+      renderPondV2(ctx as unknown as CanvasRenderingContext2D, state, t);
+      const frame = rects;
+      const tagged = (prefix: string) => frame.filter((rect) => rect.color.startsWith(prefix));
+      return { shifts: [...shifts], tagged };
+    };
+    return draw;
+  }
+
+  const reel = {
+    fishX: 0.5, fishY: 0.5, lineY: 0.5, lineHeat: 0, currentVx: 0, currentVy: 0, fishDir: -1,
+    mimicDecoyX: null, parrySeq: 0, inkSeq: 0, shockSeq: 0, snagBands: [], lunge: { phase: 'idle' },
+    move: { activeKind: null, phase: 'idle', inkRemaining: 0, shockStunRemaining: 0 },
+  } as unknown as NonNullable<PondV2RenderState['reel']>;
+
+  it('ripples tier 3 water by at most 2px, and only with motion allowed', () => {
+    const draw = scene();
+    const { shifts } = draw({ act: 2, dreadTier: 3 }, 1);
+    expect(shifts.length).toBeGreaterThan(10);
+    expect(Math.max(...shifts.map(Math.abs))).toBe(2);
+    expect(draw({ act: 2, dreadTier: 2 }, 1).shifts).toEqual([]);
+    expect(draw({ act: 2, dreadTier: 3, reducedMotion: true }, 1).shifts).toEqual([]);
+  });
+
+  it('surfaces eyes briefly, never while reeling or with reduced motion', () => {
+    const draw = scene();
+    const eyes = (state: Partial<PondV2RenderState>, t: number) =>
+      draw({ act: 2, dreadTier: 3, ...state }, t).tagged('#d9f6ec').length;
+    expect(eyes({}, 5.15)).toBe(4);
+    expect(eyes({}, 13.15)).toBe(4);
+    expect(eyes({}, 5.4)).toBe(0);
+    expect(eyes({ reel }, 5.15)).toBe(0);
+    expect(eyes({ reducedMotion: true }, 5.15)).toBe(0);
+    expect(eyes({ dreadTier: 2 }, 5.15)).toBe(0);
+  });
+
+  it('breathes the tier 3 vignette unless motion is reduced', () => {
+    const draw = scene();
+    const edge = (t: number, reducedMotion: boolean) =>
+      draw({ act: 1, dreadTier: 3, reducedMotion }, t).tagged('#160c2226')[0].h;
+    const quarter = Math.PI / 2 / 1.8;
+    expect(edge(quarter, false) - edge(quarter * 3, false)).toBe(2);
+    expect(edge(quarter, true)).toBe(edge(quarter * 3, true));
+  });
+
+  it('flashes once for a boss arrival with a sky lift that only fades', () => {
+    const draw = scene();
+    const flash = (t: number, reducedMotion = false) => {
+      const { tagged } = draw({ act: 3, bossArrivedAtSec: 10, reducedMotion }, t);
+      return { bolt: tagged('#fffbe8').length, sky: parseInt(tagged('#fff1d6')[0]?.color.slice(7) ?? '0', 16) };
+    };
+    const levels = [10, 10.3, 10.6, 10.9, 11.19].map((t) => flash(t));
+    expect(levels.every((level) => level.bolt > 0)).toBe(true);
+    levels.slice(1).forEach((level, i) => expect(level.sky).toBeLessThan(levels[i].sky));
+    for (const quiet of [flash(9.9), flash(11.3), flash(10.3, true)]) expect(quiet).toEqual({ bolt: 0, sky: 0 });
+  });
+
+  it('dims one horizon lantern per boss phase past the first', () => {
+    const draw = scene();
+    const lanterns = (state: Partial<PondV2RenderState>) => {
+      const { tagged } = draw({ act: 3, ...state }, 1);
+      return { lit: tagged('#ffb452').filter((r) => r.color === '#ffb452'), out: tagged('#5c3b3a') };
+    };
+    expect(lanterns({}).lit).toHaveLength(0);
+    expect(lanterns({ bossArrivedAtSec: null }).lit).toHaveLength(0);
+    expect(lanterns({ championId: 'snag' }).lit).toHaveLength(6);
+    expect(lanterns({ bossPhaseIndex: 1 }).lit).toHaveLength(6);
+    const third = lanterns({ bossPhaseIndex: 3, reducedMotion: true });
+    expect(third.lit).toHaveLength(4);
+    expect(third.out).toHaveLength(2);
+    expect(Math.max(...third.out.map((r) => r.x))).toBeLessThan(Math.min(...third.lit.map((r) => r.x)));
+  });
+
+  it('lights the angler water and line, dips the lamp on armor loss and bares teeth in phase 4', () => {
+    const draw = scene();
+    const state: PondV2RenderState = {
+      act: 5, championId: 'abyssal_angler', reel, bossPhaseIndex: 3, bossArmorRemaining: 3,
+    };
+    const lamp = (next: Partial<PondV2RenderState>, t: number) => draw({ ...state, ...next }, t);
+    const glow = (frame: ReturnType<typeof lamp>) => parseInt(frame.tagged('#ff3870')[0].color.slice(7), 16);
+
+    const calm = lamp({}, 2);
+    const lit = calm.tagged('#ff3870').filter((r) => ['#ff3870be', '#ff387069'].includes(r.color));
+    expect(lit.some((r) => r.w > 1)).toBe(true);
+    expect(lit.some((r) => r.w === 1)).toBe(true);
+    expect(calm.tagged('#030107')).toEqual([]);
+    expect(glow(lamp({ bossArmorRemaining: 2 }, 2.1))).toBeLessThan(glow(calm));
+    expect(glow(lamp({ bossArmorRemaining: 2 }, 2.6))).toBe(glow(calm));
+    expect(glow(lamp({ bossArmorRemaining: 1, reducedMotion: true }, 3))).toBe(glow(calm));
+    expect(lamp({ bossPhaseIndex: 4 }, 4).tagged('#030107').length).toBeGreaterThan(0);
+    expect(draw({ act: 5, championId: 'snag', bossPhaseIndex: 4 }, 4).tagged('#ff3870')).toEqual([]);
+  });
+
+  it.each([[2, 2], [320, 160], [960, 540]])('renders every effect at once on a %i×%i canvas', (w, h) => {
+    const draw = scene(w, h);
+    for (const reducedMotion of [false, true]) {
+      for (const active of [reel, null]) {
+        expect(() => draw({
+          act: 5, dreadTier: 3, championId: 'abyssal_angler', reel: active, bossArrivedAtSec: 5,
+          bossPhaseIndex: 4, bossArmorRemaining: 0, reducedMotion,
+        }, 5.15)).not.toThrow();
+      }
+    }
   });
 });

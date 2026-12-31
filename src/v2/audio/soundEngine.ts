@@ -83,6 +83,7 @@ export class V2SoundEngine {
   private nextStep = 0;
   private tension = 0;
   private nextCreak = 0;
+  private nextHeartbeat = 0;
   private musicVoices = new Set<OscillatorNode>();
 
   private ensureGraph(): AudioGraph | null {
@@ -166,6 +167,7 @@ export class V2SoundEngine {
     if (this.timer === null) {
       this.nextStep = graph.context.currentTime + 0.025;
       this.nextCreak = graph.context.currentTime;
+      this.nextHeartbeat = graph.context.currentTime;
       this.timer = setInterval(() => this.schedule(), 26);
     }
     this.updateAmbience();
@@ -196,10 +198,27 @@ export class V2SoundEngine {
       this.stopMusic();
       this.nextStep = this.graph ? this.graph.context.currentTime + 0.035 : 0;
       this.step = 0;
+      // Only a change heard mid-session is announced; loading before audio starts is silent.
+      if (this.active && this.graph?.context.state === 'running') this.nextStep += this.actStinger(act, this.nextStep);
     }
     this.act = act;
     this.dread = dread;
     this.updateAmbience();
+  }
+
+  /** Plays the act's first bar alone on its lead voice and returns its length in seconds. */
+  private actStinger(act: ActId, when: number): number {
+    const score = scores[act];
+    const subdivision = 60 / score.bpm / (score.beats === 6 ? 2 : 1);
+    const [root, , melody] = score.bars[0];
+    // Act V remembers the motif wrong: backwards and a third of a semitone flat.
+    const notes = act === 5 ? [...melody].reverse() : melody;
+    const detune = act === 5 ? 2 ** (-35 / 1200) : 1;
+    notes.forEach((note, i) => {
+      if (note === null) return;
+      this.tone('music', score.lead, frequency(root + note + 24) * detune, when + i * subdivision, subdivision * 1.3, 0.18);
+    });
+    return score.beats * subdivision;
   }
 
   setTension(tension: number): void {
@@ -308,10 +327,20 @@ export class V2SoundEngine {
       this.step = (this.step + 1) % (score.beats * score.bars.length);
       this.nextStep += subdivision;
     }
+    if (this.dread === 3) this.heartbeat(now);
     if (this.tension > 0.42 && now >= this.nextCreak) {
       this.play('creak', this.tension);
       this.nextCreak = now + 1.85 - 1.32 * this.tension;
     }
+  }
+
+  /** A soft low double thump, on the ambience bus so its mute applies. */
+  private heartbeat(now: number): void {
+    if (this.nextHeartbeat < now) this.nextHeartbeat = now + 0.015;
+    if (this.nextHeartbeat >= now + 0.13) return;
+    this.tone('ambience', 'sine', 74, this.nextHeartbeat, 0.19, 0.34, 43);
+    this.tone('ambience', 'sine', 64, this.nextHeartbeat + 0.27, 0.17, 0.22, 39);
+    this.nextHeartbeat += 1.25;
   }
 
   private duck(amount: number, hold: number): void {
@@ -340,9 +369,14 @@ export class V2SoundEngine {
         tone('triangle', 360, 0.13, 0.18, 620);
         tone('sine', 800, 0.12, 0.14, 1160, 0.045); break;
       case 'catch':
-        this.noise(920, now, 0.15, amp * 0.18);
-        tone('triangle', 465, 0.18, 0.18, 930);
-        tone('sine', 1170, 0.22, 0.13, 1170, 0.08); break;
+        this.duck(0.24, 0.16);
+        // Splash: a body slap, then bright spray.
+        this.noise(720, now, 0.17, amp * 0.22, 1.1);
+        this.noise(2400, now + 0.035, 0.13, amp * 0.09, 0.7);
+        for (const [i, note] of [69, 73, 76].entries()) {
+          tone('triangle', frequency(note), 0.24, 0.15, frequency(note), i * 0.065);
+        }
+        break;
       case 'parry':
         this.duck(0.42, 0.12);
         tone('triangle', 720, 0.18, 0.2, 1310);
