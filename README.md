@@ -27,3 +27,8 @@ npx tsc --noEmit
 npm test
 npm run build
 ```
+
+### Live Build & Discord Auto-Updates
+
+- **Play live:** https://duotown.vercel.app
+- **Discord notifications:** PRs, changelogs, and Vercel production/preview build drops are posted automatically via GitHub Actions — see [`docs/discord-bot.md`](docs/discord-bot.md).
