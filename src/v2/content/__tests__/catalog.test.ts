@@ -666,16 +666,21 @@ describe('Catalog effects in a voyage', () => {
     expect(scoreCatch(input).breakdown.finalMult).toBe(baseline);
   });
 
-  it.each(['fishing_standard', 'fishing_choppy'] as const)('caps only cast one in %s', (kind) => {
+  it.each([
+    ['fishing_standard', 6, 10],
+    ['fishing_choppy', 5, 8],
+  ] as const)('stages quota checkpoints across casts in %s and releases full score on final cast', (kind, cap1, cap2) => {
     const { input, run } = voyage();
     run.activeNodeId = run.chart.nodes.find((node) => node.kind === kind)!.id;
     run.targetScore = 12;
     run.maxCasts = 4;
     run.castsRemaining = 3;
-    expect(scoreCatch(input).breakdown.cappedPoints).toBe(8);
+    expect(scoreCatch(input).breakdown.cappedPoints).toBe(cap1);
     run.castsRemaining--;
-    const second = scoreCatch(input).breakdown;
-    expect(second.cappedPoints).toBe(second.totalPoints);
+    expect(scoreCatch(input).breakdown.cappedPoints).toBe(cap2);
+    run.castsRemaining = 0;
+    const last = scoreCatch(input).breakdown;
+    expect(last.cappedPoints).toBe(last.totalPoints);
   });
 
   it('echoes only the lure and grants the champion reward once', () => {

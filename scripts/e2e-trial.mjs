@@ -168,6 +168,7 @@ async function trial(browser, viewport, outDir) {
       const api = window.__BAITRO_TEST__;
       const s = api.getState().session;
       s.run.tide = 9;
+      s.run.chart.tide = 9;
       s.phase = { kind: 'fishing', stage: { kind: 'idle' } };
       if (
         !api.dispatch({

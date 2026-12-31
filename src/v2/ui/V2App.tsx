@@ -83,6 +83,7 @@ const HOLD_PUMP_STORAGE_KEY = 'baitro_hold_to_pump_v2';
 const VALID_SOUND_CUES = new Set<SoundCue>([
   'cast',
   'bite',
+  'catch',
   'parry',
   'shock',
   'ink',
@@ -290,13 +291,9 @@ export function V2App() {
           pushToast(`${evt.name} (+${formatPearls(evt.pearls)})`, 'gold');
           soundEngine.play('stinger', 0.8);
         } else if (evt.type === 'sfx') {
-          if (evt.cue === 'catch') {
-            soundEngine.play('stinger', evt.value ?? 0.65);
-          } else {
-            const cue = evt.cue as SoundCue;
-            if (VALID_SOUND_CUES.has(cue)) {
-              soundEngine.play(cue, evt.value ?? 1);
-            }
+          const cue = evt.cue as SoundCue;
+          if (VALID_SOUND_CUES.has(cue)) {
+            soundEngine.play(cue, evt.value ?? (cue === 'catch' ? 0.85 : 1));
           }
         } else if (evt.type === 'phase_change') {
           if (evt.phaseKind === 'victory' || evt.phaseKind === 'gameover') {
@@ -689,7 +686,11 @@ export function V2App() {
   }, [modalBlockingInput]);
 
   return (
-    <div className="v2-root" data-testid="v2-app-root" onPointerDown={ensureAudioStarted}>
+    <div
+      className={`v2-root ${phase.kind === 'fishing' ? 'v2-app--fishing' : ''}`}
+      data-testid="v2-app-root"
+      onPointerDown={ensureAudioStarted}
+    >
       {/* Title Screen OR Active Voyage Shell (marked inert while blocking modals are open) */}
       <div
         ref={layoutRef}
