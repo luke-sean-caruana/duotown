@@ -4,7 +4,13 @@ import { HAT_LIST, getPassiveGearEffects } from '../../expansion/bossUnlocks';
 import { CHARM_BY_ID } from '../../game/gacha';
 import { ACHIEVEMENT_LIST, evaluateAchievements } from '../../systems/achievements';
 import { createRngState, stepMulberry32, type RngStreamKey } from '../core/rng';
-import { createBossFightState, applyBossFightEvent, getHeatModifiers, V2_BOSS_BY_ID } from '../bosses/bosses';
+import {
+  createBossFightState,
+  applyBossFightEvent,
+  getEndlessBossScaling,
+  getHeatModifiers,
+  V2_BOSS_BY_ID,
+} from '../bosses/bosses';
 import * as db from '../content/registry';
 import { getNewlyUnlockedMechanicsForTide } from '../fishing/unlocks';
 import { ENDINGS, getEndingBeat, getTideBeat, pickWhisper, resolveEnding } from '../narrative/campaign';
@@ -409,11 +415,30 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
       bossId: node.bossId,
       miniBossId: node.miniBossId,
       heat: r.heat,
+      tide: r.tide,
       maxResolve: r.targetScore,
       rng: narr,
     });
     if (node.miniBossId) fight.breakbarThresholds = [Math.round(r.targetScore * 0.5)];
     r.bossFight = fight;
+    if (!node.miniBossId && r.tide >= 11) {
+      const endless = getEndlessBossScaling(r.tide);
+      if (Object.keys(endless.physicsPatch).length > 0) {
+        r.activeEffects.push({
+          id: `endless_boss_scaling:${r.tide}`,
+          name: `Endless Tide ${r.tide}`,
+          expires: 'blind',
+          rules: [
+            {
+              id: `endless_boss_phys_${r.tide}`,
+              phase: 'reel_physics',
+              when: { kind: 'always' },
+              ops: [{ op: 'physics_mod', patch: endless.physicsPatch }],
+            },
+          ],
+        });
+      }
+    }
     if (fight.lastTaunt) events.push({ type: 'boss_taunt', text: fight.lastTaunt });
   }
   const rod = ROD_BY_ID[r.rodId];
@@ -443,6 +468,34 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
   spawnPond(s, p, random(s.rng, 'fishing'));
   s.phase = { kind: 'fishing', stage: { kind: 'idle' } };
 }
+const ENDLESS_MILESTONE_TIDES = [15, 20, 25, 30];
+const TANK_DRAFT_TIDES = [2, 5, 8, 12, 16, 20, 24];
+
+function bankedPearlsCount(r: V2RunState): number {
+  const marker = r.activeEffects.find((x) => x.id.startsWith('banked_pearls:'));
+  return marker ? Math.max(0, Math.floor(Number(marker.id.slice('banked_pearls:'.length)) || 0)) : 0;
+}
+
+function bankRunPearls(r: V2RunState, p: V2MetaProfile, clearRunPearls: boolean) {
+  const alreadyBanked = bankedPearlsCount(r);
+  const newlyEarned = Math.max(0, r.pearls - alreadyBanked);
+  if (newlyEarned > 0) p.pearls += newlyEarned;
+  r.activeEffects = r.activeEffects.filter((x) => !x.id.startsWith('banked_pearls:'));
+  if (clearRunPearls) {
+    r.pearls = 0;
+  } else {
+    const totalBanked = Math.max(alreadyBanked, r.pearls);
+    if (totalBanked > 0) {
+      r.activeEffects.push({
+        id: 'banked_pearls:' + totalBanked,
+        name: 'Banked Pearls',
+        expires: 'run',
+        rules: [],
+      });
+    }
+  }
+}
+
 function finish(
   s: V2SessionState,
   p: V2MetaProfile,
@@ -455,16 +508,26 @@ function finish(
   if (!reason && r.narrative.markOfKrakenCount >= 3) reason = 'abyssal_collapse';
   if (!reason && !endingId && r.debt.principal === 0 && !r.debt.bloodLienActive) endingId = 'paid_in_full';
   if (!reason && !endingId) reason = 'debt_impoundment';
-  p.lastRunSummary = {
-    endedAtTide: r.tide,
-    won: !reason,
-    rodId: r.rodId,
-    reason,
-    killerBossId: reason ? r.bossFight?.bossId : undefined,
-    endingId: reason ? undefined : (endingId ?? undefined),
-  };
-  p.pearls += r.pearls;
-  r.pearls = 0;
+  if (r.endless && reason) {
+    p.lastRunSummary = {
+      endedAtTide: r.tide,
+      won: true,
+      rodId: r.rodId,
+      reason,
+      killerBossId: r.bossFight?.bossId,
+      endingId: r.narrative.chosenEndingId ?? p.lastRunSummary?.endingId ?? undefined,
+    };
+  } else {
+    p.lastRunSummary = {
+      endedAtTide: r.tide,
+      won: !reason,
+      rodId: r.rodId,
+      reason,
+      killerBossId: reason ? r.bossFight?.bossId : undefined,
+      endingId: reason ? undefined : (endingId ?? undefined),
+    };
+  }
+  bankRunPearls(r, p, Boolean(reason));
   if (reason) {
     s.phase = { kind: 'gameover', reason };
     return;
@@ -533,17 +596,24 @@ function nextTide(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) {
     }
   }
   s.phase =
-    [2, 5, 8].includes(r.tide) && options.length && r.shipboardTank.includes(null)
+    TANK_DRAFT_TIDES.includes(r.tide) && options.length && r.shipboardTank.includes(null)
       ? { kind: 'tank_draft', options }
       : { kind: 'chart' };
 }
-function audit(s: V2SessionState, events: V2Event[]) {
+function audit(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) {
   const r = s.run,
     d = r.debt;
   r.narrative.pendingBeat = getTideBeat(r.tide, 'clear', r.narrative);
   log(r, events, 'tide_clear');
   const upkeep = 2 * r.shipboardTank.filter(Boolean).length;
   const dueAmount = Math.min(d.principal + upkeep, Math.max(0, d.currentTideDue - d.paidThisTide));
+  if (dueAmount === 0) {
+    d.bloodLienActive = false;
+    d.lockedLureSlots = 0;
+    log(r, events, 'debt_paid', { amount: 0 });
+    nextTide(s, p, events);
+    return;
+  }
   s.phase = {
     kind: 'debt_audit',
     dueAmount,
@@ -630,16 +700,27 @@ function checkEncounter(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) 
     return;
   }
   if (r.roundScore >= r.targetScore) {
+    const isEndlessMilestone =
+      r.endless && node.kind === 'tide_boss' && ENDLESS_MILESTONE_TIDES.includes(r.tide);
     const baseReward = node.moneyReward ?? 0,
       unusedCastBonus = r.castsRemaining,
-      pearlsEarned = node.pearlReward ?? 0,
-      dreadDelta = node.dreadDelta ?? db.getLocation(r.chart.selectedLocationId).dreadPerNode;
+      pearlsEarned = (node.pearlReward ?? 0) + (isEndlessMilestone ? 2 : 0),
+      dreadDelta =
+        (node.dreadDelta ?? db.getLocation(r.chart.selectedLocationId).dreadPerNode) +
+        (isEndlessMilestone ? -10 : 0);
     const interest = node.kind === 'tide_boss' ? Math.min(getV2InterestCap(r, p), Math.floor(r.money / 5)) : 0;
     const reward = Math.floor((baseReward + unusedCastBonus + interest) * (r.narrative.saltMarks >= 3 ? 0.85 : 1));
     r.money += reward;
     r.totalMoneyEarned += reward;
     r.pearls += pearlsEarned;
     dread(r, dreadDelta);
+    if (isEndlessMilestone) {
+      events.push({
+        type: 'whisper',
+        tone: 'gold',
+        text: `Endless Tide ${r.tide} cleared · -10 Dread, +2 Pearls`,
+      });
+    }
     const xp = tankBonuses(r, p).crew_charge;
     for (const x of r.crew) {
       x.blindsSurvived += 1 + xp;
@@ -734,7 +815,7 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
       r.activeEffects = r.activeEffects.filter((x) => x.expires !== 'blind');
       if (phase.summary.nodeKind === 'tide_boss') {
         r.chart.nodes.find((n) => n.id === r.activeNodeId)!.state = 'cleared';
-        audit(s, events);
+        audit(s, p, events);
       } else advance(s);
       break;
     }
@@ -809,7 +890,7 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
       d.principal += phase.debtCost;
       r.narrative.flags.push('limp_home_used');
       log(r, events, 'limp_home', { bossId: r.bossFight?.bossId });
-      audit(s, events);
+      audit(s, p, events);
       break;
     default:
       if (c.type === 'fishing.use_bait') {
@@ -901,11 +982,26 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
     let mythic = false;
     switch (c.type) {
       case 'run.start':
+        if (s && old?.kind !== 'victory' && old?.kind !== 'gameover' && old?.kind !== 'title') {
+          requireAction(false);
+        }
         s = start(c, p, events);
         break;
       case 'run.abandon':
-        if (s && old?.kind !== 'victory' && old?.kind !== 'gameover')
-          p.lastRunSummary = { endedAtTide: s.run.tide, won: false, rodId: s.run.rodId, reason: 'abandoned' };
+        if (s && old?.kind !== 'victory' && old?.kind !== 'gameover') {
+          if (s.run.endless) {
+            bankRunPearls(s.run, p, true);
+            p.lastRunSummary = {
+              endedAtTide: s.run.tide,
+              won: true,
+              rodId: s.run.rodId,
+              reason: 'abandoned',
+              endingId: s.run.narrative.chosenEndingId ?? p.lastRunSummary?.endingId ?? undefined,
+            };
+          } else {
+            p.lastRunSummary = { endedAtTide: s.run.tide, won: false, rodId: s.run.rodId, reason: 'abandoned' };
+          }
+        }
         s = null;
         break;
       case 'meta.set_aquarium': {
@@ -965,14 +1061,16 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
     }
     if (s) {
       const r = s.run;
-      if (r.narrative.dreadTier > (before?.run.narrative.dreadTier ?? 0)) {
-        log(r, events, 'dread_tier_up');
-        events.push(pickWhisper(r.narrative.dread, random(s.rng, 'narrative')));
+      if (c.type !== 'run.start') {
+        if (r.narrative.dreadTier > (before?.run.narrative.dreadTier ?? 0)) {
+          log(r, events, 'dread_tier_up');
+          events.push(pickWhisper(r.narrative.dread, random(s.rng, 'narrative')));
+        }
+        if (before && before.run.narrative.markOfKrakenCount < r.narrative.markOfKrakenCount)
+          events.push({ type: 'whisper', tone: 'red', text: 'The Kraken has marked you.' });
+        if (r.narrative.markOfKrakenCount >= 3 && s.phase.kind !== 'gameover')
+          finish(s, p, events, 'abyssal_collapse');
       }
-      if (before && before.run.narrative.markOfKrakenCount < r.narrative.markOfKrakenCount)
-        events.push({ type: 'whisper', tone: 'red', text: 'The Kraken has marked you.' });
-      if (r.narrative.markOfKrakenCount >= 3 && s.phase.kind !== 'gameover')
-        finish(s, p, events, 'abyssal_collapse');
       if (!tick) {
         syncTide10SecretBoss(r);
         p.bestRunTide = Math.max(p.bestRunTide, r.tide);

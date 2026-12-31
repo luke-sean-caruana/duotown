@@ -898,16 +898,16 @@ export interface V2TideTargetRow {
 }
 
 export const V2_TIDE_TARGETS: readonly V2TideTargetRow[] = [
-  { tide: 1, standard: 528, choppy: 748, elite: 902, boss: 1100 },
-  { tide: 2, standard: 1248, choppy: 1768, elite: 2132, boss: 2600 },
-  { tide: 3, standard: 2592, choppy: 3672, elite: 4428, boss: 5400 },
-  { tide: 4, standard: 6000, choppy: 8500, elite: 10250, boss: 12500 },
-  { tide: 5, standard: 12960, choppy: 18360, elite: 22140, boss: 27000 },
-  { tide: 6, standard: 26400, choppy: 37400, elite: 45100, boss: 55000 },
-  { tide: 7, standard: 51840, choppy: 73440, elite: 88560, boss: 108000 },
-  { tide: 8, standard: 91200, choppy: 129200, elite: 155800, boss: 190000 },
-  { tide: 9, standard: 153600, choppy: 217600, elite: 262400, boss: 320000 },
-  { tide: 10, standard: 259200, choppy: 367200, elite: 442800, boss: 540000 },
+  { tide: 1, standard: 528, choppy: 748, elite: 825, boss: 1100 },
+  { tide: 2, standard: 1248, choppy: 1768, elite: 1950, boss: 2600 },
+  { tide: 3, standard: 2592, choppy: 3672, elite: 4050, boss: 5400 },
+  { tide: 4, standard: 6000, choppy: 8500, elite: 9375, boss: 12500 },
+  { tide: 5, standard: 12960, choppy: 18360, elite: 20250, boss: 27000 },
+  { tide: 6, standard: 29760, choppy: 42160, elite: 46500, boss: 62000 },
+  { tide: 7, standard: 61440, choppy: 87040, elite: 96000, boss: 128000 },
+  { tide: 8, standard: 112800, choppy: 159800, elite: 176250, boss: 235000 },
+  { tide: 9, standard: 187200, choppy: 265200, elite: 292500, boss: 390000 },
+  { tide: 10, standard: 292800, choppy: 414800, elite: 457500, boss: 610000 },
 ];
 
 export const V2_TIDE_DEBT: readonly number[] = [
@@ -923,8 +923,17 @@ export const V2_TIDE_DEBT: readonly number[] = [
   65, // Tide 10
 ];
 
-const V2_ENDLESS_SCORE_GROWTH = 1.9;
-const V2_ENDLESS_DEBT_GROWTH = 1.35;
+const V2_ENDLESS_DEBT_STEP = 8;
+
+function getEndlessScoreGrowth(tide: number): number {
+  let mult = 1;
+  for (let step = V2_TIDE_TARGETS.length + 1; step <= tide; step++) {
+    if (step <= 15) mult *= 1.45;
+    else if (step <= 22) mult *= 1.6;
+    else mult *= 1.8;
+  }
+  return mult;
+}
 
 function roundReadable(n: number): number {
   if (n < 100) return Math.round(n);
@@ -938,13 +947,13 @@ export function getV2TideTargets(tide: number): V2TideTargetRow {
     return V2_TIDE_TARGETS[t - 1];
   }
   const last = V2_TIDE_TARGETS[V2_TIDE_TARGETS.length - 1];
-  const growth = V2_ENDLESS_SCORE_GROWTH ** (t - V2_TIDE_TARGETS.length);
+  const boss = roundReadable(last.boss * getEndlessScoreGrowth(t));
   return {
     tide: t,
-    standard: roundReadable(last.standard * growth),
-    choppy: roundReadable(last.choppy * growth),
-    elite: roundReadable(last.elite * growth),
-    boss: roundReadable(last.boss * growth),
+    standard: roundReadable(boss * 0.48),
+    choppy: roundReadable(boss * 0.68),
+    elite: roundReadable(boss * 0.75),
+    boss,
   };
 }
 
@@ -954,5 +963,5 @@ export function getV2TideDebtDue(tide: number): number {
     return V2_TIDE_DEBT[t - 1];
   }
   const last = V2_TIDE_DEBT[V2_TIDE_DEBT.length - 1];
-  return Math.round(last * V2_ENDLESS_DEBT_GROWTH ** (t - V2_TIDE_DEBT.length));
+  return last + V2_ENDLESS_DEBT_STEP * (t - V2_TIDE_DEBT.length);
 }

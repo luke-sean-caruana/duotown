@@ -2,8 +2,21 @@ import { describe, expect, it } from 'vitest';
 import type { HeatLevel, MiniBossId, V2BossRuleId } from '../../types/ids';
 import type { V2ReelConfig, V2ReelState } from '../../types/state';
 import { createDefaultPhysicsMod } from '../../core/modifiers';
-import { getFish } from '../../content/registry';
-import { createV2Game, dispatchV2 } from '../../engine';
+import {
+  getFish,
+  getV2TideDebtDue,
+  getV2TideTargets,
+  V2_LOCATION_LIST,
+  V2_TIDE_TARGETS,
+} from '../../content/registry';
+import {
+  createV2Game,
+  dispatchV2,
+  generateSeaChart,
+  getV2InterestCap,
+  validateSeaChart,
+  validateV2State,
+} from '../../engine';
 import { buff, spawnPond } from '../../engine/fishing';
 import { passive } from '../../engine/rules';
 import { makeLocalRng } from '../../core/rng';
@@ -33,7 +46,9 @@ import {
   getActiveBossPhaseSpec,
   getAvailableBossesForTide,
   getBossTaunt,
+  getEffectiveBossCreatureMoves,
   getEffectiveBossPhysicsMod,
+  getEndlessBossScaling,
   getHeatModifiers,
   getMiniBossPhaseSpecs,
   scaleTargetScoreByHeat,
@@ -780,5 +795,347 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
     expect(
       isSteamParryReady({ ...hotDrag, lunge: { ...hotDrag.lunge, phase: 'windup', windupRemaining: 0.4 } }, config),
     ).toBe(true);
+  });
+});
+
+describe('Wave 2A: Elite vs Boss math, Endless Mode overhaul, and zero-dollar audits', () => {
+  it('calibrates Tides 1–10 targets and keeps Col 2 Elite below Col 4 Tide Boss across all tides', () => {
+    expect(V2_TIDE_TARGETS.map((r) => r.boss)).toEqual([
+      1100, 2600, 5400, 12500, 27000, 62000, 128000, 235000, 390000, 610000,
+    ]);
+    for (const row of V2_TIDE_TARGETS) {
+      expect(row.standard).toBe(Math.round(row.boss * 0.48));
+      expect(row.choppy).toBe(Math.round(row.boss * 0.68));
+      expect(row.elite).toBe(Math.round(row.boss * 0.75));
+      expect(row.standard).toBeLessThan(row.choppy);
+      expect(row.choppy).toBeLessThan(row.elite);
+      expect(row.elite).toBeLessThan(row.boss);
+    }
+
+    const rng = makeLocalRng(4242);
+    for (let tide = 1; tide <= 20; tide++) {
+      const targets = getV2TideTargets(tide);
+      for (let i = 0; i < 15; i++) {
+        const chart = generateSeaChart(tide, rng);
+        const eliteNode = chart.nodes.find((n) => n.kind === 'fishing_elite')!;
+        const mini = MINI_BOSS_BY_ID[eliteNode.miniBossId!];
+        expect(eliteNode.targetScore).toBeGreaterThan(targets.choppy);
+        expect(eliteNode.targetScore).toBeLessThan(targets.boss);
+        expect(eliteNode.targetScore! / targets.boss).toBeCloseTo(0.6 * mini.targetScoreMult, 1);
+      }
+    }
+  });
+
+  it('uses tiered Endless target growth (1.45 / 1.60 / 1.80) and linear Endless debt (65 + 8 * (tide - 10))', () => {
+    const t10 = getV2TideTargets(10);
+    const t11 = getV2TideTargets(11);
+    const t15 = getV2TideTargets(15);
+    const t22 = getV2TideTargets(22);
+    const t26 = getV2TideTargets(26);
+
+    expect(t11.boss / t10.boss).toBeGreaterThan(1.4);
+    expect(t11.boss / t10.boss).toBeLessThan(1.52);
+    expect(Math.pow(t15.boss / t10.boss, 1 / 5)).toBeCloseTo(1.45, 1);
+    expect(Math.pow(t22.boss / t15.boss, 1 / 7)).toBeCloseTo(1.6, 1);
+    expect(Math.pow(t26.boss / t22.boss, 1 / 4)).toBeCloseTo(1.8, 1);
+
+    for (let tide = 11; tide <= 30; tide++) {
+      const row = getV2TideTargets(tide);
+      expect(row.standard).toBeLessThan(row.choppy);
+      expect(row.choppy).toBeLessThan(row.elite);
+      expect(row.elite).toBeLessThan(row.boss);
+      expect(getV2TideDebtDue(tide)).toBe(65 + 8 * (tide - 10));
+    }
+    expect(getV2TideDebtDue(11)).toBe(73);
+    expect(getV2TideDebtDue(15)).toBe(105);
+    expect(getV2TideDebtDue(20)).toBe(145);
+    expect(getV2TideDebtDue(30)).toBe(225);
+  });
+
+  it('unlocks all 10 non-secret bosses in Endless, pins 15/20/25/30 rematches, scales Endless bosses, and isolates mini-bosses', () => {
+    expect(getAvailableBossesForTide(11)).toHaveLength(10);
+    expect(getAvailableBossesForTide(11).some((b) => b.isSecret)).toBe(false);
+    expect(getAvailableBossesForTide(11, { includeSecret: true })).toHaveLength(11);
+
+    expect(getAvailableBossesForTide(15).map((b) => b.id)).toEqual(['leviathan']);
+    expect(getAvailableBossesForTide(20).map((b) => b.id)).toEqual(['ledger_audit']);
+    expect(getAvailableBossesForTide(25).map((b) => b.id)).toEqual(['last_light']);
+    expect(getAvailableBossesForTide(30).map((b) => b.id)).toEqual(['abyssal_angler']);
+
+    const baseSnag = createBossFightState({ bossId: 'snag', maxResolve: 1000, tide: 5, rng: MID });
+    const t15Snag = createBossFightState({ bossId: 'snag', maxResolve: 1000, tide: 15, rng: MID });
+    const t25Snag = createBossFightState({ bossId: 'snag', maxResolve: 1000, tide: 25, rng: MID });
+    expect(t15Snag.armorPlatesRemaining).toBe(baseSnag.armorPlatesRemaining + 1);
+    expect(t25Snag.armorPlatesRemaining).toBe(baseSnag.armorPlatesRemaining + 2);
+    expect(getEffectiveBossPhysicsMod(t25Snag, 0, 25).speedMult).toBeGreaterThan(
+      getEffectiveBossPhysicsMod(baseSnag, 0, 5).speedMult,
+    );
+    expect(getEffectiveBossCreatureMoves(baseSnag, 5)).toEqual([]);
+    expect(getEffectiveBossCreatureMoves(t15Snag, 15)).toEqual(['ink']);
+    expect(getEffectiveBossCreatureMoves(t25Snag, 25)).toEqual(['ink', 'shock', 'mimic']);
+    expect(getEndlessBossScaling(30).tier).toBe(5);
+
+    // Phase shifts preserve Endless armor bonus
+    const shifted = evaluateBossCatchHit(t15Snag, {
+      currentScore: 0,
+      rawPoints: 600,
+      fish: { family: 'shoreline', traits: [], rarity: 'rare', weightKg: 4, edition: 'standard' },
+      tide: 15,
+      rng: MID,
+    });
+    expect(shifted.phaseChanged).toBe(true);
+    expect(shifted.nextFight.armorPlatesRemaining).toBe(V2_BOSS_BY_ID.snag.phases[1].armorPlates + 1);
+
+    // Mini-bosses stay isolated from Endless boss scaling
+    const baseMini = createBossFightState({
+      bossId: 'snag',
+      miniBossId: 'mb_gull_gang',
+      maxResolve: 1000,
+      tide: 2,
+      rng: MID,
+    });
+    const endlessMini = createBossFightState({
+      bossId: 'snag',
+      miniBossId: 'mb_gull_gang',
+      maxResolve: 1000,
+      tide: 30,
+      rng: MID,
+    });
+    expect(endlessMini.armorPlatesRemaining).toBe(baseMini.armorPlatesRemaining);
+    expect(getEffectiveBossPhysicsMod(endlessMini, 0, 30)).toEqual(getEffectiveBossPhysicsMod(baseMini, 0, 2));
+    expect(getEffectiveBossCreatureMoves(endlessMini, 30)).toEqual(MINI_BOSS_BY_ID.mb_gull_gang.creatureMoves);
+  });
+
+  it('rotates all 8 locations & 10 mini-bosses in Endless charts, scales cash & boss pearls, and lifts interest cap', () => {
+    const rng = makeLocalRng(888);
+    const seenLocations = new Set<string>();
+    const seenMinis = new Set<string>();
+    for (let i = 0; i < 120; i++) {
+      const tide = 11 + (i % 20);
+      const chart = generateSeaChart(tide, rng);
+      expect(validateSeaChart(chart)).toEqual([]);
+      const col0 = chart.nodes.filter((n) => n.col === 0);
+      for (const n of col0) {
+        seenLocations.add(n.locationId!);
+        expect(n.moneyReward).toBe(5 + (tide - 10));
+      }
+      const elite = chart.nodes.find((n) => n.kind === 'fishing_elite')!;
+      seenMinis.add(elite.miniBossId!);
+      expect(elite.moneyReward).toBe(9 + MINI_BOSS_BY_ID[elite.miniBossId!].moneyRewardBonus + (tide - 10));
+      const bossNode = chart.nodes.find((n) => n.kind === 'tide_boss')!;
+      expect(bossNode.pearlReward).toBe(4 + Math.floor((tide - 10) / 2));
+    }
+    expect(seenLocations.size).toBe(V2_LOCATION_LIST.length);
+    expect(seenMinis.size).toBe(MINI_BOSS_LIST.length);
+
+    // Endless interest cap: base 12, +2 every 5 Endless tides, max 16
+    const g = dispatchV2(createV2Game(), { type: 'run.start', seed: 19, rodId: 'bamboo' }).state;
+    const r = g.session!.run;
+    r.activeEffects.push({
+      id: 'big-interest-test',
+      name: 'Big Interest',
+      expires: 'run',
+      rules: [
+        {
+          id: 'big-interest-rule',
+          phase: 'run_passive',
+          when: { kind: 'always' },
+          ops: [{ op: 'passive_mod', key: 'interestCap', delta: 20 }],
+        },
+      ],
+    });
+    r.tide = 10;
+    expect(getV2InterestCap(r, g.profile)).toBe(12);
+    r.endless = true;
+    r.tide = 14;
+    expect(getV2InterestCap(r, g.profile)).toBe(12);
+    r.tide = 15;
+    expect(getV2InterestCap(r, g.profile)).toBe(14);
+    r.tide = 20;
+    expect(getV2InterestCap(r, g.profile)).toBe(16);
+    r.tide = 30;
+    expect(getV2InterestCap(r, g.profile)).toBe(16);
+  });
+
+  it('skips zero-dollar DebtAudit modals, preserves Tide 10 pearls/victory across Endless, drafts tank & milestone bonuses, and allows run.start after terminal phases', () => {
+    // 1. Zero-dollar audit skips modal mid-campaign (Tide 3 -> Tide 4)
+    const g = dispatchV2(createV2Game(), { type: 'run.start', seed: 55, rodId: 'bamboo' }).state;
+    const r = g.session!.run;
+    r.tide = 3;
+    r.chart = generateSeaChart(3, makeLocalRng(3));
+    const t3Boss = r.chart.nodes.find((n) => n.kind === 'tide_boss')!;
+    r.activeNodeId = t3Boss.id;
+    r.debt.principal = 0;
+    r.debt.currentTideDue = 0;
+    r.debt.paidThisTide = 0;
+    g.session!.phase = {
+      kind: 'encounter_clear',
+      summary: {
+        nodeTitle: t3Boss.title,
+        nodeKind: 'tide_boss',
+        targetScore: 5400,
+        achievedScore: 6000,
+        baseReward: 13,
+        unusedCastBonus: 1,
+        pearlsEarned: 4,
+        dreadDelta: 0,
+        lineDurability: 90,
+        livewellChoicesRemaining: false,
+        fieldActionUsed: false,
+      },
+    };
+    const afterT3 = dispatchV2(g, { type: 'clear.continue' });
+    expect(afterT3.ok).toBe(true);
+    expect(afterT3.state.session!.phase.kind).toBe('chart');
+    expect(afterT3.state.session!.run.tide).toBe(4);
+    expect(afterT3.state.session!.run.narrative.log.some((e) => e.trigger === 'debt_paid')).toBe(true);
+    expect(validateV2State(afterT3.state)).toEqual([]);
+
+    // 2. Zero-dollar audit on Tide 10 transitions directly to victory, credits profile pearls WITHOUT wiping run pearls
+    const g10 = dispatchV2(createV2Game(), { type: 'run.start', seed: 66, rodId: 'bamboo' }).state;
+    g10.profile.pearls = 5;
+    const r10 = g10.session!.run;
+    r10.tide = 10;
+    r10.pearls = 12;
+    r10.chart = generateSeaChart(10, makeLocalRng(10));
+    const t10Boss = r10.chart.nodes.find((n) => n.kind === 'tide_boss')!;
+    r10.activeNodeId = t10Boss.id;
+    r10.debt.principal = 0;
+    r10.debt.currentTideDue = 0;
+    r10.debt.paidThisTide = 0;
+    g10.session!.phase = {
+      kind: 'encounter_clear',
+      summary: {
+        nodeTitle: t10Boss.title,
+        nodeKind: 'tide_boss',
+        targetScore: 610000,
+        achievedScore: 650000,
+        baseReward: 20,
+        unusedCastBonus: 1,
+        pearlsEarned: 4,
+        dreadDelta: 0,
+        lineDurability: 90,
+        livewellChoicesRemaining: false,
+        fieldActionUsed: false,
+      },
+    };
+    const wonRes = dispatchV2(g10, { type: 'clear.continue' });
+    const won = wonRes.state;
+    const achPearls = wonRes.events.reduce((sum, e) => sum + (e.type === 'achievement' ? e.pearls : 0), 0);
+    const expectedAfterWin = 5 + 12 + achPearls;
+    expect(won.session!.phase).toEqual({ kind: 'victory', endingId: 'paid_in_full', secretUnlocked: false });
+    expect(won.profile.pearls).toBe(expectedAfterWin); // 5 + 12 banked immediately (+ achievement pearls)
+    expect(won.session!.run.pearls).toBe(12); // kept usable for Endless!
+
+    // Enter Endless: pearls stay 12; earning +6 -> 18 and abandoning banks ONLY the +6 new pearls and preserves won:true
+    const endless = dispatchV2(won, { type: 'run.enter_endless' }).state;
+    expect(endless.session!.run.tide).toBe(11);
+    expect(endless.session!.run.pearls).toBe(12);
+    endless.session!.run.pearls += 6; // now 18
+    const abandoned = dispatchV2(endless, { type: 'run.abandon' }).state;
+    expect(abandoned.profile.pearls).toBe(expectedAfterWin + 6); // no double-banking!
+    expect(abandoned.profile.lastRunSummary).toMatchObject({
+      endedAtTide: 11,
+      won: true,
+      endingId: 'paid_in_full',
+      reason: 'abandoned',
+    });
+
+    // Dying in Endless also preserves won:true & endingId in lastRunSummary and avoids double-banking pearls
+    const endless2 = dispatchV2(won, { type: 'run.enter_endless' }).state;
+    endless2.session!.run.tide = 15;
+    endless2.session!.run.chart = generateSeaChart(15, makeLocalRng(15));
+    const t15Boss = endless2.session!.run.chart.nodes.find((n) => n.kind === 'tide_boss')!;
+    for (const n of endless2.session!.run.chart.nodes) n.state = n === t15Boss ? 'reachable' : 'cleared';
+    const inT15Boss = dispatchV2(endless2, { type: 'chart.enter_node', nodeId: t15Boss.id }).state;
+    expect(inT15Boss.session!.run.bossFight?.bossId).toBe('leviathan');
+    expect(inT15Boss.session!.run.bossFight?.armorPlatesRemaining).toBe(V2_BOSS_BY_ID.leviathan.phases[0].armorPlates + 1);
+    // Milestone clear bonus at Endless Tide 15: -10 Dread & +2 Pearls
+    const winT15 = structuredClone(inT15Boss);
+    winT15.session!.run.narrative.dread = 35;
+    winT15.session!.run.roundScore = winT15.session!.run.targetScore;
+    winT15.session!.run.castsRemaining = 1;
+    const beforePearls = winT15.session!.run.pearls;
+    const clearedT15 = dispatchV2(
+      dispatchV2(winT15, {
+        type: 'fishing.start_cast',
+        tier: 1,
+        bobberX: 0.5,
+        bobberY: 0.5,
+        spotBonus: false,
+        headSweetSpot: false,
+      }).state,
+      { type: 'fishing.bail_cast' },
+    );
+    expect(clearedT15.ok).toBe(true);
+    expect(clearedT15.state.session!.phase.kind).toBe('encounter_clear');
+    expect(clearedT15.state.session!.run.pearls).toBe(beforePearls + (t15Boss.pearlReward ?? 0) + 2);
+    expect(clearedT15.state.session!.run.narrative.dread).toBeLessThan(35);
+
+    // Tank Draft fires at Endless Tide 12 (when shipboardTank has open slot & options exist)
+    const pre12 = dispatchV2(won, { type: 'run.enter_endless' }).state;
+    pre12.session!.run.speciesRunMastery = { bass: 1 };
+    pre12.session!.run.debt.principal = 0;
+    pre12.session!.run.debt.currentTideDue = 0;
+    const t11Boss = pre12.session!.run.chart.nodes.find((n) => n.kind === 'tide_boss')!;
+    pre12.session!.run.activeNodeId = t11Boss.id;
+    pre12.session!.phase = {
+      kind: 'encounter_clear',
+      summary: {
+        nodeTitle: t11Boss.title,
+        nodeKind: 'tide_boss',
+        targetScore: 1000,
+        achievedScore: 1000,
+        baseReward: 21,
+        unusedCastBonus: 0,
+        pearlsEarned: 4,
+        dreadDelta: 0,
+        lineDurability: 90,
+        livewellChoicesRemaining: false,
+        fieldActionUsed: false,
+      },
+    };
+    const atTide12 = dispatchV2(pre12, { type: 'clear.continue' }).state;
+    expect(atTide12.session!.run.tide).toBe(12);
+    expect(atTide12.session!.phase.kind).toBe('tank_draft');
+
+    // Losing in Endless preserves won:true & endingId, and run.start cleanly replaces gameover/victory/title
+    const loseT15 = structuredClone(inT15Boss);
+    loseT15.session!.run.castsRemaining = 1;
+    loseT15.session!.run.roundScore = 0;
+    const castFail = dispatchV2(loseT15, {
+      type: 'fishing.start_cast',
+      tier: 1,
+      bobberX: 0.5,
+      bobberY: 0.5,
+      spotBonus: false,
+      headSweetSpot: false,
+    }).state;
+    const lostEndless = dispatchV2(castFail, { type: 'fishing.bail_cast' }).state;
+    expect(lostEndless.session!.phase).toEqual({ kind: 'gameover', reason: 'quota_shortfall' });
+    expect(lostEndless.profile.pearls).toBe(expectedAfterWin); // no double-bank
+    expect(lostEndless.profile.lastRunSummary).toMatchObject({
+      endedAtTide: 15,
+      won: true,
+      endingId: 'paid_in_full',
+      reason: 'quota_shortfall',
+      killerBossId: 'leviathan',
+    });
+
+    // run.start cleanly replaces gameover, victory, and title sessions
+    const restartedFromGameover = dispatchV2(lostEndless, { type: 'run.start', seed: 999, rodId: 'bamboo' });
+    expect(restartedFromGameover.ok).toBe(true);
+    expect(restartedFromGameover.state.session!.phase.kind).toBe('chart');
+    expect(restartedFromGameover.state.session!.run.tide).toBe(1);
+
+    const restartedFromVictory = dispatchV2(won, { type: 'run.start', seed: 1000, rodId: 'deep_carbon' });
+    expect(restartedFromVictory.ok).toBe(true);
+    expect(restartedFromVictory.state.session!.phase.kind).toBe('chart');
+
+    const titleSession = structuredClone(restartedFromVictory.state);
+    titleSession.session!.phase = { kind: 'title' };
+    const restartedFromTitle = dispatchV2(titleSession, { type: 'run.start', seed: 1001, rodId: 'high_roller' });
+    expect(restartedFromTitle.ok).toBe(true);
+    expect(restartedFromTitle.state.session!.phase.kind).toBe('chart');
   });
 });

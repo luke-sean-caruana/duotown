@@ -1446,14 +1446,83 @@ export function getActiveBossPhaseSpec(fight: BossFightState): BossPhaseSpec {
   return phases[idx];
 }
 
+export interface EndlessBossScaling {
+  tier: number;
+  bonusArmorPlates: number;
+  physicsPatch: Partial<PhysicsMod>;
+  extraMoves: CreatureMoveKind[];
+}
+
+/** Milestone Endless scaling for Tide 11+ bosses (never applied to Sea Chart mini-bosses). */
+export function getEndlessBossScaling(tide = 0): EndlessBossScaling {
+  const t = Math.floor(tide);
+  if (t < 11) {
+    return { tier: 0, bonusArmorPlates: 0, physicsPatch: {}, extraMoves: [] };
+  }
+  if (t < 15) {
+    return {
+      tier: 1,
+      bonusArmorPlates: 0,
+      physicsPatch: { speedMult: 1.04, drainMult: 1.04 },
+      extraMoves: [],
+    };
+  }
+  if (t < 20) {
+    return {
+      tier: 2,
+      bonusArmorPlates: 1,
+      physicsPatch: { speedMult: 1.08, drainMult: 1.08, switchIntervalMult: 0.96 },
+      extraMoves: ['ink'],
+    };
+  }
+  if (t < 25) {
+    return {
+      tier: 3,
+      bonusArmorPlates: 1,
+      physicsPatch: { speedMult: 1.12, drainMult: 1.12, switchIntervalMult: 0.92 },
+      extraMoves: ['ink', 'shock'],
+    };
+  }
+  if (t < 30) {
+    return {
+      tier: 4,
+      bonusArmorPlates: 2,
+      physicsPatch: { speedMult: 1.16, drainMult: 1.16, switchIntervalMult: 0.88, snagIntervalMult: 0.92 },
+      extraMoves: ['ink', 'shock', 'mimic'],
+    };
+  }
+  return {
+    tier: 5,
+    bonusArmorPlates: 2,
+    physicsPatch: { speedMult: 1.22, drainMult: 1.2, switchIntervalMult: 0.85, snagIntervalMult: 0.88 },
+    extraMoves: ['ink', 'shock', 'mimic'],
+  };
+}
+
 export function getEffectiveBossPhysicsMod(
   fight: BossFightState,
   heat: HeatLevel = 0,
+  tide?: number,
 ): PhysicsMod {
   let mod = createDefaultPhysicsMod();
   const phase = getActiveBossPhaseSpec(fight);
   mod = mergePhysicsMod(mod, phase.physicsPatch);
+  if (!fight.miniBossId && tide !== undefined && tide >= 11) {
+    mod = mergePhysicsMod(mod, getEndlessBossScaling(tide).physicsPatch);
+  }
   return applyHeatToPhysicsMod(mod, heat);
+}
+
+export function getEffectiveBossCreatureMoves(
+  fight: Pick<BossFightState, 'bossId' | 'miniBossId'>,
+  tide?: number,
+): CreatureMoveKind[] {
+  if (fight.miniBossId) {
+    return [...MINI_BOSS_BY_ID[fight.miniBossId].creatureMoves];
+  }
+  const base = V2_BOSS_BY_ID[fight.bossId].creatureMoves;
+  const extra = tide !== undefined && tide >= 11 ? getEndlessBossScaling(tide).extraMoves : [];
+  return [...new Set([...base, ...extra])];
 }
 
 export function getBossTaunt(
@@ -1475,6 +1544,7 @@ export function createBossFightState(params: {
   miniBossId?: MiniBossId;
   maxResolve: number;
   heat?: HeatLevel;
+  tide?: number;
   decreeFamily?: V2FishFamily;
   rng?: () => number;
 }): BossFightState {
@@ -1483,6 +1553,7 @@ export function createBossFightState(params: {
   const heatMods = getHeatModifiers(heat);
   const boss = V2_BOSS_BY_ID[params.bossId];
   const mini = params.miniBossId ? MINI_BOSS_BY_ID[params.miniBossId] : null;
+  const endlessScaling = mini ? null : getEndlessBossScaling(params.tide);
   const maxResolve = Math.max(100, Math.round(params.maxResolve));
 
   const phases = mini ? getMiniBossPhaseSpecs(mini) : boss.phases;
@@ -1503,7 +1574,7 @@ export function createBossFightState(params: {
     currentPhaseIndex: 0,
     breakbarThresholds: thresholds,
     activeBreakbarIndex: 0,
-    armorPlatesRemaining: basePlates + heatMods.bonusBossArmorPlates,
+    armorPlatesRemaining: basePlates + heatMods.bonusBossArmorPlates + (endlessScaling?.bonusArmorPlates ?? 0),
     weakPointTriggeredCount: 0,
     championSpawnedInPhase: false,
     grudgeActive: false,
@@ -1564,6 +1635,7 @@ export function evaluateBossCatchHit(
     rawPoints: number;
     fish: BossCatchContext;
     heat?: HeatLevel;
+    tide?: number;
     rng?: () => number;
   },
 ): BossCatchHitResult {
@@ -1572,6 +1644,7 @@ export function evaluateBossCatchHit(
   const heatMods = getHeatModifiers(heat);
   const boss = V2_BOSS_BY_ID[fight.bossId];
   const mini = fight.miniBossId ? MINI_BOSS_BY_ID[fight.miniBossId] : null;
+  const endlessArmorBonus = mini ? 0 : getEndlessBossScaling(params.tide).bonusArmorPlates;
   const phases = getFightPhases(fight);
   const phaseSpec = getActiveBossPhaseSpec(fight);
 
@@ -1657,7 +1730,8 @@ export function evaluateBossCatchHit(
     phaseChanged = true;
     championSpawnedInPhase = false;
     const newPhase = phases[currentPhaseIndex];
-    armorPlatesRemaining = (mini ? mini.armorPlates : newPhase.armorPlates) + heatMods.bonusBossArmorPlates;
+    armorPlatesRemaining =
+      (mini ? mini.armorPlates : newPhase.armorPlates) + heatMods.bonusBossArmorPlates + endlessArmorBonus;
     if (fight.bossId === 'ledger_audit' || fight.miniBossId === 'mb_ledger_clerk') {
       nextDecree = rollDecreeFamily(rng);
     }
@@ -1733,7 +1807,21 @@ export function applyBossFightEvent(
   };
 }
 
-/** Returns bosses eligible for a given Tide (story bosses appear at Tide 9 and 10; secret only when unlocked). */
+const ENDLESS_MILESTONE_BOSSES: Partial<Record<number, V2BossRuleId>> = {
+  15: 'leviathan',
+  20: 'ledger_audit',
+  25: 'last_light',
+  30: 'abyssal_angler',
+};
+
+/**
+ * Returns bosses eligible for a given Tide:
+ * - Tides 1..8: standard rivals gated by minTide.
+ * - Tide 9: Vane (`ledger_audit`).
+ * - Tide 10: The Drowned Ledger (`last_light`), plus secret `abyssal_angler` when unlocked.
+ * - Tide 11+ (Endless): iconic rematches pinned at Tides 15/20/25/30; otherwise all 10 non-secret bosses
+ *   (plus `abyssal_angler` when `includeSecret` is true).
+ */
 export function getAvailableBossesForTide(
   tide: number,
   options: { includeSecret?: boolean } = {},
@@ -1743,6 +1831,11 @@ export function getAvailableBossesForTide(
     return options.includeSecret
       ? [V2_BOSS_BY_ID.last_light, V2_BOSS_BY_ID.abyssal_angler]
       : [V2_BOSS_BY_ID.last_light];
+  }
+  if (tide >= 11) {
+    const milestoneId = ENDLESS_MILESTONE_BOSSES[tide];
+    if (milestoneId) return [V2_BOSS_BY_ID[milestoneId]];
+    return V2_BOSS_LIST.filter((b) => !b.isSecret || Boolean(options.includeSecret));
   }
   return V2_BOSS_LIST.filter(
     (b) => !b.isStoryFinal && !b.isSecret && b.minTide <= Math.max(1, tide),

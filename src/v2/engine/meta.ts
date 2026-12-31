@@ -82,8 +82,10 @@ export function computeV2MetaCharmBonuses(p: V2MetaProfile): MetaCharmBonuses {
   });
 }
 export function getV2InterestCap(r: V2RunState, p: V2MetaProfile) {
+  const endlessTides = r.tide > 10 ? r.tide - 10 : 0;
+  const maxCap = Math.min(16, 12 + 2 * Math.floor(endlessTides / 5));
   return Math.min(
-    12,
+    maxCap,
     passive(r, 'interestCap', 4) +
       computeV2MetaCharmBonuses(p).interestCapBonus +
       getPassiveGearEffects(r.equippedHatId, r.activeRelicRodId).interestCapBonus,

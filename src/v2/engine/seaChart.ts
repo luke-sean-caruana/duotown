@@ -42,36 +42,52 @@ const canLink = (a: ChartNode, b: ChartNode) =>
 export function generateSeaChart(tide: number, rng: () => number): SeaChart {
   const act = actForTide(tide),
     targets = getV2TideTargets(tide);
-  const waters = shuffle(
-    V2_LOCATION_LIST.filter((x) => (tide === 1 ? x.difficultyMod <= 1 : x.difficultyMod < 1.15)),
-    rng,
-  ).slice(0, 2);
-  if (tide >= 7) {
-    waters.splice(
-      1,
-      1,
-      ...shuffle(
-        V2_LOCATION_LIST.filter((x) => x.difficultyMod >= 1.15),
-        rng,
-      ).slice(0, 2),
+  const isEndless = tide >= 11;
+  const endlessCashBonus = isEndless ? tide - 10 : 0;
+  const bossPearls = isEndless ? 4 + Math.floor((tide - 10) / 2) : 4;
+  let waters: typeof V2_LOCATION_LIST;
+  if (isEndless) {
+    const deepPick = pick(
+      V2_LOCATION_LIST.filter((x) => ['abyssal', 'astral'].includes(x.waterType)),
+      rng,
     );
-  } else if (tide >= 3)
-    waters.push(
-      pick(
-        V2_LOCATION_LIST.filter((x) => ['abyssal', 'astral'].includes(x.waterType)),
-        rng,
-      ),
-    );
-  else if (rng() < 0.5)
-    waters.push(
-      pick(
-        V2_LOCATION_LIST.filter((x) => !waters.includes(x) && x.difficultyMod <= (tide === 1 ? 1 : 1.08)),
-        rng,
-      ),
-    );
+    const others = shuffle(
+      V2_LOCATION_LIST.filter((x) => x.id !== deepPick.id),
+      rng,
+    ).slice(0, 2);
+    waters = shuffle([deepPick, ...others], rng);
+  } else {
+    waters = shuffle(
+      V2_LOCATION_LIST.filter((x) => (tide === 1 ? x.difficultyMod <= 1 : x.difficultyMod < 1.15)),
+      rng,
+    ).slice(0, 2);
+    if (tide >= 7) {
+      waters.splice(
+        1,
+        1,
+        ...shuffle(
+          V2_LOCATION_LIST.filter((x) => x.difficultyMod >= 1.15),
+          rng,
+        ).slice(0, 2),
+      );
+    } else if (tide >= 3)
+      waters.push(
+        pick(
+          V2_LOCATION_LIST.filter((x) => ['abyssal', 'astral'].includes(x.waterType)),
+          rng,
+        ),
+      );
+    else if (rng() < 0.5)
+      waters.push(
+        pick(
+          V2_LOCATION_LIST.filter((x) => !waters.includes(x) && x.difficultyMod <= (tide === 1 ? 1 : 1.08)),
+          rng,
+        ),
+      );
+  }
   const boss = pick(getAvailableBossesForTide(tide), rng);
   const mini = pick(
-    MINI_BOSS_LIST.filter((x) => x.actRange[0] <= act && act <= x.actRange[1]),
+    isEndless ? MINI_BOSS_LIST : MINI_BOSS_LIST.filter((x) => x.actRange[0] <= act && act <= x.actRange[1]),
     rng,
   );
   const nodes: ChartNode[] = [];
@@ -96,7 +112,7 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
       subtitle: x.shortDesc,
       locationId: x.id,
       targetScore: targets.standard,
-      moneyReward: 5,
+      moneyReward: 5 + endlessCashBonus,
       pearlReward: 1,
       dreadDelta: x.dreadPerNode,
       skipTagId: pick(tags, rng),
@@ -106,7 +122,7 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
     kind: 'fishing_choppy',
     title: 'Choppy Waters',
     targetScore: targets.choppy,
-    moneyReward: 7,
+    moneyReward: 7 + endlessCashBonus,
     pearlReward: 2,
   } as const;
   const harbor = { kind: 'harbor_outpost', title: 'Harbor Outpost' } as const;
@@ -116,7 +132,7 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
       kind: 'fishing_standard',
       title: 'Open Water',
       targetScore: targets.standard,
-      moneyReward: 5,
+      moneyReward: 5 + endlessCashBonus,
       pearlReward: 1,
     },
     { kind: 'event_shrine', title: 'Uncharted Shrine' },
@@ -128,9 +144,10 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
       subtitle: mini.shortDesc,
       miniBossId: mini.id,
       bossId: eliteRules[mini.id],
-      targetScore: Math.round(targets.elite * mini.targetScoreMult),
+      // Normalize mini-boss multiplier (1.25x..1.45x) around 1.25x so Col 2 Elite stays ~0.75x..0.87x of Tide Boss.
+      targetScore: Math.round((targets.elite / 1.25) * mini.targetScoreMult),
       dreadDelta: 8,
-      moneyReward: 9 + mini.moneyRewardBonus,
+      moneyReward: 9 + mini.moneyRewardBonus + endlessCashBonus,
       pearlReward: 3 + mini.pearlRewardBonus,
     },
     choppy,
@@ -143,7 +160,7 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
       kind: 'fishing_trophy',
       title: 'Trophy Shoals',
       targetScore: targets.boss,
-      moneyReward: 12,
+      moneyReward: 12 + endlessCashBonus,
       pearlReward: 5,
     },
   ]);
@@ -155,7 +172,7 @@ export function generateSeaChart(tide: number, rng: () => number): SeaChart {
       bossId: boss.id,
       targetScore: targets.boss,
       moneyReward: 10 + tide,
-      pearlReward: 4,
+      pearlReward: bossPearls,
     },
   ]);
   for (const a of nodes) {
