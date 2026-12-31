@@ -261,6 +261,8 @@ export function LocationSelectView({
     <div
       style={{
         width: '100%',
+        maxWidth: 1480,
+        margin: '0 auto',
         height: '100%',
         display: 'flex',
         flexDirection: 'column',

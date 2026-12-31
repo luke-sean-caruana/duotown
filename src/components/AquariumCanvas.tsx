@@ -164,14 +164,13 @@ export function AquariumCanvas(props: AquariumCanvasProps) {
   }, [props]);
   useEffect(() => {
     const ctx = ref.current!.getContext('2d')!;
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const start = performance.now();
     let raf = 0,
       last = -Infinity,
       previous: AquariumCanvasProps | undefined;
     function draw(now: number) {
-      if (previous !== latest.current || (!motion.matches && now - last > 32)) {
-        tank(ctx, w, h, motion.matches ? 0 : (now - start) / 1000, latest.current);
+      if (previous !== latest.current || now - last > 32) {
+        tank(ctx, w, h, (now - start) / 1000, latest.current);
         previous = latest.current;
         last = now;
       }

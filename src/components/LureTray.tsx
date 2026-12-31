@@ -69,12 +69,22 @@ export function LureTray({
         padding: '6px 10px',
         display: 'flex',
         alignItems: 'center',
-        gap: 12,
         position: 'relative',
         zIndex: 30,
         flexShrink: 0,
       }}
     >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: 1520,
+          height: '100%',
+          margin: '0 auto',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
       {/* Left: Lure (Joker) Slots */}
       <div
         style={{
@@ -631,6 +641,7 @@ export function LureTray({
             </div>
           ))}
         </div>
+      </div>
       </div>
     </section>
   );

@@ -11,11 +11,19 @@ import {
   type ReelPhysicsConfig,
   type ReelPhysicsState,
 } from '../game/reelPhysics';
+import {
+  DEFAULT_HOTKEYS,
+  formatBindingPair,
+  formatKeyCode,
+  matchesHotkey,
+  type HotkeyMap,
+} from '../systems/hotkeys';
 import { PixelSprite } from './PixelSprite';
 
 export interface ExtendedReelBarProps extends ReelBarProps {
   paused?: boolean;
   initialHolding?: boolean;
+  hotkeys?: HotkeyMap;
 }
 
 type PumpFeedbackKind = 'none' | 'ok' | 'wrong' | 'snagged';
@@ -28,6 +36,7 @@ export function ReelBar({
   isMuted,
   paused = false,
   initialHolding = false,
+  hotkeys = DEFAULT_HOTKEYS,
   onTensionChange,
   onReelStateChange,
   onSuccess,
@@ -57,6 +66,9 @@ export function ReelBar({
 
   const pausedRef = useRef(Boolean(paused));
   pausedRef.current = Boolean(paused);
+
+  const hotkeysRef = useRef<HotkeyMap>(hotkeys);
+  hotkeysRef.current = hotkeys;
 
   // Preserve initialHolding prop signature for compatibility
   const initialHoldingRef = useRef(Boolean(initialHolding));
@@ -187,7 +199,15 @@ export function ReelBar({
     callbacksRef.current.onReelStateChange?.(initialLive);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const hk = hotkeysRef.current;
+      const isLeft = matchesHotkey(e.code, hk.pullLeft);
+      const isRight = matchesHotkey(e.code, hk.pullRight);
+      const isPump = matchesHotkey(e.code, hk.reelPump);
+
       if (
+        isLeft ||
+        isRight ||
+        isPump ||
         e.code === 'Space' ||
         e.code === 'ArrowLeft' ||
         e.code === 'ArrowRight'
@@ -196,25 +216,26 @@ export function ReelBar({
       }
       if (pausedRef.current || finishedRef.current) return;
 
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+      if (isLeft) {
         if (!leftKeyHeldRef.current) {
           leftKeyHeldRef.current = true;
           lastDirRef.current = -1;
         }
-      } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+      } else if (isRight) {
         if (!rightKeyHeldRef.current) {
           rightKeyHeldRef.current = true;
           lastDirRef.current = 1;
         }
-      } else if (e.code === 'Space' && !e.repeat) {
+      } else if (isPump && !e.repeat) {
         triggerPumpRef.current();
       }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+      const hk = hotkeysRef.current;
+      if (matchesHotkey(e.code, hk.pullLeft)) {
         leftKeyHeldRef.current = false;
-      } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+      } else if (matchesHotkey(e.code, hk.pullRight)) {
         rightKeyHeldRef.current = false;
       }
     };
@@ -375,6 +396,12 @@ export function ReelBar({
   const leftRequired = requiredPull === -1 && !view.snagged;
   const rightRequired = requiredPull === 1 && !view.snagged;
 
+  const leftKeyText = formatKeyCode(hotkeys.pullLeft.primary);
+  const rightKeyText = formatKeyCode(hotkeys.pullRight.primary);
+  const pumpKeyText = formatKeyCode(hotkeys.reelPump.primary);
+  const leftHint = formatBindingPair(hotkeys.pullLeft);
+  const rightHint = formatBindingPair(hotkeys.pullRight);
+
   const statusPillBg = view.snagged
     ? 'var(--mult-red)'
     : view.counterPulling
@@ -384,17 +411,17 @@ export function ReelBar({
   const statusPillText = view.snagged
     ? 'Snagged!'
     : view.counterPulling
-      ? 'Countering — Tap Space!'
+      ? `Countering — Tap ${pumpKeyText}!`
       : view.fishDir === -1
-        ? 'Hold D / →'
-        : 'Hold A / ←';
+        ? `Hold ${rightHint}`
+        : `Hold ${leftHint}`;
 
   const pumpLabel =
     pumpFeedback === 'wrong'
       ? 'Pull opposite!'
       : pumpFeedback === 'snagged'
         ? 'Snagged!'
-        : 'Tap Space';
+        : `Tap ${pumpKeyText}`;
 
   return (
     <div
@@ -650,7 +677,7 @@ export function ReelBar({
             onPointerUp={handlePullPointerUp(-1)}
             onPointerCancel={handlePullPointerUp(-1)}
             onPointerLeave={handlePullPointerLeave(-1)}
-            aria-label="Pull Left (A)"
+            aria-label={`Pull Left (${leftKeyText})`}
             style={{
               height: '100%',
               padding: '0 8px',
@@ -659,10 +686,10 @@ export function ReelBar({
               transform: leftActive ? 'translateY(2px)' : undefined,
             }}
           >
-            ← Left (A)
+            ← Left ({leftKeyText})
           </button>
 
-          {/* Tap Space Pump */}
+          {/* Tap Pump */}
           <button
             type="button"
             className={`pixel-btn ${
@@ -673,7 +700,7 @@ export function ReelBar({
                   : 'pixel-btn-blue'
             }`}
             onClick={triggerPump}
-            aria-label="Tap Space to reel"
+            aria-label={`Tap ${pumpKeyText} to reel`}
             style={{
               height: '100%',
               padding: '0 8px',
@@ -699,7 +726,7 @@ export function ReelBar({
             onPointerUp={handlePullPointerUp(1)}
             onPointerCancel={handlePullPointerUp(1)}
             onPointerLeave={handlePullPointerLeave(1)}
-            aria-label="Pull Right (D)"
+            aria-label={`Pull Right (${rightKeyText})`}
             style={{
               height: '100%',
               padding: '0 8px',
@@ -708,7 +735,7 @@ export function ReelBar({
               transform: rightActive ? 'translateY(2px)' : undefined,
             }}
           >
-            Right (D) →
+            Right ({rightKeyText}) →
           </button>
         </div>
       </div>

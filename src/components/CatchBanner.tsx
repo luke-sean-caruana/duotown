@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CatchBannerProps } from '../types/components';
 import type { Rarity } from '../types/game';
 import { RARITY_COLORS } from '../data/fish';
+import { matchesHotkey, type HotkeyBinding } from '../systems/hotkeys';
 import { PixelSprite } from './PixelSprite';
 
 const CONFETTI_RARITIES: Set<Rarity> = new Set([
@@ -22,6 +23,7 @@ const CONFETTI_PALETTE = [
 
 export interface ExtendedCatchBannerProps extends CatchBannerProps {
   onFastForward?: (finalScore: number, finalMult: number) => void;
+  advanceBinding?: HotkeyBinding;
 }
 
 export function CatchBanner({
@@ -30,6 +32,7 @@ export function CatchBanner({
   lures,
   skipHint,
   paused = false,
+  advanceBinding,
   onActiveLureHighlight,
   onScoreStep,
   onFastForward,
@@ -151,18 +154,22 @@ export function CatchBanner({
     };
   }, []);
 
-  // Space / Enter shortcut (ignore key repeat and when paused)
+  // Space / Enter / custom Cast key shortcut (ignore key repeat and when paused)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (paused || e.repeat) return;
-      if (e.code === 'Space' || e.code === 'Enter') {
+      if (
+        e.code === 'Space' ||
+        e.code === 'Enter' ||
+        (advanceBinding && matchesHotkey(e.code, advanceBinding))
+      ) {
         e.preventDefault();
         handleAdvance();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paused, handleAdvance]);
+  }, [paused, advanceBinding, handleAdvance]);
 
   const rarityColor = RARITY_COLORS[caught.rarity] ?? 'var(--rarity-common)';
   const shownSteps = breakdown.steps.slice(0, visibleCount);

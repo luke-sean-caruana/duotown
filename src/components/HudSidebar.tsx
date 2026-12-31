@@ -25,6 +25,7 @@ export interface HudSidebarProps {
   onOpenLocker: () => void;
   onOpenHandbook: () => void;
   onOpenAchievements: () => void;
+  onOpenHotkeys?: () => void;
   onToggleCrt: () => void;
   onToggleSfx: () => void;
   onToggleBgm: () => void;
@@ -61,6 +62,7 @@ export function HudSidebar({
   onOpenLocker,
   onOpenHandbook,
   onOpenAchievements,
+  onOpenHotkeys,
   onToggleCrt,
   onToggleSfx,
   onToggleBgm,
@@ -91,7 +93,7 @@ export function HudSidebar({
       className="pixel-panel"
       aria-label="Run status"
       style={{
-        width: 276,
+        width: '100%',
         height: '100%',
         padding: '10px 12px',
         display: 'flex',
@@ -705,6 +707,23 @@ export function HudSidebar({
             Badges ({unlockedBadgesCount}/18)
           </button>
         </div>
+
+        {onOpenHotkeys && (
+          <button
+            type="button"
+            className="pixel-btn"
+            onClick={onOpenHotkeys}
+            style={{
+              width: '100%',
+              padding: '5px 6px',
+              fontSize: 10,
+              textTransform: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Hotkeys
+          </button>
+        )}
 
         <div
           style={{
