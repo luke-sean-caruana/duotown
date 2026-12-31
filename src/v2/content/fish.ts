@@ -1141,7 +1141,7 @@ export const V2_FISH_BY_ID: Record<V2FishId, V2FishSpecies> = {
     minTide: 2,
     dropWeight: 9,
     creatureMoves: ['mimic'],
-    aquariumBuff: { kind: 'edition_chance', value: 0.1, label: '+10% Edition chance' },
+    aquariumBuff: { kind: 'trait_mult', value: 3, trait: 'mimic', label: '+3 Mult on Mimic fish' },
     flavor: 'Reflects the fish you wished you had hooked instead.',
   },
   fog_lamprey: {

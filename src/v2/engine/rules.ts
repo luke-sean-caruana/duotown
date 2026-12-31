@@ -45,13 +45,16 @@ export function passive(r: V2RunState, key: PassiveKey, base = 0) {
   const scale = key !== 'curseDampenPct' && r.curses.length ? Math.max(0, 1 - passive(r, 'curseDampenPct')) : 1;
   for (const s of all)
     for (const rule of s.rules)
-      if (rule.when.kind === 'always')
+      if ((rule.phase === 'run_passive' || rule.phase === 'spawn_roll') && rule.when.kind === 'always')
         for (const op of rule.ops)
           if (op.op === 'passive_mod' && op.key === key) {
             const power = s.type === 'curse' ? scale : 1;
             base = op.mode === 'mult' ? base * (1 + (op.delta - 1) * power) : base + op.delta * power;
           }
-  if (key === 'shopDiscountPct') return Math.min(0.2, base);
+  if (key === 'shopDiscountPct') {
+    if (r.narrative.flags.includes('syndicate_voucher')) base += 0.1;
+    return Math.min(0.35, base);
+  }
   if (r.activeRelicRodId === 'bog_witch_reed') {
     if (key === 'startingChum') return base + 2;
     if (key === 'lureSlots') return base - 1;
@@ -62,5 +65,7 @@ export function refreshSlots(r: V2RunState) {
   r.lureSlots = passive(r, 'lureSlots', r.rodId === 'high_roller' ? 6 : 5);
   r.baitSlots = passive(r, 'baitSlots', 3);
   r.crewSlots = passive(r, 'crewSlots', 2);
-  r.iceHoldSlots = Math.min(5, passive(r, 'iceHoldSlots', 4));
+  // Market baits initially expire at shop exit. Ice Packs upgrade the hold for the voyage.
+  for (const buff of r.activeEffects) if (buff.id === 'ice_pack') buff.expires = 'run';
+  r.iceHoldSlots = Math.min(6, passive(r, 'iceHoldSlots', 4));
 }

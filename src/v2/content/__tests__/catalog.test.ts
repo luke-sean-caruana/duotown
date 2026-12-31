@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createBossFightState } from '../../bosses/bosses';
+import { createV2Game, dispatchV2 } from '../../engine';
+import { lure, useBait } from '../../engine/economy';
+import { passive, refreshSlots } from '../../engine/rules';
+import { catchContext, scoreCatch, type CatchInput } from '../../engine/scoring';
 import { FISH_BY_ID, FISH_LIST, RARITY_ORDER } from '../../../data/fish';
 import { LURE_LIST } from '../../../data/lures';
 import { BAIT_LIST, ROD_LIST, TIDE_CHART_LIST } from '../../../data/catalog';
@@ -388,7 +393,7 @@ describe('BAITRO v2 Content Catalog', () => {
         expect(v2, `Missing v1 bait ${v1.id}`).toBeDefined();
         expect(v2.name).toBe(v1.name);
         expect(v2.rarity).toBe(v1.rarity);
-        expect(v2.price).toBe(v1.price);
+        expect(v2.price).toBe(v1.id === 'midas_hook' ? 5 : v1.price);
       }
 
       for (const bait of V2_BAIT_LIST) {
@@ -599,5 +604,92 @@ describe('BAITRO v2 Content Catalog', () => {
       expect(Object.keys(V2_CONTENT.locations)).toHaveLength(8);
       expect(Object.keys(V2_CONTENT.origins)).toHaveLength(4);
     });
+  });
+});
+
+describe('Catalog effects in a voyage', () => {
+  function voyage() {
+    const { state } = dispatchV2(createV2Game(), { type: 'run.start', seed: 491, rodId: 'bamboo' });
+    const session = state.session!;
+    const input: CatchInput = {
+      run: session.run,
+      profile: state.profile,
+      species: getFish('bass'),
+      weightKg: 1,
+      edition: 'standard',
+      performance: { castTier: 1, perfectHook: false, sweetStreak: 0, spotBonus: false },
+    };
+    return { session, input, run: session.run };
+  }
+
+  it('offers an aquarium multiplier for every trait', () => {
+    const traits = V2_FISH_LIST.flatMap(({ aquariumBuff: buff }) =>
+      buff.kind === 'trait_mult' ? [buff.trait] : [],
+    );
+    expect(new Set(traits)).toEqual(VALID_TRAITS);
+  });
+
+  it('keeps Ice Pack slots after the Guild Voucher expires and caps the hold at six', () => {
+    const { session, run } = voyage();
+    run.baits = ['guild_voucher', 'ice_pack'];
+    useBait(session, 0, () => 0);
+    useBait(session, 0, () => 0);
+    expect(passive(run, 'marketPriceMult', 1)).toBe(1.25);
+    run.activeEffects = run.activeEffects.filter((buff) => buff.expires !== 'shop');
+    refreshSlots(run);
+    expect(passive(run, 'marketPriceMult', 1)).toBe(1);
+    expect(run.iceHoldSlots).toBe(5);
+    run.baits = ['ice_pack', 'ice_pack'];
+    useBait(session, 0, () => 0);
+    useBait(session, 0, () => 0);
+    expect(run.iceHoldSlots).toBe(6);
+  });
+
+  it('counts copied Lucky Clover rules and stops at copy cycles', () => {
+    const { input, run } = voyage();
+    run.lures = [lure('a', 'blueprint_jig'), lure('b', 'lucky_clover'), lure('c', 'mirror_spoon')];
+    expect(catchContext(input).luckyPower).toBe(3);
+    run.lures.splice(1, 1);
+    expect(catchContext(input).luckyPower).toBe(0);
+  });
+
+  it('applies the syndicate discount and reserves the clue bonus for Tide 10 bosses', () => {
+    const { input, run } = voyage();
+    run.narrative.flags.push('syndicate_voucher', 'angler_clues_seen');
+    expect(passive(run, 'shopDiscountPct')).toBeCloseTo(0.1);
+    expect(passive(run, 'shopDiscountPct', 0.3)).toBe(0.35);
+    run.tide = 10;
+    const baseline = scoreCatch(input).breakdown.finalMult;
+    run.bossFight = createBossFightState({ bossId: 'last_light', maxResolve: 1000, rng: () => 0.5 });
+    expect(scoreCatch(input).breakdown.finalMult).toBeCloseTo(baseline * 1.2);
+    run.tide = 9;
+    expect(scoreCatch(input).breakdown.finalMult).toBe(baseline);
+  });
+
+  it.each(['fishing_standard', 'fishing_choppy'] as const)('caps only cast one in %s', (kind) => {
+    const { input, run } = voyage();
+    run.activeNodeId = run.chart.nodes.find((node) => node.kind === kind)!.id;
+    run.targetScore = 12;
+    run.maxCasts = 4;
+    run.castsRemaining = 3;
+    expect(scoreCatch(input).breakdown.cappedPoints).toBe(8);
+    run.castsRemaining--;
+    const second = scoreCatch(input).breakdown;
+    expect(second.cappedPoints).toBe(second.totalPoints);
+  });
+
+  it('echoes only the lure and grants the champion reward once', () => {
+    const { input, run } = voyage();
+    const spoon = lure('spoon', 'rusty_spoon', 'polychrome');
+    spoon.corrupted = true;
+    spoon.sockets.push('hook_cursed_claw', 'coat_ichor');
+    run.lures = [spoon, lure('echo', 'echo_lure')];
+    const { breakdown, effects } = scoreCatch({ ...input, isChampion: true });
+    expect(breakdown.steps.filter((step) => step.sourceId === 'rusty_spoon')).toHaveLength(2);
+    expect(breakdown.steps.filter((step) => step.sourceId === 'spoon').map((step) => step.multFactor))
+      .toEqual([1.4, 1.35]);
+    expect(effects.filter((op) => op.op === 'dread_add').map((op) => op.value)).toEqual([3, 3]);
+    expect(breakdown.pearlsEarned).toBe(1);
+    expect(breakdown.finalMult).toBeCloseTo(scoreCatch(input).breakdown.finalMult * 1.35);
   });
 });

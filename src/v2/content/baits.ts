@@ -94,15 +94,15 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     id: 'midas_hook',
     name: 'Midas Hook',
     rarity: 'uncommon',
-    price: 4,
+    price: 5,
     targetable: 'instant',
-    shortDesc: 'Doubles your money (max +$15)',
+    shortDesc: 'Gain $10',
     rules: [
       {
         id: 'midas_hook_cash',
         phase: 'run_passive',
         when: { kind: 'always' },
-        ops: [{ op: 'money_add', value: { base: 0, per: 'money', factor: 1, floor: 0, cap: 15 } }],
+        ops: [{ op: 'money_add', value: 10 }],
       },
     ],
   },
@@ -331,7 +331,7 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'common',
     price: 3,
     targetable: 'blind',
-    shortDesc: '-20% fish speed and -50% drain for the whole blind',
+    shortDesc: '-25% progress drain while reeling',
     rules: [
       {
         id: 'calm_oil_phys',
@@ -363,14 +363,14 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'uncommon',
     price: 4,
     targetable: 'market',
-    shortDesc: '+40% Fish Market prices this visit and +$3 rebate',
+    shortDesc: '+25% Fish Market prices this visit and +$3 rebate',
     rules: [
       {
         id: 'guild_voucher_market',
-        phase: 'market_eval',
+        phase: 'run_passive',
         when: { kind: 'always' },
         ops: [
-          { op: 'passive_mod', key: 'marketPriceMult', delta: 0.4 },
+          { op: 'passive_mod', key: 'marketPriceMult', delta: 0.25 },
           { op: 'money_add', value: 3 },
         ],
       },
@@ -401,16 +401,13 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'common',
     price: 3,
     targetable: 'market',
-    shortDesc: 'Chills your Ice Hold for +25% Fish Market payout and +1 Hold slot this tide',
+    shortDesc: '+1 Ice Hold slot (max 6) for the rest of the voyage',
     rules: [
       {
-        id: 'ice_pack_market',
-        phase: 'market_eval',
+        id: 'ice_pack_hold',
+        phase: 'run_passive',
         when: { kind: 'always' },
-        ops: [
-          { op: 'passive_mod', key: 'marketPriceMult', delta: 0.25 },
-          { op: 'passive_mod', key: 'iceHoldSlots', delta: 1 },
-        ],
+        ops: [{ op: 'passive_mod', key: 'iceHoldSlots', delta: 1 }],
       },
     ],
   },
@@ -420,14 +417,14 @@ export const V2_BAIT_BY_ID: Record<V2BaitId, V2BaitDef> = {
     rarity: 'uncommon',
     price: 4,
     targetable: 'market',
-    shortDesc: 'Converts Chum into $3 each (max $12) and grants a random Bench bait',
+    shortDesc: 'Converts Chum into $4 each (max $12) and grants a random Bench bait',
     rules: [
       {
         id: 'fillet_knife_convert',
         phase: 'market_eval',
         when: { kind: 'always' },
         ops: [
-          { op: 'convert_to', from: 'chum', to: 'money', ratio: 3, cap: 12 },
+          { op: 'convert_to', from: 'chum', to: 'money', ratio: 4, cap: 12 },
           { op: 'grant_bait', pool: 'bench' },
         ],
       },
