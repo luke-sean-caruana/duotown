@@ -295,38 +295,6 @@ export function PondCanvasV2({
           ctx.stroke();
           ctx.restore();
         }
-
-        // Bite splash indicator
-        if (stage.kind === 'bite' && bobber) {
-          const bx = Math.round(bobber.x * w);
-          const by = Math.round(Math.max(surfaceY + 4, bobber.y * h));
-          ctx.save();
-          ctx.fillStyle = '#fff3bb';
-          for (let i = 0; i < 8; i++) {
-            const a = (i * Math.PI) / 4 + (reducedMotion ? 0 : t * 4);
-            const r = reducedMotion ? 10 : 8 + (Math.floor(t * 16) % 5);
-            ctx.fillRect(Math.round(bx + Math.cos(a) * r), Math.round(by + Math.sin(a) * r * 0.6), 2, 2);
-          }
-          ctx.restore();
-        }
-
-        // Idle cast reticle (lights up teal with +20 snout lock)
-        if (stage.kind === 'idle' && cur.canCast && hoverPos) {
-          const hx = Math.round(hoverPos.x * w);
-          const hy = Math.round(Math.max(surfaceY + 4, hoverPos.y * h));
-          ctx.save();
-          ctx.fillStyle = hoverSnoutLock ? '#7ef9e8' : '#f0b824';
-          ctx.fillRect(hx - 7, hy, 4, 1);
-          ctx.fillRect(hx + 4, hy, 4, 1);
-          ctx.fillRect(hx, hy - 7, 1, 4);
-          ctx.fillRect(hx, hy + 4, 1, 4);
-          if (hoverSnoutLock) {
-            ctx.strokeStyle = '#7ef9e8';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(hx - 5, hy - 5, 11, 11);
-          }
-          ctx.restore();
-        }
       }
 
       rafId = window.requestAnimationFrame(draw);

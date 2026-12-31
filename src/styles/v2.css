@@ -37,13 +37,13 @@
   --v2-sidebar-w: clamp(228px, 16.5rem, 290px);
   --v2-chart-footer-h: 5.5rem;
   --v2-reelbar-h: 6.4rem;
-  --v2-tray-h: 5.75rem;
+  --v2-tray-h: 6.35rem;
 }
 
 @media (max-height: 720px) {
   :root {
     --v2-reelbar-h: 5.7rem;
-    --v2-tray-h: 5.3rem;
+    --v2-tray-h: 5.95rem;
   }
 
   .v2-sidebar {
@@ -913,17 +913,17 @@
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  max-width: 5.8rem;
-  min-height: 3.65rem;
-  padding: 0.14rem 0.12rem;
+  max-width: 6.2rem;
+  min-height: 4.15rem;
+  padding: 0.18rem 0.14rem;
   background: var(--v2-panel-deep);
   border: 0;
   color: var(--v2-ink-main);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.04rem;
+  justify-content: center;
+  gap: 0.12rem;
   cursor: pointer;
   overflow: hidden;
 }
