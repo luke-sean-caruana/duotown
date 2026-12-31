@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { HeatLevel, MiniBossId, V2BossRuleId } from '../../types/ids';
 import type { V2ReelConfig, V2ReelState } from '../../types/state';
 import { createDefaultPhysicsMod } from '../../core/modifiers';
+import { getFish } from '../../content/registry';
+import { createV2Game, dispatchV2 } from '../../engine';
+import { buff, spawnPond } from '../../engine/fishing';
+import { passive } from '../../engine/rules';
+import { makeLocalRng } from '../../core/rng';
 import {
   PARRY_WHIFF_LOCKOUT,
   PUMP_HEAT,
@@ -30,6 +35,7 @@ import {
   getBossTaunt,
   getEffectiveBossPhysicsMod,
   getHeatModifiers,
+  getMiniBossPhaseSpecs,
   scaleTargetScoreByHeat,
 } from '../bosses';
 
@@ -238,6 +244,14 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
   });
 
   it('supports mini-boss encounters, Heat 8 extra breakbars, weak points, and dynamic taunt events', () => {
+    const heat8Boss = createBossFightState({
+      bossId: 'snag',
+      maxResolve: 1000,
+      heat: 8,
+      rng: MID,
+    });
+    expect(heat8Boss.breakbarThresholds).toEqual([180, 350, 700]); // Heat 8 prepended an extra breakbar
+
     const miniFight = createBossFightState({
       bossId: 'snag',
       miniBossId: 'mb_tollbooth_crab',
@@ -245,7 +259,7 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
       heat: 8,
       rng: MID,
     });
-    expect(miniFight.breakbarThresholds.length).toBe(3); // Heat 8 prepended an extra breakbar
+    expect(miniFight.breakbarThresholds).toEqual([500]); // Mini-boss stays isolated to its own 2-phase breakbar
     expect(
       checkWeakPointHit(MINI_BOSS_BY_ID.mb_tollbooth_crab.weakPoint, {
         family: 'crustacean',
@@ -265,6 +279,407 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
     expect(snapped.durabilityLostThisFight).toBe(15);
     expect(snapped.taxPaidThisBlind).toBe(1);
     expect(snapped.lastTaunt).toBe(getBossTaunt('snag', 'line_snap', MID));
+  });
+});
+
+describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing wiring', () => {
+  it('preserves phase alignment when Heat 8/9 adds an extra breakbar', () => {
+    let fight = createBossFightState({
+      bossId: 'ledger_audit',
+      maxResolve: 1000,
+      heat: 9, // phaseThresholdShift = 0.05 -> phase starts at 230, 530, 770; extra bar at 180
+      decreeFamily: 'pelagic',
+      rng: MID,
+    });
+    expect(fight.breakbarThresholds).toEqual([180, 230, 530, 770]);
+
+    // Moderate hit reaches only the Heat 8 bonus breakbar (180 < Phase 2 start 230): must stay in Phase 1
+    const hit1 = evaluateBossCatchHit(fight, {
+      currentScore: 0,
+      rawPoints: 250,
+      fish: { family: 'pelagic', traits: [], rarity: 'rare', weightKg: 4, edition: 'standard' },
+      heat: 9,
+      rng: MID,
+    });
+    expect(hit1.hitBreakbar).toBe(true);
+    expect(hit1.phaseChanged).toBe(false);
+    expect(hit1.cappedPoints).toBe(180);
+    expect(hit1.tauntTrigger).toBe('breakbar_hit');
+    expect(hit1.nextFight.currentPhaseIndex).toBe(0);
+    expect(getActiveBossPhaseSpec(hit1.nextFight).name).toBe('Opening Docket');
+
+    // Second moderate hit crosses 230 -> cleanly enters Phase 2 (Margin Call)
+    const hit2 = evaluateBossCatchHit(hit1.nextFight, {
+      currentScore: 180,
+      rawPoints: 250,
+      fish: { family: 'pelagic', traits: [], rarity: 'rare', weightKg: 4, edition: 'standard' },
+      heat: 9,
+      rng: MID,
+    });
+    expect(hit2.hitBreakbar).toBe(true);
+    expect(hit2.phaseChanged).toBe(true);
+    expect(hit2.cappedPoints).toBe(50);
+    expect(hit2.nextFight.currentPhaseIndex).toBe(1);
+    expect(getActiveBossPhaseSpec(hit2.nextFight).name).toBe('Margin Call');
+  });
+
+  it('keeps Heat 8/9 boss fights winnable on 4-cast High Roller and 3-cast Famine via 2-bar spillover', () => {
+    // 4-cast High Roller vs Heat 9 ledger_audit (4 breakbars: [180, 230, 530, 770])
+    let vaneFight = createBossFightState({
+      bossId: 'ledger_audit',
+      maxResolve: 1000,
+      heat: 9,
+      decreeFamily: 'pelagic',
+      rng: MID,
+    });
+    let score = 0;
+    const weakFish = {
+      family: 'pelagic' as const,
+      traits: [] as [],
+      rarity: 'legendary' as const,
+      weightKg: 20,
+      edition: 'polychrome' as const,
+    };
+
+    // Cast 1: massive hit crosses at most 2 breakbars (180 & 230), never skipping bar 3 (530)
+    const c1 = evaluateBossCatchHit(vaneFight, {
+      currentScore: score,
+      rawPoints: 5000,
+      fish: weakFish,
+      heat: 9,
+      rng: MID,
+    });
+    expect(c1.cappedPoints).toBe(230);
+    expect(c1.nextFight.activeBreakbarIndex).toBe(2);
+    expect(c1.nextFight.currentPhaseIndex).toBe(1);
+    score += c1.cappedPoints;
+    vaneFight = c1.nextFight;
+
+    // Cast 2: crosses 530 and 770
+    const c2 = evaluateBossCatchHit(vaneFight, {
+      currentScore: score,
+      rawPoints: 2000,
+      fish: weakFish,
+      heat: 9,
+      rng: MID,
+    });
+    expect(c2.cappedPoints).toBe(540);
+    expect(c2.nextFight.activeBreakbarIndex).toBe(4);
+    expect(c2.nextFight.currentPhaseIndex).toBe(3);
+    score += c2.cappedPoints;
+    vaneFight = c2.nextFight;
+
+    // Cast 3: finishes resolve (within 4 casts!)
+    const c3 = evaluateBossCatchHit(vaneFight, {
+      currentScore: score,
+      rawPoints: 400,
+      fish: weakFish,
+      heat: 9,
+      rng: MID,
+    });
+    score += c3.cappedPoints;
+    expect(score).toBeGreaterThanOrEqual(1000);
+
+    // 3-cast High Roller vs Heat 8 Famine (-1 cast -> 3 casts total, 3 breakbars: [180, 350, 700])
+    let famineFight = createBossFightState({
+      bossId: 'famine',
+      maxResolve: 1000,
+      heat: 8,
+      rng: MID,
+    });
+    expect(famineFight.breakbarThresholds).toEqual([180, 350, 700]);
+    let fScore = 0;
+    const heavyFish = {
+      family: 'pelagic' as const,
+      traits: ['schooling' as const],
+      rarity: 'rare' as const,
+      weightKg: 15,
+      edition: 'standard' as const,
+    };
+    for (let cast = 0; cast < 3; cast++) {
+      const hit = evaluateBossCatchHit(famineFight, {
+        currentScore: fScore,
+        rawPoints: 700,
+        fish: heavyFish,
+        heat: 8,
+        rng: MID,
+      });
+      fScore += hit.cappedPoints;
+      famineFight = hit.nextFight;
+    }
+    expect(fScore).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('defines rust_hook lineWearMult with mode: mult and stacks multiplicatively', () => {
+    const wearRule = V2_BOSS_BY_ID.rust_hook.rules.find((r) => r.id === 'boss_rust_hook_wear');
+    expect(wearRule).toBeDefined();
+    expect(wearRule!.ops).toEqual([{ op: 'passive_mod', key: 'lineWearMult', delta: 1.25, mode: 'mult' }]);
+
+    const started = dispatchV2(createV2Game(), { type: 'run.start', seed: 12, rodId: 'bamboo' });
+    const run = started.state.session!.run;
+    run.bossFight = createBossFightState({ bossId: 'rust_hook', maxResolve: 1000, rng: MID });
+    expect(passive(run, 'lineWearMult', 1)).toBeCloseTo(1.25, 5);
+    // Combined with a 0.75x line wear relic -> 0.75 * 1.25 = 0.9375 (not 0.75 + 0.25 = 1.0)
+    run.relics.push('rel_salted_hull');
+    expect(passive(run, 'lineWearMult', 1)).toBeCloseTo(0.9375, 5);
+  });
+
+  it('isolates mini-bosses from Tide 9-10 rival phase-2 physics and Dread escalation', () => {
+    const clerk = createBossFightState({
+      bossId: 'ledger_audit',
+      miniBossId: 'mb_ledger_clerk',
+      maxResolve: 1000,
+      heat: 0,
+      rng: MID,
+    });
+    const clerkPhases = getMiniBossPhaseSpecs(MINI_BOSS_BY_ID.mb_ledger_clerk);
+    expect(getActiveBossPhaseSpec(clerk).name).toBe(clerkPhases[0].name);
+    expect(getActiveBossPhaseSpec(clerk).name).not.toBe('Opening Docket');
+
+    const clerkP2 = evaluateBossCatchHit(clerk, {
+      currentScore: 0,
+      rawPoints: 600,
+      fish: { family: 'pelagic', traits: [], rarity: 'rare', weightKg: 4, edition: 'foil' },
+      heat: 0,
+      rng: MID,
+    }).nextFight;
+    expect(clerkP2.currentPhaseIndex).toBe(1);
+    expect(getActiveBossPhaseSpec(clerkP2).name).toBe('Ledger Clerk Surge');
+    expect(getActiveBossPhaseSpec(clerkP2).name).not.toBe('Margin Call');
+    // Uses its own crisp Act-2 escalation rather than Vane's Margin Call speed/drain/slip
+    expect(getEffectiveBossPhysicsMod(clerkP2, 0).speedMult).toBeCloseTo(1.06, 5);
+    expect(getEffectiveBossPhysicsMod(clerkP2, 0).wrongPumpSlipMult).toBeCloseTo(1.2, 5);
+
+    // Siren Trio (Act 3 mini-boss paired with last_light) must NOT inherit First Wick/Wax & Salt physics or +4 Dread/catch
+    const siren = createBossFightState({
+      bossId: 'last_light',
+      miniBossId: 'mb_siren_trio',
+      maxResolve: 1000,
+      heat: 0,
+      rng: MID,
+    });
+    const sirenP1Mod = getEffectiveBossPhysicsMod(siren, 0);
+    expect(sirenP1Mod.undertowDrainAdd).toBe(0);
+    expect(sirenP1Mod.speedMult).toBeCloseTo(1.15, 5);
+
+    const sirenP2 = evaluateBossCatchHit(siren, {
+      currentScore: 0,
+      rawPoints: 600,
+      fish: { family: 'pelagic', traits: ['tidal'], rarity: 'rare', weightKg: 4, edition: 'standard' },
+      heat: 0,
+      rng: MID,
+    }).nextFight;
+    const sirenP2Mod = getEffectiveBossPhysicsMod(sirenP2, 0);
+    expect(getActiveBossPhaseSpec(sirenP2).name).toBe('Siren Trio Surge');
+    expect(sirenP2Mod.ghostFlickerAmp).toBe(0);
+    expect(sirenP2Mod.speedMult).toBeCloseTo(1.15 * 1.08, 5);
+
+    // Live catch against Siren Trio via fishing engine must NOT add +4 Dread from last_light
+    const g = dispatchV2(createV2Game(), { type: 'run.start', seed: 77, rodId: 'bamboo' }).state;
+    const node = g.session!.run.chart.nodes[0];
+    const entered = dispatchV2(g, { type: 'chart.enter_node', nodeId: node.id }).state;
+    entered.session!.run.bossFight = siren;
+    entered.session!.run.narrative.dread = 10;
+    const cast = dispatchV2(entered, {
+      type: 'fishing.start_cast',
+      tier: 1,
+      bobberX: 0.5,
+      bobberY: 0.5,
+      spotBonus: false,
+      headSweetSpot: false,
+    }).state;
+    const bite = dispatchV2(cast, { type: 'fishing.tick_wait', dtMs: 4000 }).state;
+    if (bite.session!.phase.kind === 'fishing' && bite.session!.phase.stage.kind === 'bite') {
+      bite.session!.phase.stage.tx.castFish!.aberrant = false;
+    }
+    const reeling = dispatchV2(bite, { type: 'fishing.hook_bite' }).state;
+    if (reeling.session!.phase.kind === 'fishing' && reeling.session!.phase.stage.kind === 'reeling') {
+      reeling.session!.phase.stage.reel.progress = 99.5;
+      reeling.session!.phase.stage.reel.fishDir = 1;
+      reeling.session!.phase.stage.reel.elapsed = 2;
+    }
+    const caught = dispatchV2(reeling, {
+      type: 'fishing.tick_reel',
+      dtSec: 0.05,
+      pull: -1,
+      depthInput: 0,
+      brakeHeld: false,
+      parryPressed: false,
+      pumpPressed: true,
+    });
+    expect(caught.ok).toBe(true);
+    expect(caught.state.session!.phase).toMatchObject({ kind: 'fishing', stage: { kind: 'reveal' } });
+    expect(caught.state.session!.run.narrative.dread).toBe(10);
+  });
+
+  it('tracks Baron Tentacle toll (taxPaidThisBlind), grudgeActive taunts, Champions, rod stats, leviathan_swarm, holdToPump, and abyssal_angler reward', () => {
+    // 1. Grudge taunt fires on subsequent catches after grudgeActive is set
+    const grudged = applyBossFightEvent(
+      createBossFightState({ bossId: 'snag', maxResolve: 1000, rng: MID }),
+      'line_snap',
+      { rng: MID },
+    );
+    expect(grudged.grudgeActive).toBe(true);
+    const afterGrudgeHit = evaluateBossCatchHit(grudged, {
+      currentScore: 0,
+      rawPoints: 50,
+      fish: { family: 'deepwater', traits: [], rarity: 'common', weightKg: 2, edition: 'standard' },
+      rng: MID,
+    });
+    expect(afterGrudgeHit.tauntTrigger).toBe('player_ahead');
+    expect(afterGrudgeHit.taunt).toBe(getBossTaunt('snag', 'player_ahead', MID));
+
+    // 2. Baron Tentacle toll tracking + Champion boost + holdToPump forwarding + rod sweetZoneBonus
+    const g = dispatchV2(createV2Game(), { type: 'run.start', seed: 91, rodId: 'bamboo' }).state;
+    const node = g.session!.run.chart.nodes[0];
+    const entered = dispatchV2(g, { type: 'chart.enter_node', nodeId: node.id }).state;
+    entered.session!.run.money = 10;
+    entered.session!.run.bossFight = createBossFightState({ bossId: 'kraken_tax', maxResolve: 5000, rng: MID });
+    const cast = dispatchV2(entered, {
+      type: 'fishing.start_cast',
+      tier: 1,
+      bobberX: 0.5,
+      bobberY: 0.5,
+      spotBonus: false,
+      headSweetSpot: false,
+    }).state;
+    const bite = dispatchV2(cast, { type: 'fishing.tick_wait', dtMs: 4000 }).state;
+    let rawWeight = 0;
+    if (bite.session!.phase.kind === 'fishing' && bite.session!.phase.stage.kind === 'bite') {
+      const cf = bite.session!.phase.stage.tx.castFish!;
+      cf.isChampion = true;
+      cf.edition = 'standard';
+      cf.weightKg = 10;
+      rawWeight = cf.weightKg;
+    }
+    const reeling = dispatchV2(bite, { type: 'fishing.hook_bite' }).state;
+    expect(reeling.session!.phase.kind).toBe('fishing');
+    if (reeling.session!.phase.kind === 'fishing' && reeling.session!.phase.stage.kind === 'reeling') {
+      // Bamboo rod sweetZoneBonus (+0.02) is honored
+      expect(reeling.session!.phase.stage.config.sweetZoneBonus).toBeCloseTo(0.02, 5);
+      // Forward holdToPump: true on wrong pull -> 0 wrongPumps
+      reeling.session!.phase.stage.reel.elapsed = 2;
+      reeling.session!.phase.stage.reel.progress = 50;
+      const wrongDir = reeling.session!.phase.stage.reel.fishDir;
+      const heldTick = dispatchV2(reeling, {
+        type: 'fishing.tick_reel',
+        dtSec: 0.05,
+        pull: wrongDir,
+        depthInput: 0,
+        brakeHeld: false,
+        parryPressed: false,
+        pumpPressed: true,
+        holdToPump: true,
+      });
+      expect(heldTick.ok).toBe(true);
+      if (heldTick.state.session!.phase.kind === 'fishing' && heldTick.state.session!.phase.stage.kind === 'reeling') {
+        expect(heldTick.state.session!.phase.stage.reel.wrongPumps).toBe(0);
+      }
+
+      // Finish champion catch (stage 2 of 2)
+      reeling.session!.phase.stage.reel.stageIndex = reeling.session!.phase.stage.reel.totalStages - 1;
+      reeling.session!.phase.stage.reel.progress = 99.5;
+      reeling.session!.phase.stage.reel.fishDir = 1;
+    }
+    const landed = dispatchV2(reeling, {
+      type: 'fishing.tick_reel',
+      dtSec: 0.05,
+      pull: -1,
+      depthInput: 0,
+      brakeHeld: false,
+      parryPressed: false,
+      pumpPressed: true,
+    });
+    expect(landed.ok).toBe(true);
+    expect(landed.state.session!.run.bossFight!.taxPaidThisBlind).toBe(1);
+    expect(
+      landed.events.some(
+        (e) => e.type === 'boss_taunt' && e.text === getBossTaunt('kraken_tax', 'tax_collected', MID),
+      ),
+    ).toBe(true);
+    if (landed.state.session!.phase.kind === 'fishing' && landed.state.session!.phase.stage.kind === 'reveal') {
+      const { caught, breakdown } = landed.state.session!.phase.stage;
+      expect(caught.isChampion).toBe(true);
+      expect(caught.weightKg).toBeCloseTo(rawWeight * 1.35, 2);
+      expect(caught.edition).toBe('foil');
+      expect(caught.pearlsEarned).toBeGreaterThanOrEqual(1);
+      expect(breakdown.pearlsEarned).toBe(caught.pearlsEarned);
+    }
+
+    // 3. leviathan_scent ('leviathan_swarm' tag) boosts Leviathan family spawn odds
+    const swarmGame = dispatchV2(createV2Game(), { type: 'run.start', seed: 5, rodId: 'high_roller' }).state;
+    swarmGame.session!.run.tide = 5;
+    let baseLeviathans = 0;
+    let swarmLeviathans = 0;
+    const rBase = makeLocalRng(101);
+    for (let i = 0; i < 40; i++) {
+      spawnPond(swarmGame.session!, swarmGame.profile, rBase);
+      baseLeviathans += swarmGame.session!.run.pondFish.filter((f) => f.family === 'leviathan').length;
+    }
+    buff(swarmGame.session!.run, 'leviathan_scent');
+    const rSwarm = makeLocalRng(101);
+    for (let i = 0; i < 40; i++) {
+      spawnPond(swarmGame.session!, swarmGame.profile, rSwarm);
+      swarmLeviathans += swarmGame.session!.run.pondFish.filter((f) => f.family === 'leviathan').length;
+    }
+    expect(swarmLeviathans).toBeGreaterThan(baseLeviathans);
+
+    // 4. Defeating abyssal_angler grants +10 Pearls, 'secret_angler_slain' flag, and journal bonus
+    const anglerGame = dispatchV2(createV2Game(), { type: 'run.start', seed: 33, rodId: 'bamboo' }).state;
+    const startNode = anglerGame.session!.run.chart.nodes[0];
+    const inEncounter = dispatchV2(anglerGame, { type: 'chart.enter_node', nodeId: startNode.id }).state;
+    const arun = inEncounter.session!.run;
+    arun.tide = 10;
+    arun.targetScore = 500;
+    arun.roundScore = 450;
+    arun.pearls = 2;
+    arun.bossFight = createBossFightState({ bossId: 'abyssal_angler', maxResolve: 500, rng: MID });
+    const species = getFish('bass');
+    inEncounter.session!.phase = {
+      kind: 'fishing',
+      stage: {
+        kind: 'reveal',
+        caught: {
+          uid: 'angler-finisher',
+          speciesId: species.id,
+          name: species.name,
+          family: species.family,
+          traits: [...species.traits],
+          rarity: species.rarity,
+          edition: 'standard',
+          weightKg: 3,
+          percentile: 50,
+          starRank: 1,
+          aberrant: false,
+          isNewSpecies: true,
+          isNewWeightRecord: true,
+          isNewScoreRecord: true,
+          scoreValue: 100,
+          moneyEarned: 0,
+          pearlsEarned: 0,
+          caughtAtTide: 10,
+        },
+        breakdown: {
+          steps: [],
+          finalScore: 100,
+          finalMult: 1,
+          totalPoints: 100,
+          cappedPoints: 100,
+          moneyEarned: 0,
+          pearlsEarned: 0,
+          combos: [],
+          updatedLures: arun.lures,
+          armorBlockedPct: 0,
+          weakPointHit: false,
+        },
+      },
+    };
+    const collected = dispatchV2(inEncounter, { type: 'catch.collect' });
+    expect(collected.ok).toBe(true);
+    expect(collected.state.profile.seenMechanics).toContain('secret_angler_slain');
+    expect(collected.state.session!.run.narrative.log.some((e) => e.id === 'secret_angler_slain')).toBe(true);
+    // 2 starting pearls + 10 secret angler bonus + node pearlReward (1)
+    expect(collected.state.session!.run.pearls).toBe(2 + 10 + (startNode.pearlReward ?? 0));
   });
 });
 

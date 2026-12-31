@@ -1,3 +1,4 @@
+import { ROD_BY_ID } from '../../data/catalog';
 import { FISH_BY_ID as V1_FISH, RARITY_ORDER } from '../../data/fish';
 import { pickWeighted, rollEdition, computeStarRank } from '../../game/gacha';
 import { getPassiveGearEffects } from '../../expansion/bossUnlocks';
@@ -57,13 +58,18 @@ export function buff(r: V2RunState, id: V2BaitId) {
 }
 function speciesRoll(r: V2RunState, p: V2MetaProfile, rng: () => number, luck = 0, target?: V2FishId) {
   const loc = getLocation(r.chart.selectedLocationId);
+  const leviathanSwarm = sources(r).some((src) =>
+    src.rules.some((rule) => rule.tags?.includes('leviathan_swarm')),
+  );
   luck +=
     passive(r, 'rarityLuck') +
     computeV2MetaCharmBonuses(p).rarityLuck +
     tankBonuses(r, p).a.rarityLuck +
-    (r.rodId === 'gacha_angler' ? 0.2 : 0);
+    (ROD_BY_ID[r.rodId]?.rarityLuckBonus ?? 0);
   const pool = V2_FISH_LIST.filter(
-    (f) => f.minTide <= r.tide && (!active(r, 'bloodworm') || RARITY_ORDER.indexOf(f.rarity) >= 2),
+    (f) =>
+      (f.minTide <= r.tide || (leviathanSwarm && f.family === 'leviathan' && f.minTide <= r.tide + 2)) &&
+      (!active(r, 'bloodworm') || RARITY_ORDER.indexOf(f.rarity) >= 2),
   );
   return pickWeighted(
     pool,
@@ -73,10 +79,12 @@ function speciesRoll(r: V2RunState, p: V2MetaProfile, rng: () => number, luck = 
         loc.favoredFamilies.includes(f.family) ||
         (active(r, 'wind_shrimp') && f.family === 'pelagic') ||
         (active(r, 'wisp_nectar') && f.family === 'phantom');
+      const swarmMult = leviathanSwarm && f.family === 'leviathan' ? 4 : 1;
       return (
         f.dropWeight *
         (target === f.id ? 3 : 1) *
         (favored ? 2 : 1) *
+        swarmMult *
         (rank >= 2 ? Math.max(0.1, 1 + luck) : 1) *
         Math.pow(Math.min(0.82, 0.35 + r.tide * 0.048), rank)
       );
@@ -183,9 +191,14 @@ function land(
   const r = s.run,
     { tx, reel } = st,
     fish = tx.castFish!,
-    { species: f, weightKg } = fish;
+    { species: f } = fish;
+  const isChampion = Boolean(fish.isChampion);
+  const weightKg = isChampion ? Math.round(fish.weightKg * 1.35 * 100) / 100 : fish.weightKg;
+  const baseEdition = isChampion && fish.edition === 'standard' ? 'foil' : fish.edition;
   const result = scoreCatch({
     ...fish,
+    weightKg,
+    edition: baseEdition,
     run: r,
     profile: p,
     performance: {
@@ -200,9 +213,31 @@ function land(
     rng,
   });
   const { breakdown: b, hit, traits, edition } = result;
+  if (isChampion) {
+    b.pearlsEarned += 1;
+    b.steps.push({
+      sourceType: 'skill',
+      sourceId: 'champion',
+      label: 'Champion Bonus',
+      pearlDelta: 1,
+      runningScore: b.finalScore,
+      runningMult: b.finalMult,
+    });
+  }
   if (hit) {
     r.bossFight = hit.nextFight;
     if (hit.taunt) events.push({ type: 'boss_taunt', text: hit.taunt });
+    const taxPaid = b.steps.reduce(
+      (sum, step) =>
+        sum + (step.sourceType === 'boss' && (step.moneyDelta ?? 0) < 0 ? Math.abs(step.moneyDelta!) : 0),
+      0,
+    );
+    if (taxPaid > 0) {
+      const prevTaunt = r.bossFight.lastTaunt;
+      const taxed = applyBossFightEvent(r.bossFight, 'tax_collected', { taxPaid, rng });
+      r.bossFight = hit.taunt ? { ...taxed, lastTaunt: prevTaunt } : taxed;
+      if (taxed.lastTaunt) events.push({ type: 'boss_taunt', text: taxed.lastTaunt });
+    }
   }
   const prev = p.v2Collection[f.id],
     count = (prev?.caughtCount ?? 0) + 1;
@@ -225,10 +260,28 @@ function land(
     moneyEarned: b.moneyEarned,
     pearlsEarned: b.pearlsEarned,
     caughtAtTide: r.tide,
+    ...(isChampion ? { isChampion: true } : {}),
   };
   r.lures = b.updatedLures;
   if (fish.aberrant) dread(r, 3);
-  for (const op of result.effects) applyEffect(r, op, rng);
+  // Isolate mini-bosses from Tide 9-10 story-boss post-catch Dread escalation (e.g. last_light +4 Dread).
+  const effects = [...result.effects];
+  if (r.bossFight?.miniBossId && V2_BOSS_BY_ID[r.bossFight.bossId].isStoryFinal) {
+    for (const rule of V2_BOSS_BY_ID[r.bossFight.bossId].rules) {
+      if (rule.phase !== 'post_catch') continue;
+      for (const bossOp of rule.ops) {
+        if (bossOp.op !== 'dread_add') continue;
+        for (let i = effects.length - 1; i >= 0; i--) {
+          const eff = effects[i];
+          if (eff.op === 'dread_add' && eff.value === bossOp.value) {
+            effects.splice(i, 1);
+            break;
+          }
+        }
+      }
+    }
+  }
+  for (const op of effects) applyEffect(r, op, rng);
   expire(r);
   s.phase = { kind: 'fishing', stage: { kind: 'reveal', caught, breakdown: b } };
   events.push({ type: 'sfx', cue: 'catch' });
@@ -267,6 +320,28 @@ export function collect(r: V2RunState, p: V2MetaProfile, stage: Extract<FishingS
   r.money += b.moneyEarned;
   r.totalMoneyEarned += Math.max(0, b.moneyEarned);
   r.pearls += b.pearlsEarned;
+  if (
+    r.bossFight &&
+    !r.bossFight.miniBossId &&
+    r.bossFight.bossId === 'abyssal_angler' &&
+    r.roundScore >= r.targetScore &&
+    !r.narrative.log.some((entry) => entry.id === 'secret_angler_slain')
+  ) {
+    r.pearls += 10;
+    if (!p.seenMechanics.includes('secret_angler_slain')) {
+      p.seenMechanics.push('secret_angler_slain');
+    }
+    r.narrative.log.push({
+      id: 'secret_angler_slain',
+      tide: r.tide,
+      trigger: 'secret_angler_slain',
+      clearText: `Tide ${r.tide}. Shattered the False Sun of the Angler Below and claimed 10 abyssal pearls.`,
+      dreadText: `Tide ${r.tide}. The False Sun went dark in my hands. Ten pearls still hum with its lantern-heat.`,
+      marginalia: 'You pulled up what kept the trench asleep.',
+      recordedAtDread: r.narrative.dread,
+    });
+    r.narrative.unreadLogCount++;
+  }
   const i = r.pondFish.findIndex((x) => x.speciesId === id);
   if (i >= 0) r.pondFish.splice(i, 1);
 }
@@ -422,8 +497,11 @@ export function fishing(
     });
     const scale = Math.max(0, 1 - passive(r, 'curseDampenPct') - tankBonuses(r, p).curse_dampen);
     const mods = collectPhysicsMods(
-      sources(r).flatMap((x) =>
-        x.type !== 'curse'
+      sources(r).flatMap((x) => {
+        if (b?.miniBossId && x.type === 'boss' && x.id === b.bossId && V2_BOSS_BY_ID[b.bossId].isStoryFinal) {
+          return [];
+        }
+        return x.type !== 'curse'
           ? x.rules
           : x.rules.map((rule) => ({
               ...rule,
@@ -437,8 +515,8 @@ export function fishing(
                 );
                 return { ...op, patch };
               }),
-            })),
-      ),
+            }));
+      }),
       ctx,
     );
     const physicsMod = mergePhysicsMod(
@@ -453,7 +531,7 @@ export function fishing(
       behavior: f.reelBehavior,
       bossRuleId: b?.bossId ?? null,
       sweetZoneBonus:
-        (r.rodId === 'deep_carbon' ? 0.07 : 0) +
+        (ROD_BY_ID[r.rodId]?.sweetZoneBonus ?? 0) +
         computeV2MetaCharmBonuses(p).sweetZoneBonus +
         tankBonuses(r, p).a.sweetZoneBonus,
       turboActive: active(r, 'turbo_reel'),
@@ -491,10 +569,20 @@ export function fishing(
     for (let left = c.dtSec; left > 1e-8 && st.reel.outcome === 'active'; left -= MAX_STEP) {
       const dt = Math.min(left, MAX_STEP);
       time(dt);
+      const firstSubstep = left === c.dtSec;
       st.reel = stepV2Reel(
         st.reel,
         dt,
-        left === c.dtSec ? c : { ...c, pumpPressed: false, parryPressed: false, skillPressed: null },
+        {
+          pull: c.pull,
+          depthInput: c.depthInput,
+          pointerDepthY: c.pointerDepthY,
+          brakeHeld: c.brakeHeld,
+          holdToPump: c.holdToPump,
+          pumpPressed: firstSubstep ? c.pumpPressed : Boolean(c.holdToPump && c.pumpPressed),
+          parryPressed: firstSubstep ? c.parryPressed : false,
+          skillPressed: firstSubstep ? c.skillPressed : null,
+        },
         st.config,
         rng,
       );

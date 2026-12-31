@@ -614,7 +614,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         id: 'boss_rust_hook_wear',
         phase: 'run_passive',
         when: { kind: 'always' },
-        ops: [{ op: 'passive_mod', key: 'lineWearMult', delta: 0.25 }],
+        ops: [{ op: 'passive_mod', key: 'lineWearMult', delta: 1.25, mode: 'mult' }],
       },
     ],
     taunts: {
@@ -1381,10 +1381,69 @@ export function scaleTargetScoreByHeat(baseTarget: number, heat: HeatLevel): num
 // Multi-phase Breakbars, Armor Plates, Weak Points, & Taunt State Machine
 // ---------------------------------------------------------------------------
 
+function getMiniBossPhase2Patch(mini: MiniBossDef): Partial<PhysicsMod> {
+  const startAct = mini.actRange[0];
+  if (startAct <= 1) return { speedMult: 1.05, switchIntervalMult: 0.95 };
+  if (startAct === 2) return { speedMult: 1.06, drainMult: 1.04, switchIntervalMult: 0.94 };
+  if (startAct === 3) return { speedMult: 1.08, drainMult: 1.06, switchIntervalMult: 0.92 };
+  return { speedMult: 1.1, drainMult: 1.08, switchIntervalMult: 0.9 };
+}
+
+export function getMiniBossPhaseSpecs(mini: MiniBossDef): [BossPhaseSpec, BossPhaseSpec] {
+  const phase2Physics = mergePhysicsMod(
+    mergePhysicsMod(createDefaultPhysicsMod(), mini.physicsPatch),
+    getMiniBossPhase2Patch(mini),
+  );
+  return [
+    {
+      phaseIndex: 1,
+      name: mini.title,
+      thresholdRatio: 1.0,
+      desc: mini.shortDesc,
+      physicsPatch: { ...mini.physicsPatch },
+      armorPlates: mini.armorPlates,
+      armorPctPerPlate: mini.armorPctPerPlate,
+      weakPointDesc: mini.weakPoint.desc,
+    },
+    {
+      phaseIndex: 2,
+      name: `${mini.name} Surge`,
+      thresholdRatio: 0.5,
+      desc: `${mini.name} escalates with tighter currents and quicker turns.`,
+      physicsPatch: phase2Physics,
+      armorPlates: mini.armorPlates,
+      armorPctPerPlate: mini.armorPctPerPlate,
+      weakPointDesc: mini.weakPoint.desc,
+    },
+  ];
+}
+
+function getFightPhases(fight: Pick<BossFightState, 'bossId' | 'miniBossId'>): BossPhaseSpec[] {
+  if (fight.miniBossId) return getMiniBossPhaseSpecs(MINI_BOSS_BY_ID[fight.miniBossId]);
+  return V2_BOSS_BY_ID[fight.bossId].phases;
+}
+
+function getPhaseStartThresholds(
+  phases: readonly BossPhaseSpec[],
+  maxResolve: number,
+  heat: HeatLevel,
+): number[] {
+  const shift = getHeatModifiers(heat).phaseThresholdShift;
+  const thresholds: number[] = [];
+  for (let i = 1; i < phases.length; i++) {
+    const shiftedRatio = Math.min(0.95, phases[i].thresholdRatio + shift);
+    const scoreCap = Math.max(1, Math.round((1 - shiftedRatio) * maxResolve));
+    if (thresholds.length === 0 || scoreCap > thresholds[thresholds.length - 1]) {
+      thresholds.push(scoreCap);
+    }
+  }
+  return thresholds;
+}
+
 export function getActiveBossPhaseSpec(fight: BossFightState): BossPhaseSpec {
-  const boss = V2_BOSS_BY_ID[fight.bossId];
-  const idx = Math.max(0, Math.min(boss.phases.length - 1, fight.currentPhaseIndex));
-  return boss.phases[idx];
+  const phases = getFightPhases(fight);
+  const idx = Math.max(0, Math.min(phases.length - 1, fight.currentPhaseIndex));
+  return phases[idx];
 }
 
 export function getEffectiveBossPhysicsMod(
@@ -1394,9 +1453,6 @@ export function getEffectiveBossPhysicsMod(
   let mod = createDefaultPhysicsMod();
   const phase = getActiveBossPhaseSpec(fight);
   mod = mergePhysicsMod(mod, phase.physicsPatch);
-  if (fight.miniBossId) {
-    mod = mergePhysicsMod(mod, MINI_BOSS_BY_ID[fight.miniBossId].physicsPatch);
-  }
   return applyHeatToPhysicsMod(mod, heat);
 }
 
@@ -1429,20 +1485,14 @@ export function createBossFightState(params: {
   const mini = params.miniBossId ? MINI_BOSS_BY_ID[params.miniBossId] : null;
   const maxResolve = Math.max(100, Math.round(params.maxResolve));
 
+  const phases = mini ? getMiniBossPhaseSpecs(mini) : boss.phases;
   // Build cumulative score breakbar thresholds from phases 2..N.
-  const thresholds: number[] = [];
-  for (let i = 1; i < boss.phases.length; i++) {
-    const shiftedRatio = Math.min(0.95, boss.phases[i].thresholdRatio + heatMods.phaseThresholdShift);
-    const scoreCap = Math.max(1, Math.round((1 - shiftedRatio) * maxResolve));
-    if (thresholds.length === 0 || scoreCap > thresholds[thresholds.length - 1]) {
-      thresholds.push(scoreCap);
-    }
-  }
-  if (heatMods.extraBreakbar && thresholds.length > 0 && thresholds[0] > maxResolve * 0.22) {
+  const thresholds = getPhaseStartThresholds(phases, maxResolve, heat);
+  if (!mini && heatMods.extraBreakbar && thresholds.length > 0 && thresholds[0] > maxResolve * 0.22) {
     thresholds.unshift(Math.max(1, Math.round(maxResolve * 0.18)));
   }
 
-  const phase1 = boss.phases[0];
+  const phase1 = phases[0];
   const basePlates = mini ? mini.armorPlates : phase1.armorPlates;
   const needsDecree = params.bossId === 'ledger_audit' || params.miniBossId === 'mb_ledger_clerk';
 
@@ -1522,6 +1572,7 @@ export function evaluateBossCatchHit(
   const heatMods = getHeatModifiers(heat);
   const boss = V2_BOSS_BY_ID[fight.bossId];
   const mini = fight.miniBossId ? MINI_BOSS_BY_ID[fight.miniBossId] : null;
+  const phases = getFightPhases(fight);
   const phaseSpec = getActiveBossPhaseSpec(fight);
 
   const weakRule = mini ? mini.weakPoint : boss.weakPoint;
@@ -1558,36 +1609,83 @@ export function evaluateBossCatchHit(
 
   const activeCap = fight.breakbarThresholds[activeBreakbarIndex];
   if (activeCap !== undefined && params.currentScore + afterArmor >= activeCap) {
-    cappedPoints = Math.max(0, activeCap - params.currentScore);
+    const pointsToFirstBar = Math.max(0, activeCap - params.currentScore);
+    cappedPoints = pointsToFirstBar;
     hitBreakbar = true;
     activeBreakbarIndex += 1;
 
-    if (currentPhaseIndex + 1 < boss.phases.length) {
-      currentPhaseIndex += 1;
-      phaseChanged = true;
-      championSpawnedInPhase = false;
-      const newPhase = boss.phases[currentPhaseIndex];
-      armorPlatesRemaining = (mini ? mini.armorPlates : newPhase.armorPlates) + heatMods.bonusBossArmorPlates;
-      if (fight.bossId === 'ledger_audit' || fight.miniBossId === 'mb_ledger_clerk') {
-        nextDecree = rollDecreeFamily(rng);
+    // Allow an unarmored / weak-point-broken or Heat 8+ extra-breakbar massive overshoot catch
+    // to carry across at most 2 breakbars with 0.5x spillover above the first breakbar.
+    const overflowAboveFirst = afterArmor - pointsToFirstBar;
+    const nextCap = fight.breakbarThresholds[activeBreakbarIndex];
+    const overshootRef = nextCap ?? fight.maxResolve;
+    const canSpillover =
+      overflowAboveFirst > 0 &&
+      params.rawPoints > overshootRef * 1.5 &&
+      (armorPlatesRemaining === 0 || heatMods.extraBreakbar);
+
+    if (canSpillover) {
+      const spilled = Math.round(overflowAboveFirst * 0.5);
+      const candidateScore = activeCap + spilled;
+      if (nextCap !== undefined) {
+        if (candidateScore >= nextCap) {
+          cappedPoints = Math.max(0, nextCap - params.currentScore);
+          activeBreakbarIndex += 1;
+        } else {
+          cappedPoints = Math.max(0, candidateScore - params.currentScore);
+        }
+      } else {
+        cappedPoints = Math.max(0, candidateScore - params.currentScore);
       }
     }
   }
+
+  // Derive target phase from real phase thresholds so extra breakbars or multi-bar spillovers
+  // never shift currentPhaseIndex ahead of or behind phase physics.
+  const newScore = params.currentScore + cappedPoints;
+  const phaseThresholds = getPhaseStartThresholds(phases, fight.maxResolve, heat);
+  let targetPhaseIndex = currentPhaseIndex;
+  for (let i = 0; i < phaseThresholds.length; i++) {
+    if (newScore >= phaseThresholds[i]) {
+      targetPhaseIndex = Math.max(targetPhaseIndex, i + 1);
+    }
+  }
+  targetPhaseIndex = Math.min(phases.length - 1, targetPhaseIndex);
+
+  if (targetPhaseIndex > currentPhaseIndex) {
+    currentPhaseIndex = targetPhaseIndex;
+    phaseChanged = true;
+    championSpawnedInPhase = false;
+    const newPhase = phases[currentPhaseIndex];
+    armorPlatesRemaining = (mini ? mini.armorPlates : newPhase.armorPlates) + heatMods.bonusBossArmorPlates;
+    if (fight.bossId === 'ledger_audit' || fight.miniBossId === 'mb_ledger_clerk') {
+      nextDecree = rollDecreeFamily(rng);
+    }
+  }
+
+  const nextWeakPointCount = fight.weakPointTriggeredCount + (weakPointHit ? 1 : 0);
+  const grudgeActive =
+    fight.grudgeActive ||
+    (brokeArmorPlate && armorPlatesRemaining === 0) ||
+    nextWeakPointCount >= 2;
 
   let tauntTrigger: BossTauntTrigger | null = null;
   let taunt: string | null = null;
   if (phaseChanged) {
     tauntTrigger = 'phase_shift';
-    taunt = getBossTaunt(fight.bossId, 'phase_shift', rng);
+    taunt = mini ? mini.taunts.armor_break : getBossTaunt(fight.bossId, 'phase_shift', rng);
   } else if (hitBreakbar) {
     tauntTrigger = 'breakbar_hit';
-    taunt = getBossTaunt(fight.bossId, 'breakbar_hit', rng);
+    taunt = mini ? mini.taunts.armor_break : getBossTaunt(fight.bossId, 'breakbar_hit', rng);
   } else if (weakPointHit) {
     tauntTrigger = 'weak_point';
     taunt = mini ? mini.taunts.weak_point : getBossTaunt(fight.bossId, 'weak_point', rng);
   } else if (brokeArmorPlate) {
     tauntTrigger = 'armor_break';
     taunt = mini ? mini.taunts.armor_break : getBossTaunt(fight.bossId, 'armor_break', rng);
+  } else if (!mini && (grudgeActive || newScore >= fight.maxResolve * 0.5) && cappedPoints > 0) {
+    tauntTrigger = 'player_ahead';
+    taunt = getBossTaunt(fight.bossId, 'player_ahead', rng);
   }
 
   return {
@@ -1596,8 +1694,9 @@ export function evaluateBossCatchHit(
       currentPhaseIndex,
       activeBreakbarIndex,
       armorPlatesRemaining,
-      weakPointTriggeredCount: fight.weakPointTriggeredCount + (weakPointHit ? 1 : 0),
+      weakPointTriggeredCount: nextWeakPointCount,
       championSpawnedInPhase,
+      grudgeActive,
       currentDecreeFamily: nextDecree,
       lastTaunt: taunt ?? fight.lastTaunt,
     },
