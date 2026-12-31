@@ -1,0 +1,1345 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  CHARM_LIST,
+  EPIC_PITY_LIMIT,
+  GACHA_PULL_COST_1,
+  GACHA_PULL_COST_3,
+  GOLD_PITY_LIMIT,
+} from '../../game/gacha';
+import { ACHIEVEMENT_LIST } from '../../systems/achievements';
+import {
+  FONT_SCALE_OPTIONS,
+  type DisplaySettings,
+  type FontScaleValue,
+} from '../../systems/displaySettings';
+import {
+  formatBindingPair,
+  HOTKEY_DEFS,
+  type HotkeyActionId,
+  type HotkeyMap,
+} from '../../systems/hotkeys';
+import type { AchievementState } from '../../systems/types';
+import type { GachaPullResult } from '../../types/game';
+import type { SoundBus } from '../audio/soundEngine';
+import {
+  V2_AMENDMENT_LIST,
+  V2_FAMILY_LABELS,
+  V2_FISH_BY_ID,
+  V2_FISH_LIST,
+} from '../content/registry';
+import { computeV2MetaCharmBonuses, computeV2ShipboardAuras } from '../engine/index';
+import {
+  MECHANIC_REVEAL_CAPTIONS,
+  MECHANIC_UNLOCK_ORDER,
+} from '../fishing/unlocks';
+import { ENDINGS, ENDING_PRIORITY } from '../narrative/campaign';
+import { buildEntryZeroFromProfile, displayLogEntry } from '../narrative/journal';
+import { DREAD_TIER_NAMES, getNpcBark, NPCS } from '../narrative/npcs';
+import type { AmendmentId, EndingId, V2FishId } from '../types/ids';
+import type {
+  V2ActiveEventState,
+  V2EncounterClearSummary,
+  V2MetaProfile,
+  V2RunState,
+} from '../types/state';
+import type { LibraryTab } from '../types/ui';
+import { V2Sprite } from './V2Sprite';
+
+/* ========================================================================= */
+/* 1. ENCOUNTER CLEAR MODAL                                                  */
+/* ========================================================================= */
+export interface EncounterClearModalProps {
+  run: V2RunState;
+  summary: V2EncounterClearSummary;
+  onPackFish: (uid: string) => void;
+  onGutFish: (uid: string) => void;
+  onReleaseFish: (uid: string) => void;
+  onContinue: () => void;
+}
+
+export function EncounterClearModal({
+  run,
+  summary,
+  onPackFish,
+  onGutFish,
+  onReleaseFish,
+  onContinue,
+}: EncounterClearModalProps) {
+  const holdFull = run.iceHold.length >= run.iceHoldSlots;
+
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-encounter-clear">
+      <div className="v2-panel v2-modal-card">
+        <div className="v2-modal-header">
+          <div>
+            <h2 className="v2-modal-title">{summary.nodeTitle} Cleared</h2>
+            <div className="v2-muted" style={{ fontSize: '0.9rem' }}>
+              Score {summary.achievedScore.toLocaleString()} / {summary.targetScore.toLocaleString()}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+            <span className="v2-gold">
+              +${summary.baseReward + summary.unusedCastBonus}
+            </span>
+            {summary.pearlsEarned > 0 && (
+              <span className="v2-pearl">+{summary.pearlsEarned} Pearls</span>
+            )}
+            {summary.dreadDelta !== 0 && (
+              <span className={summary.dreadDelta > 0 ? 'v2-crimson' : 'v2-teal'}>
+                {summary.dreadDelta > 0 ? `+${summary.dreadDelta}` : summary.dreadDelta} Dread
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="v2-modal-body v2-scroll">
+          <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-ink-muted)' }}>
+            Livewell Haul (Ice Hold {run.iceHold.length}/{run.iceHoldSlots})
+          </div>
+          {run.livewell.length === 0 ? (
+            <div className="v2-well" style={{ padding: '0.6rem', color: 'var(--v2-ink-dim)' }}>
+              All catches have been processed.
+            </div>
+          ) : (
+            run.livewell.map((fish) => (
+              <div key={fish.uid} className="v2-list-row">
+                <div className="v2-list-main">
+                  <V2Sprite id={fish.speciesId} size={28} edition={fish.edition} alt={fish.name} />
+                  <div>
+                    <div className="v2-display" style={{ fontSize: '0.66rem' }}>
+                      {fish.name}
+                    </div>
+                    <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                      {fish.weightKg.toFixed(1)} kg  {V2_FAMILY_LABELS[fish.family]}
+                    </div>
+                  </div>
+                </div>
+                <div className="v2-list-actions">
+                  <button
+                    type="button"
+                    className="v2-btn v2-btn-sm v2-btn-gold"
+                    disabled={holdFull}
+                    onClick={() => onPackFish(fish.uid)}
+                    title="Pack into Ice Hold to sell at the Fish Market"
+                  >
+                    Pack
+                  </button>
+                  <button
+                    type="button"
+                    className="v2-btn v2-btn-sm"
+                    onClick={() => onGutFish(fish.uid)}
+                    title="Gut for bonus Chum on the next blind"
+                  >
+                    Gut
+                  </button>
+                  <button
+                    type="button"
+                    className="v2-btn v2-btn-sm v2-btn-pearl"
+                    onClick={() => onReleaseFish(fish.uid)}
+                    title="Release back to the water for Pearls"
+                  >
+                    Release
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="v2-modal-footer">
+          <button
+            type="button"
+            className="v2-btn v2-btn-primary"
+            onClick={onContinue}
+            data-testid="btn-clear-continue"
+          >
+            Continue
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 2. TANK DRAFT MODAL                                                       */
+/* ========================================================================= */
+export interface TankDraftModalProps {
+  options: V2FishId[];
+  onPick: (speciesId: V2FishId | null) => void;
+}
+
+export function TankDraftModal({ options, onPick }: TankDraftModalProps) {
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-tank-draft">
+      <div className="v2-panel v2-modal-card">
+        <div className="v2-modal-header">
+          <div>
+            <h2 className="v2-modal-title">Shipboard Tank Draft</h2>
+            <div className="v2-muted">
+              Choose one specimen to live in your hull tank and grant its aura for this voyage.
+            </div>
+          </div>
+        </div>
+
+        <div className="v2-modal-body v2-grid-3">
+          {options.map((speciesId) => {
+            const fish = V2_FISH_BY_ID[speciesId];
+            return (
+              <button
+                key={speciesId}
+                type="button"
+                className="v2-choice-btn"
+                style={{ flexDirection: 'column', alignItems: 'flex-start' }}
+                onClick={() => onPick(speciesId)}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <V2Sprite id={speciesId} size={36} alt={fish.name} />
+                  <div>
+                    <div className="v2-display" style={{ fontSize: '0.72rem', color: `var(--rarity-${fish.rarity})` }}>
+                      {fish.name}
+                    </div>
+                    <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                      {V2_FAMILY_LABELS[fish.family]}
+                    </div>
+                  </div>
+                </div>
+                <div className="v2-teal" style={{ fontSize: '0.9rem' }}>
+                  {fish.aquariumBuff.label}
+                </div>
+                <div className="v2-dim" style={{ fontSize: '0.84rem' }}>
+                  {fish.flavor}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="v2-modal-footer">
+          <button type="button" className="v2-btn v2-btn-ghost" onClick={() => onPick(null)}>
+            Skip Draft
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 3. EVENT MODAL V2                                                         */
+/* ========================================================================= */
+export interface EventModalV2Props {
+  event: V2ActiveEventState;
+  onChoose: (choiceId: string) => void;
+  onContinue: () => void;
+}
+
+const BADGE_LABELS: Record<'ORIGIN' | 'DREAD' | 'DEBT' | 'TRUTH', string> = {
+  ORIGIN: 'Origin',
+  DREAD: 'Dread',
+  DEBT: 'Debt',
+  TRUTH: 'Truth',
+};
+
+export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props) {
+  const spriteId = event.spriteId || NPCS[event.speakerNpc].spriteId;
+
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-event-v2">
+      <div className="v2-panel v2-modal-card">
+        <div className="v2-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <V2Sprite id={spriteId} size={44} alt={event.speakerName} />
+            <div>
+              <h2 className="v2-modal-title">{event.title}</h2>
+              <div className="v2-muted">{event.speakerName}</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="v2-modal-body v2-scroll">
+          <div className="v2-well" style={{ padding: '0.65rem 0.75rem', fontSize: '1.02rem' }}>
+            {event.prompt}
+          </div>
+
+          {event.outcomeSummary ? (
+            <div className="v2-well-raised" style={{ padding: '0.65rem 0.75rem', color: 'var(--v2-gold)' }}>
+              {event.outcomeSummary}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              {event.choices.map((choice) => (
+                <button
+                  key={choice.id}
+                  type="button"
+                  className="v2-choice-btn"
+                  disabled={!choice.canAfford}
+                  onClick={() => onChoose(choice.id)}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.16rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <span className="v2-display" style={{ fontSize: '0.72rem' }}>
+                        {choice.label}
+                      </span>
+                      {choice.badge && (
+                        <span
+                          className={`v2-tag ${
+                            choice.badge === 'DREAD' || choice.badge === 'DEBT'
+                              ? 'v2-tag-cursed'
+                              : 'v2-tag-evolved'
+                          }`}
+                        >
+                          {BADGE_LABELS[choice.badge]}
+                        </span>
+                      )}
+                    </div>
+                    <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
+                      {choice.rewardText}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0, fontSize: '0.84rem' }}>
+                    {choice.costText && <div className="v2-gold">{choice.costText}</div>}
+                    {choice.riskText && <div className="v2-crimson">{choice.riskText}</div>}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {event.outcomeSummary && (
+          <div className="v2-modal-footer">
+            <button
+              type="button"
+              className="v2-btn v2-btn-primary"
+              onClick={onContinue}
+              data-testid="btn-event-continue"
+            >
+              Continue
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 4. DEBT AUDIT MODAL                                                       */
+/* ========================================================================= */
+export interface DebtAuditModalProps {
+  run: V2RunState;
+  profile: V2MetaProfile;
+  dueAmount: number;
+  offersAmendment: boolean;
+  onPayDebt: () => void;
+  onSignAmendment: (amendmentId: AmendmentId) => void;
+  onForfeit: () => void;
+}
+
+export function DebtAuditModal({
+  run,
+  profile,
+  dueAmount,
+  offersAmendment,
+  onPayDebt,
+  onSignAmendment,
+  onForfeit,
+}: DebtAuditModalProps) {
+  const canPay = run.money >= dueAmount;
+  const availableAmendments = V2_AMENDMENT_LIST.filter(
+    (am) => !run.narrative.amendments.includes(am.id),
+  );
+
+  const vaneBark = useMemo(
+    () =>
+      getNpcBark(
+        'vane',
+        {
+          originId: run.rodId,
+          hatId: run.equippedHatId,
+          dread: run.narrative.dread,
+          debtOwed: run.debt.principal,
+          debtDue: dueAmount,
+          money: run.money,
+          lastRun: profile.lastRunSummary,
+        },
+        'debt',
+      ),
+    [dueAmount, profile.lastRunSummary, run.debt.principal, run.equippedHatId, run.money, run.narrative.dread, run.rodId],
+  );
+
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-debt-audit">
+      <div className="v2-panel v2-modal-card">
+        <div className="v2-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <V2Sprite id={NPCS.vane.spriteId} size={44} alt={NPCS.vane.name} />
+            <div>
+              <h2 className="v2-modal-title">Syndicate Debt Audit</h2>
+              <div className="v2-muted">
+                Payment due: <strong className="v2-gold">${dueAmount}</strong>  Cash on hand: ${run.money}  Remaining principal: ${run.debt.principal}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="v2-modal-body v2-scroll">
+          {vaneBark && (
+            <div className="v2-well" style={{ padding: '0.55rem 0.7rem', color: 'var(--v2-ink-muted)' }}>
+              “{vaneBark.text}”
+            </div>
+          )}
+
+          {offersAmendment && availableAmendments.length > 0 && (
+            <>
+              <div className="v2-display v2-crimson" style={{ fontSize: '0.7rem' }}>
+                Ledger Amendments (Alternative Terms)
+              </div>
+              {availableAmendments.map((am) => (
+                <button
+                  key={am.id}
+                  type="button"
+                  className="v2-choice-btn"
+                  onClick={() => onSignAmendment(am.id)}
+                >
+                  <div>
+                    <div className="v2-display v2-crimson" style={{ fontSize: '0.7rem' }}>
+                      {am.name}
+                    </div>
+                    <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                      {am.shortDesc}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0, fontSize: '0.84rem' }}>
+                    <div className="v2-gold">-${am.debtRelief} Debt  +${am.cashGain}</div>
+                    <div className="v2-crimson">+{am.dreadCost} Dread</div>
+                  </div>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+
+        <div className="v2-modal-footer">
+          <button type="button" className="v2-btn v2-btn-danger" onClick={onForfeit}>
+            Forfeit Boat
+          </button>
+          <button
+            type="button"
+            className="v2-btn v2-btn-primary"
+            disabled={!canPay}
+            onClick={onPayDebt}
+            data-testid="btn-pay-debt"
+          >
+            Pay ${dueAmount}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 5. DRYDOCK MODAL                                                          */
+/* ========================================================================= */
+export interface DrydockModalProps {
+  run: V2RunState;
+  repaired: boolean;
+  rested: boolean;
+  expandedHold: boolean;
+  onRespool: (paidUpgrade: boolean) => void;
+  onShoreLeave: () => void;
+  onExpandHold: () => void;
+  onLeave: () => void;
+}
+
+export function DrydockModal({
+  run,
+  repaired,
+  rested,
+  expandedHold,
+  onRespool,
+  onShoreLeave,
+  onExpandHold,
+  onLeave,
+}: DrydockModalProps) {
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-drydock">
+      <div className="v2-panel v2-modal-card v2-modal-card-sm">
+        <div className="v2-modal-header">
+          <div>
+            <h2 className="v2-modal-title">Harbor Drydock</h2>
+            <div className="v2-muted">
+              Line {Math.round(run.line.durability)}/{run.line.maxDurability}  Dread {run.narrative.dread}  Cash ${run.money}
+            </div>
+          </div>
+        </div>
+
+        <div className="v2-modal-body">
+          <button
+            type="button"
+            className="v2-choice-btn"
+            disabled={repaired}
+            onClick={() => onRespool(false)}
+          >
+            <div>
+              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+                Respool Line
+              </div>
+              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                Restore line durability to full at no charge.
+              </div>
+            </div>
+            <span className="v2-emerald">{repaired ? 'Done' : 'Free'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="v2-choice-btn"
+            disabled={repaired || run.money < 6}
+            onClick={() => onRespool(true)}
+          >
+            <div>
+              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+                Tempered Spool
+              </div>
+              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                Full respool plus a tempered durability buffer for rough water.
+              </div>
+            </div>
+            <span className="v2-gold">{repaired ? 'Done' : '$6'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="v2-choice-btn"
+            disabled={rested}
+            onClick={onShoreLeave}
+          >
+            <div>
+              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+                Shore Leave
+              </div>
+              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                Rest at the Gutted Gull to reduce Dread.
+              </div>
+            </div>
+            <span className="v2-teal">{rested ? 'Done' : '-15 Dread'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="v2-choice-btn"
+            disabled={expandedHold || run.money < 8}
+            onClick={onExpandHold}
+          >
+            <div>
+              <div className="v2-display" style={{ fontSize: '0.7rem' }}>
+                Expand Ice Hold
+              </div>
+              <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                Add +2 Ice Hold capacity for packed catches.
+              </div>
+            </div>
+            <span className="v2-gold">{expandedHold ? 'Done' : '$8'}</span>
+          </button>
+        </div>
+
+        <div className="v2-modal-footer">
+          <button
+            type="button"
+            className="v2-btn v2-btn-primary"
+            onClick={onLeave}
+            data-testid="btn-drydock-leave"
+          >
+            Depart Drydock
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 6. LIMP HOME MODAL                                                        */
+/* ========================================================================= */
+export interface LimpHomeModalProps {
+  bossName: string;
+  durabilityCost: number;
+  dreadCost: number;
+  debtCost: number;
+  onAccept: () => void;
+  onDecline: () => void;
+}
+
+export function LimpHomeModal({
+  bossName,
+  durabilityCost,
+  dreadCost,
+  debtCost,
+  onAccept,
+  onDecline,
+}: LimpHomeModalProps) {
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-limp-home">
+      <div className="v2-panel v2-modal-card v2-modal-card-sm">
+        <div className="v2-modal-header">
+          <h2 className="v2-modal-title">Limp Home from {bossName}?</h2>
+        </div>
+
+        <div className="v2-modal-body">
+          <div className="v2-well" style={{ padding: '0.65rem' }}>
+            You fell short against {bossName}. You may limp back to port to save your voyage at a steep cost, or accept defeat here.
+          </div>
+          <div className="v2-grid-3">
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Line Lost</span>
+              <span className="v2-res-val v2-crimson">-{durabilityCost}</span>
+            </div>
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Dread Gain</span>
+              <span className="v2-res-val v2-crimson">+{dreadCost}</span>
+            </div>
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Debt Penalty</span>
+              <span className="v2-res-val v2-gold">+${debtCost}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="v2-modal-footer">
+          <button type="button" className="v2-btn v2-btn-danger" onClick={onDecline}>
+            Accept Defeat
+          </button>
+          <button type="button" className="v2-btn v2-btn-gold" onClick={onAccept}>
+            Limp Home
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 7. LIBRARY MODAL (Aquarium, Locker, Badges, Guide, Captain's Log)         */
+/* ========================================================================= */
+export interface LibraryModalProps {
+  profile: V2MetaProfile;
+  run: V2RunState | null;
+  achievements: AchievementState;
+  initialTab: LibraryTab;
+  onSetAquariumSlot: (slotIdx: number, speciesId: V2FishId | null) => void;
+  onClose: () => void;
+}
+
+const LIBRARY_TABS: readonly { id: LibraryTab; label: string }[] = [
+  { id: 'aquarium', label: 'Aquarium' },
+  { id: 'locker', label: 'Locker' },
+  { id: 'badges', label: 'Badges' },
+  { id: 'guide', label: 'Guide' },
+  { id: 'journal', label: "Captain's Log" },
+];
+
+export function LibraryModal({
+  profile,
+  run,
+  achievements,
+  initialTab,
+  onSetAquariumSlot,
+  onClose,
+}: LibraryModalProps) {
+  const [tab, setTab] = useState<LibraryTab>(initialTab);
+  const [activeSlot, setActiveSlot] = useState(0);
+
+  const auras = useMemo(
+    () => (run ? computeV2ShipboardAuras(run, profile) : null),
+    [run, profile],
+  );
+  const charmBonuses = useMemo(() => computeV2MetaCharmBonuses(profile), [profile]);
+
+  const caughtSpecies = useMemo(
+    () => V2_FISH_LIST.filter((f) => Boolean(profile.v2Collection[f.id])),
+    [profile.v2Collection],
+  );
+
+  const journalEntries = useMemo(() => {
+    if (run && run.narrative.log.length > 0) return run.narrative.log;
+    return [buildEntryZeroFromProfile(profile, run?.rodId ?? 'bamboo')];
+  }, [profile, run]);
+
+  const currentDread = run?.narrative.dread ?? 0;
+
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-library" onClick={onClose}>
+      <div className="v2-panel v2-modal-card v2-modal-card-wide" onClick={(e) => e.stopPropagation()}>
+        <div className="v2-modal-header">
+          <h2 className="v2-modal-title">Harbor Library</h2>
+          <button type="button" className="v2-btn v2-btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="v2-tabs" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }} role="tablist">
+          {LIBRARY_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`v2-tab-btn ${tab === t.id ? 'active' : ''}`}
+              onClick={() => setTab(t.id)}
+              data-testid={`library-tab-${t.id}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* AQUARIUM TAB */}
+        {tab === 'aquarium' && (
+          <div className="v2-modal-body v2-scroll">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: '0.35rem' }}>
+              {profile.v2AquariumSlots.map((speciesId, idx) => {
+                const fish = speciesId ? V2_FISH_BY_ID[speciesId] : null;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`v2-choice-btn ${activeSlot === idx ? 'v2-btn-active' : ''}`}
+                    style={{ flexDirection: 'column', alignItems: 'center', padding: '0.45rem' }}
+                    onClick={() => setActiveSlot(idx)}
+                  >
+                    {fish ? (
+                      <>
+                        <V2Sprite id={fish.id} size={32} alt={fish.name} />
+                        <span className="v2-slot-name" style={{ color: 'var(--v2-ink-main)' }}>
+                          {fish.name}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="v2-dim" style={{ fontSize: '0.8rem', padding: '0.6rem 0' }}>
+                        Slot {idx + 1}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {profile.v2AquariumSlots[activeSlot] && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="v2-teal">
+                  Slot {activeSlot + 1}: {V2_FISH_BY_ID[profile.v2AquariumSlots[activeSlot]!].aquariumBuff.label}
+                </span>
+                <button
+                  type="button"
+                  className="v2-btn v2-btn-sm v2-btn-ghost"
+                  onClick={() => onSetAquariumSlot(activeSlot, null)}
+                >
+                  Clear Slot
+                </button>
+              </div>
+            )}
+
+            {auras && auras.activeLabels.length > 0 && (
+              <div className="v2-well" style={{ padding: '0.45rem 0.6rem', fontSize: '0.88rem' }}>
+                Active Auras: {auras.activeLabels.map((a) => a.label).join(', ')}
+              </div>
+            )}
+
+            <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-ink-muted)' }}>
+              Caught Specimens ({caughtSpecies.length}/{V2_FISH_LIST.length})
+            </div>
+
+            {caughtSpecies.length === 0 ? (
+              <div className="v2-well" style={{ padding: '0.7rem', color: 'var(--v2-ink-muted)' }}>
+                Catch fish on a voyage to unlock specimens for your persistent Aquarium aura slots.
+              </div>
+            ) : (
+              <div className="v2-grid-3">
+                {caughtSpecies.map((fish) => {
+                  const entry = profile.v2Collection[fish.id];
+                  return (
+                    <button
+                      key={fish.id}
+                      type="button"
+                      className="v2-choice-btn"
+                      onClick={() => onSetAquariumSlot(activeSlot, fish.id)}
+                    >
+                      <div className="v2-list-main">
+                        <V2Sprite id={fish.id} size={28} alt={fish.name} />
+                        <div>
+                          <div className="v2-display" style={{ fontSize: '0.64rem', color: `var(--rarity-${fish.rarity})` }}>
+                            {fish.name}
+                          </div>
+                          <div className="v2-teal" style={{ fontSize: '0.8rem' }}>
+                            {fish.aquariumBuff.label}
+                          </div>
+                          {entry && (
+                            <div className="v2-dim" style={{ fontSize: '0.76rem' }}>
+                              Best {entry.bestWeightKg.toFixed(1)} kg  Rank {entry.starRank}/5
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* LOCKER TAB */}
+        {tab === 'locker' && (
+          <div className="v2-modal-body v2-scroll">
+            <div className="v2-well" style={{ padding: '0.5rem 0.65rem', fontSize: '0.9rem' }}>
+              Charm Bonuses: +${charmBonuses.startingMoney} start, +{Math.round(charmBonuses.rarityLuck * 100)}% luck, ×{charmBonuses.multX.toFixed(2)} Mult
+            </div>
+            <div className="v2-grid-2">
+              {CHARM_LIST.map((charm) => {
+                const rank = profile.charms[charm.id] ?? 0;
+                return (
+                  <div key={charm.id} className="v2-list-row">
+                    <div className="v2-list-main">
+                      <V2Sprite id={charm.spriteId} size={28} alt={charm.name} />
+                      <div>
+                        <div className="v2-display" style={{ fontSize: '0.66rem', color: `var(--rarity-${charm.rarity})` }}>
+                          {charm.name} ({rank}/{charm.maxRank})
+                        </div>
+                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                          {rank > 0 ? charm.activeDesc(rank) : charm.shortDesc}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="v2-display" style={{ fontSize: '0.66rem', color: 'var(--v2-ink-muted)', marginTop: '0.25rem' }}>
+              Voyage Milestones
+            </div>
+            <div className="v2-grid-3">
+              <div className="v2-res-cell">
+                <span className="v2-res-label">Highest Heat Cleared</span>
+                <span className="v2-res-val v2-gold">{profile.highestHeatCleared}</span>
+              </div>
+              <div className="v2-res-cell">
+                <span className="v2-res-label">Endings Unlocked</span>
+                <span className="v2-res-val v2-teal">{profile.unlockedEndings.length} / 4</span>
+              </div>
+              <div className="v2-res-cell">
+                <span className="v2-res-label">Total Catches</span>
+                <span className="v2-res-val">{profile.totalCatches}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BADGES TAB */}
+        {tab === 'badges' && (
+          <div className="v2-modal-body v2-scroll v2-grid-2">
+            {ACHIEVEMENT_LIST.map((ach) => {
+              const unlocked = achievements.unlockedIds.includes(ach.id);
+              return (
+                <div
+                  key={ach.id}
+                  className="v2-list-row"
+                  style={{ opacity: unlocked ? 1 : 0.55 }}
+                >
+                  <div className="v2-list-main">
+                    <V2Sprite id={ach.spriteId} size={26} alt={ach.name} />
+                    <div>
+                      <div className="v2-display" style={{ fontSize: '0.66rem', color: unlocked ? 'var(--v2-gold)' : 'var(--v2-ink-main)' }}>
+                        {ach.name}
+                      </div>
+                      <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                        {ach.desc}
+                      </div>
+                    </div>
+                  </div>
+                  <span className={unlocked ? 'v2-emerald' : 'v2-pearl'} style={{ fontSize: '0.82rem' }}>
+                    {unlocked ? 'Earned' : `+${ach.rewardPearls}P`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* GUIDE TAB */}
+        {tab === 'guide' && (
+          <div className="v2-modal-body v2-scroll">
+            <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
+              Progressive Fishing Mechanics (Tides 1–9)
+            </div>
+            {MECHANIC_UNLOCK_ORDER.map((key) => (
+              <div key={key} className="v2-well" style={{ padding: '0.45rem 0.6rem', fontSize: '0.9rem' }}>
+                {MECHANIC_REVEAL_CAPTIONS[key]}
+              </div>
+            ))}
+
+            <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-gold)', marginTop: '0.35rem' }}>
+              Endings Ledger
+            </div>
+            {ENDING_PRIORITY.map((endId) => {
+              const def = ENDINGS[endId];
+              const seen = profile.unlockedEndings.includes(endId);
+              return (
+                <div key={endId} className="v2-list-row">
+                  <div>
+                    <div className="v2-display" style={{ fontSize: '0.66rem', color: def.secret ? 'var(--v2-crimson)' : 'var(--v2-gold)' }}>
+                      {seen || !def.secret ? def.title : 'Secret Ending'}
+                    </div>
+                    <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                      {seen ? def.epitaph : def.hint}
+                    </div>
+                  </div>
+                  <span className={seen ? 'v2-emerald' : 'v2-dim'} style={{ fontSize: '0.82rem' }}>
+                    {seen ? 'Unlocked' : 'Locked'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* CAPTAIN'S LOG JOURNAL TAB */}
+        {tab === 'journal' && (
+          <div className="v2-modal-body v2-scroll" data-testid="v2-captains-log">
+            <div className="v2-list-row">
+              <span className="v2-muted">
+                Current Dread: {currentDread}/100 ({DREAD_TIER_NAMES[run?.narrative.dreadTier ?? 0]})
+              </span>
+              <span className="v2-dim">{journalEntries.length} entries</span>
+            </div>
+
+            {journalEntries.map((entry) => {
+              const rendered = displayLogEntry(entry, currentDread);
+              return (
+                <article key={entry.id} className="v2-journal-entry">
+                  <div className={rendered.altered ? 'v2-ink-main' : 'v2-muted'} style={{ fontSize: '0.96rem' }}>
+                    {rendered.text}
+                  </div>
+                  {rendered.marginalia && (
+                    <div className="v2-journal-margin">{rendered.marginalia}</div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 8. MENU / SETTINGS MODAL                                                  */
+/* ========================================================================= */
+export interface MenuModalProps {
+  inRun: boolean;
+  hotkeys: HotkeyMap;
+  holdToPump: boolean;
+  displaySettings: DisplaySettings;
+  muted: Record<SoundBus | 'master', boolean>;
+  onRebindHotkey: (actionId: HotkeyActionId, code: string) => void;
+  onResetHotkeys: () => void;
+  onToggleHoldToPump: () => void;
+  onChangeFontScale: (scale: FontScaleValue) => void;
+  onToggleCrt: () => void;
+  onToggleMute: (bus: SoundBus | 'master') => void;
+  onReturnToTitle: () => void;
+  onAbandonRun: () => void;
+  onClose: () => void;
+}
+
+export function MenuModal({
+  inRun,
+  hotkeys,
+  holdToPump,
+  displaySettings,
+  muted,
+  onRebindHotkey,
+  onResetHotkeys,
+  onToggleHoldToPump,
+  onChangeFontScale,
+  onToggleCrt,
+  onToggleMute,
+  onReturnToTitle,
+  onAbandonRun,
+  onClose,
+}: MenuModalProps) {
+  const [capturingAction, setCapturingAction] = useState<HotkeyActionId | null>(null);
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
+
+  useEffect(() => {
+    if (!capturingAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code !== 'Escape') {
+        onRebindHotkey(capturingAction, e.code);
+      }
+      setCapturingAction(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [capturingAction, onRebindHotkey]);
+
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-menu" onClick={onClose}>
+      <div className="v2-panel v2-modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="v2-modal-header">
+          <h2 className="v2-modal-title">Settings & Controls</h2>
+          <button type="button" className="v2-btn v2-btn-sm" onClick={onClose}>
+            Resume
+          </button>
+        </div>
+
+        <div className="v2-modal-body v2-scroll">
+          {/* Audio Buses */}
+          <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
+            Audio Buses
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.35rem' }}>
+            {(
+              [
+                ['master', 'Master'],
+                ['music', 'Music'],
+                ['ambience', 'Sea Ambience'],
+                ['sfx', 'Sound FX'],
+              ] as const
+            ).map(([bus, label]) => (
+              <button
+                key={bus}
+                type="button"
+                className={`v2-btn v2-btn-sm ${muted[bus] ? 'v2-btn-ghost' : 'v2-btn-blue'}`}
+                onClick={() => onToggleMute(bus)}
+                aria-pressed={!muted[bus]}
+              >
+                {label}: {muted[bus] ? 'Off' : 'On'}
+              </button>
+            ))}
+          </div>
+
+          {/* Accessibility & Display */}
+          <div className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
+            Accessibility & Display
+          </div>
+          <div className="v2-list-row">
+            <div>
+              <div className="v2-display" style={{ fontSize: '0.66rem' }}>
+                Hold-to-Pump Reeling
+              </div>
+              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                Hold Space or left click instead of rapid tapping during reeling.
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`v2-btn v2-btn-sm ${holdToPump ? 'v2-btn-primary' : 'v2-btn-ghost'}`}
+              onClick={onToggleHoldToPump}
+              aria-pressed={holdToPump}
+            >
+              {holdToPump ? 'Enabled' : 'Disabled'}
+            </button>
+          </div>
+
+          <div className="v2-list-row">
+            <span className="v2-display" style={{ fontSize: '0.66rem' }}>
+              Text Scale & CRT
+            </span>
+            <div style={{ display: 'flex', gap: '0.28rem', alignItems: 'center' }}>
+              {FONT_SCALE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`v2-btn v2-btn-sm ${
+                    displaySettings.fontScale === opt.value ? 'v2-btn-active' : 'v2-btn-ghost'
+                  }`}
+                  onClick={() => onChangeFontScale(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`v2-btn v2-btn-sm ${displaySettings.crtEnabled ? 'v2-btn-active' : 'v2-btn-ghost'}`}
+                onClick={onToggleCrt}
+              >
+                CRT: {displaySettings.crtEnabled ? 'On' : 'Off'}
+              </button>
+            </div>
+          </div>
+
+          {/* Hotkeys */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="v2-display" style={{ fontSize: '0.68rem', color: 'var(--v2-teal)' }}>
+              Hotkeys (V2 Skills: W/S Depth, Shift Brake, Q Anchor, E Sonar, R Harpoon, F Parry)
+            </span>
+            <button type="button" className="v2-btn v2-btn-sm v2-btn-ghost" onClick={onResetHotkeys}>
+              Reset Defaults
+            </button>
+          </div>
+
+          <div className="v2-grid-2">
+            {HOTKEY_DEFS.map((def) => {
+              const isCapturing = capturingAction === def.id;
+              return (
+                <div key={def.id} className="v2-list-row">
+                  <span style={{ fontSize: '0.88rem' }}>{def.label}</span>
+                  <button
+                    type="button"
+                    className={`v2-btn v2-btn-sm ${isCapturing ? 'v2-btn-gold' : 'v2-btn-ghost'}`}
+                    onClick={() => setCapturingAction(isCapturing ? null : def.id)}
+                  >
+                    {isCapturing ? 'Press Key...' : formatBindingPair(hotkeys[def.id])}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="v2-modal-footer" style={{ justifyContent: 'space-between' }}>
+          {inRun ? (
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <button type="button" className="v2-btn v2-btn-ghost" onClick={onReturnToTitle}>
+                Title Screen
+              </button>
+              {confirmAbandon ? (
+                <button
+                  type="button"
+                  className="v2-btn v2-btn-danger"
+                  onClick={() => {
+                    setConfirmAbandon(false);
+                    onAbandonRun();
+                  }}
+                >
+                  Confirm Abandon
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="v2-btn v2-btn-danger"
+                  onClick={() => setConfirmAbandon(true)}
+                >
+                  Abandon Voyage
+                </button>
+              )}
+            </div>
+          ) : (
+            <span />
+          )}
+
+          <button type="button" className="v2-btn v2-btn-primary" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 9. GACHA MODAL V2                                                         */
+/* ========================================================================= */
+export interface GachaModalV2Props {
+  profile: V2MetaProfile;
+  lastResults: GachaPullResult[];
+  onPull: (count: 1 | 3) => void;
+  onClose: () => void;
+}
+
+export function GachaModalV2({ profile, lastResults, onPull, onClose }: GachaModalV2Props) {
+  const canPull1 = profile.pearls >= GACHA_PULL_COST_1 || profile.goldenTickets > 0;
+  const canPull3 = profile.pearls >= GACHA_PULL_COST_3;
+
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-gacha-v2" onClick={onClose}>
+      <div className="v2-panel v2-modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="v2-modal-header">
+          <div>
+            <h2 className="v2-modal-title">Pearl Capsule Gacha</h2>
+            <div className="v2-muted">
+              Pearls {profile.pearls}  Golden Tickets {profile.goldenTickets}  Epic Pity {profile.epicPity}/{EPIC_PITY_LIMIT}  Gold Pity {profile.goldPity}/{GOLD_PITY_LIMIT}
+            </div>
+          </div>
+          <button type="button" className="v2-btn v2-btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="v2-modal-body v2-scroll">
+          {lastResults.length === 0 ? (
+            <div className="v2-well" style={{ padding: '0.9rem', color: 'var(--v2-ink-muted)' }}>
+              Spend Pearls earned from voyages to pull rare Aquarium specimens and permanent Meta Charms. Duplicate specimens upgrade Star Rank.
+            </div>
+          ) : (
+            <div className="v2-grid-3">
+              {lastResults.map((res, idx) => (
+                <div key={`${res.itemId}-${idx}`} className="v2-well" style={{ padding: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'center', textAlign: 'center' }}>
+                  <V2Sprite id={res.spriteId} size={42} alt={res.title} />
+                  <div className="v2-display" style={{ fontSize: '0.7rem', color: `var(--rarity-${res.rarity})` }}>
+                    {res.title}
+                  </div>
+                  <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                    {res.subtitle}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="v2-modal-footer">
+          <button
+            type="button"
+            className="v2-btn v2-btn-pearl"
+            disabled={!canPull1}
+            onClick={() => onPull(1)}
+            data-testid="btn-gacha-pull-1"
+          >
+            Pull ×1 ({profile.goldenTickets > 0 ? '1 Ticket' : `${GACHA_PULL_COST_1} Pearls`})
+          </button>
+          <button
+            type="button"
+            className="v2-btn v2-btn-gold"
+            disabled={!canPull3}
+            onClick={() => onPull(3)}
+            data-testid="btn-gacha-pull-3"
+          >
+            Pull ×3 ({GACHA_PULL_COST_3} Pearls)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* 10. RUN END V2 (4 Endings + Secret Ending & Game Over)                    */
+/* ========================================================================= */
+export interface RunEndV2Props {
+  run: V2RunState;
+  mode:
+    | { kind: 'victory'; endingId: EndingId; secretUnlocked: boolean }
+    | { kind: 'gameover'; reason: 'quota_shortfall' | 'line_rupture' | 'debt_impoundment' | 'abyssal_collapse' };
+  onEnterEndless: () => void;
+  onReturnTitle: () => void;
+}
+
+const GAMEOVER_REASONS: Record<
+  'quota_shortfall' | 'line_rupture' | 'debt_impoundment' | 'abyssal_collapse',
+  { title: string; copy: string }
+> = {
+  quota_shortfall: {
+    title: 'Quota Shortfall',
+    copy: 'Your casts ran dry before the harbor quota was met.',
+  },
+  line_rupture: {
+    title: 'Line Rupture',
+    copy: 'Your line wore down to zero durability and parted in deep water.',
+  },
+  debt_impoundment: {
+    title: 'Boat Impounded',
+    copy: 'Harbormaster Vane sealed your ledger and seized the vessel.',
+  },
+  abyssal_collapse: {
+    title: 'Abyssal Collapse',
+    copy: 'Dread overwhelmed your crew before you could return to port.',
+  },
+};
+
+export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2Props) {
+  const ending = mode.kind === 'victory' ? ENDINGS[mode.endingId] : null;
+  const defeat = mode.kind === 'gameover' ? GAMEOVER_REASONS[mode.reason] : null;
+
+  return (
+    <div className="v2-modal-backdrop" data-testid="modal-run-end">
+      <div className="v2-panel v2-modal-card">
+        <div className="v2-modal-header">
+          <div>
+            <h2
+              className="v2-modal-title"
+              style={{ color: mode.kind === 'victory' ? 'var(--v2-gold)' : 'var(--v2-crimson)' }}
+            >
+              {ending ? ending.title : defeat?.title}
+            </h2>
+            <div className="v2-muted">
+              {ending ? ending.epitaph : defeat?.copy}
+            </div>
+          </div>
+          {mode.kind === 'victory' && (mode.secretUnlocked || ending?.secret) && (
+            <span className="v2-tag v2-tag-evolved">Secret Ending</span>
+          )}
+        </div>
+
+        <div className="v2-modal-body v2-scroll">
+          {ending && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              {ending.lines.map((line, idx) => (
+                <div key={idx} className="v2-well" style={{ padding: '0.45rem 0.65rem' }}>
+                  <span className={`v2-display ${line.isInk ? 'v2-crimson' : 'v2-gold'}`} style={{ fontSize: '0.66rem', marginRight: '0.45rem' }}>
+                    {line.speakerName}
+                  </span>
+                  <span className={line.isInk ? 'v2-crimson' : ''}>{line.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="v2-grid-3">
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Tide Reached</span>
+              <span className="v2-res-val v2-gold">{run.tide}</span>
+            </div>
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Fish Caught</span>
+              <span className="v2-res-val">{run.totalFishCaught}</span>
+            </div>
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Best Catch</span>
+              <span className="v2-res-val v2-emerald">{run.bestCatchScore.toLocaleString()}</span>
+            </div>
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Cash Earned</span>
+              <span className="v2-res-val v2-gold">${run.totalMoneyEarned}</span>
+            </div>
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Heat Level</span>
+              <span className="v2-res-val">{run.heat}</span>
+            </div>
+            <div className="v2-res-cell">
+              <span className="v2-res-label">Final Dread</span>
+              <span className="v2-res-val v2-crimson">{run.narrative.dread}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="v2-modal-footer">
+          {mode.kind === 'victory' && (
+            <button
+              type="button"
+              className="v2-btn v2-btn-gold"
+              onClick={onEnterEndless}
+              data-testid="btn-enter-endless"
+            >
+              Enter Endless Mode
+            </button>
+          )}
+          <button
+            type="button"
+            className="v2-btn v2-btn-primary"
+            onClick={onReturnTitle}
+            data-testid="btn-return-title"
+          >
+            Return to Title
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
