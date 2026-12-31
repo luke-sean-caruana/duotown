@@ -1,0 +1,389 @@
+import { pixelTools } from '../../art/palette';
+import type { ActId, DreadTier, V2FishId, V2LocationId } from '../types/ids';
+import type { SnagBand, WaitJigState, WeatherCurrent } from '../types/state';
+import type { V2ReelLiveState } from '../types/ui';
+import { getActTheme, type ActTheme } from './actThemes';
+import { bossChampions, type ChampionId } from './fishMatrices';
+import { drawV2Sprite, type SpriteFrame } from './spriteCache';
+
+interface Point { x: number; y: number }
+
+export interface PondV2Fish {
+  speciesId: V2FishId;
+  /** Center in normalized canvas coordinates. */
+  x: number;
+  y: number;
+  dir: -1 | 1;
+  size?: number;
+}
+
+export interface CannonWarning {
+  /** Horizontal target and radius as fractions of the canvas width. */
+  x: number;
+  radius: number;
+  /** Charge from zero to one. */
+  progress: number;
+}
+
+export interface PondV2RenderState {
+  act: ActId;
+  locationId?: V2LocationId;
+  dreadTier?: DreadTier;
+  fish?: readonly PondV2Fish[];
+  bobber?: Point | null;
+  rodTip?: Point;
+  reel?: V2ReelLiveState | null;
+  hookedFishId?: V2FishId;
+  championId?: ChampionId;
+  waitJig?: Pick<WaitJigState, 'bobberOffset'>;
+  weather?: Pick<WeatherCurrent, 'vx' | 'vy'>;
+  cannonWarnings?: readonly CannonWarning[];
+}
+
+type Pixels = ReturnType<typeof pixelTools>;
+const clamp = (value: number) => Math.max(0, Math.min(1, value));
+const wrap = (n: number, span: number) => ((n % span) + span) % span;
+
+function triangleSkyline(px: Pixels, x: number, bottom: number, height: number, width: number, color: string) {
+  for (let row = 0; row < height; row += 2) {
+    const radius = (row + 2) * width / (2 * height);
+    px.rect(color, x - radius, bottom - height + row, radius * 2, 2);
+  }
+}
+
+function lighthouse(px: Pixels, theme: ActTheme, w: number, y: number, unit: number, t: number) {
+  const x = w * 0.24;
+  const lampY = y - 37 * unit;
+  const sweep = Math.cos(t * 0.65);
+  const direction = Math.sign(sweep);
+  const range = Math.abs(sweep) * w * 0.74;
+  for (let dx = 0; dx < range; dx += 3) {
+    const spread = 2 * unit + dx * 0.09;
+    const cy = lampY + dx * Math.sin(t * 0.65) * 0.16;
+    px.rect(theme.light + '26', x + direction * dx, cy - spread, 3, spread * 2);
+    px.rect(theme.light + '38', x + direction * dx, cy - spread * 0.27, 3, spread * 0.54);
+  }
+  triangleSkyline(px, x, y, Math.max(2, 15 * unit), 91 * unit, theme.silhouette);
+  px.rect(theme.silhouette, x - 5 * unit, lampY - 6 * unit, 10 * unit, 43 * unit);
+  px.rect(theme.light, x - 3 * unit, lampY - 2 * unit, 6 * unit, 5 * unit);
+  for (let band = 0; band < 3; band++) {
+    px.rect(theme.horizonGlow, x - 4 * unit, lampY + (8 + band * 8) * unit, 8 * unit, 2 * unit);
+  }
+  px.shine(theme.light, x, lampY, Math.max(1, Math.round(3 * unit)));
+}
+
+function ship(px: Pixels, theme: ActTheme, x: number, y: number, scale: number, t: number, warship: boolean) {
+  const { rect, line } = px;
+  const deck = y - scale * (2 + Math.sin(t * 1.2) * 0.6);
+  rect(theme.silhouette, x - 27 * scale, deck - 5 * scale, 54 * scale, 5 * scale);
+  rect(theme.silhouette, x - 20 * scale, deck, 40 * scale, 4 * scale);
+  for (const mast of warship ? [-12, 2, 15] : [-4]) {
+    const mx = x + mast * scale;
+    line(theme.silhouette, mx, deck, mx, deck - 27 * scale);
+    for (let row = 0; row < 15; row++) {
+      rect(theme.silhouette, mx - scale, deck - (24 - row) * scale, (9 - Math.abs(7 - row) * 0.45) * scale, Math.max(1, scale));
+    }
+    rect(theme.light, mx, deck - 27 * scale, 4 * scale, Math.max(1, scale));
+  }
+  if (warship) {
+    for (let i = -19; i <= 20; i += 6) {
+      rect(theme.light, x + i * scale, deck - 3 * scale, 2 * scale, Math.max(1, scale));
+    }
+  }
+}
+
+function horizon(px: Pixels, theme: ActTheme, w: number, surface: number, t: number) {
+  const { rect, line } = px;
+  const y = surface;
+  const u = y / 65;
+  if (theme.horizon !== 'abyss') {
+    const sunX = w * (theme.horizon === 'lighthouse' ? 0.76 : 0.65);
+    const radius = Math.max(3, Math.round((theme.horizon === 'reef' ? 17 : 13) * u));
+    for (let row = -radius; row <= radius; row++) {
+      const half = Math.sqrt(radius ** 2 - row ** 2);
+      rect(theme.light + 'db', sunX - half, y - radius - 12 * u + row, half * 2);
+    }
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = wrap(i * 133 + t * (2 + i % 2), w + 145) - 80;
+    rect(theme.horizonGlow + '65', x, y * (0.24 + (i % 4) * 0.13), 34 + i * 7, 3 * u);
+    rect(theme.horizonGlow + '45', x + 12, y * (0.24 + (i % 4) * 0.13) - 2 * u, 29 + i * 5, 2 * u);
+  }
+  switch (theme.horizon) {
+    case 'harbor':
+      for (let i = 0; i < 16; i++) {
+        const x = w * i / 25;
+        const height = (8 + i * 7 % 18) * u;
+        const width = w / 27;
+        rect(theme.silhouette, x, y - height, width, height);
+        triangleSkyline(px, x + width / 2, y - height, Math.max(2, 6 * u), width + 6 * u, theme.silhouette);
+        rect(theme.light, x + width * 0.5, y - height + 3 * u, 2 * u, 3 * u);
+      }
+      ship(px, theme, w * 0.8, y, u * 0.58, t, false);
+      break;
+    case 'reef':
+      for (const [x, height, width] of [[0.06, 30, 170], [0.19, 20, 120], [0.9, 24, 160]]) {
+        triangleSkyline(px, w * x, y, height * u, width * u, theme.silhouette);
+      }
+      for (const x of [w * 0.09, w * 0.15, w * 0.87]) {
+        line(theme.silhouette, x, y - 7 * u, x + 5 * u, y - 29 * u, Math.max(1, u * 2));
+        for (const angle of [-1, 0, 1]) {
+          line(theme.silhouette, x + 5 * u, y - 29 * u, x + (5 + angle * 11) * u, y - (25 + 8 * (angle === 0 ? 1 : 0)) * u, Math.max(1, u * 2));
+        }
+      }
+      break;
+    case 'broadside':
+      ship(px, theme, w * 0.74, y, u * 1.45, t, true);
+      ship(px, theme, w * 0.22, y, u * 0.63, t + 1, true);
+      break;
+    case 'lighthouse':
+      lighthouse(px, theme, w, y, u, t);
+      break;
+    case 'abyss':
+      for (let i = 0; i < 10; i++) {
+        const x = w * i / 9;
+        triangleSkyline(px, x, y, (11 + i * 31 % 38) * u, (15 + i * 7 % 19) * u, theme.silhouette);
+        if (i % 3 === 0) px.shine(theme.light, x + 2, y - (8 + i * 31 % 38) * u);
+      }
+      break;
+    case 'open_sea':
+      ship(px, theme, wrap(w * 0.65 + t * 3, w + 65) - 30, y, u * 0.7, t, false);
+      break;
+    case 'drowned_wharf':
+      for (let i = 0; i < 12; i++) {
+        const x = w * (0.03 + i * 0.069);
+        const height = (12 + i * 11 % 26) * u;
+        line(theme.silhouette, x, y + 4 * u, x + u * (i % 2 ? 6 : -3), y - height, Math.max(1, 5 * u));
+        if (i % 3 === 0) {
+          rect(theme.silhouette, x + 1, y - height + 6 * u, 20 * u, 3 * u);
+          px.shine(theme.light + '9c', x, y - height + 3 * u);
+        }
+      }
+      break;
+  }
+}
+
+function drawWater(px: Pixels, theme: ActTheme, w: number, h: number, surface: number, t: number) {
+  px.rect(theme.water, 0, surface, w, h - surface);
+  for (let band = 0; band < 24; band++) {
+    const y = surface + band * (h - surface) / 24;
+    const alpha = Math.round(220 * (band / 23) ** 0.85).toString(16).padStart(2, '0');
+    px.rect(theme.deep + alpha, 0, Math.floor(y), w, Math.ceil((h - surface) / 24) + 1);
+  }
+  px.rect(theme.foam + '8a', 0, surface, w);
+  for (let i = 0; i < 58; i++) {
+    const depth = ((i * 29) % 61) / 61;
+    const x = wrap(i * w * 0.618 + Math.sin(t * (1 + depth) + i) * (6 + 7 * depth), w);
+    const y = surface + 3 + depth * (h - surface - 5);
+    px.rect(theme.foam + (i % 5 === 0 ? '69' : '28'), x, y, 4 + i % 18);
+    if (i % 6 === 0) px.rect(theme.foam + '42', x + 3, y + 2, 3);
+  }
+}
+
+function drawGusts(px: Pixels, weather: PondV2RenderState['weather'], w: number, h: number, color: string, t: number) {
+  if (!weather) return;
+  const magnitude = Math.min(1, Math.hypot(weather.vx, weather.vy) * 5);
+  if (magnitude < 0.04) return;
+  const alpha = Math.round(magnitude * 122).toString(16).padStart(2, '0');
+  for (let i = 0; i < 17; i++) {
+    const x = wrap(i * w * 0.618 + weather.vx * t * 130 + 18, w);
+    const y = wrap(i * h * 0.382 + weather.vy * t * 105, h);
+    px.line(color + alpha, x, y, x - weather.vx * 39, y - weather.vy * 39);
+  }
+}
+
+// The caller supplies a monotonic clock in seconds, typically RAF time / 1000.
+const bursts = new WeakMap<CanvasRenderingContext2D, { seq: number; parry: number; inkSeq: number; ink: number; shockSeq: number; shock: number }>();
+
+export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderState, t: number): void {
+  const { width: w, height: h } = ctx.canvas;
+  if (w < 2 || h < 2) return;
+  const surface = Math.round(h * 0.25);
+  const theme = getActTheme(state.act, state.locationId, state.dreadTier);
+  const live = state.reel;
+  const frame: SpriteFrame = Math.floor(t * 6) % 2 === 0 ? 0 : 1;
+  const waterY = (y: number) => surface + 3 + clamp(y) * Math.max(0, h - surface - 8);
+
+  ctx.save();
+  const px = pixelTools(ctx);
+  const { rect, line, shine } = px;
+  rect(theme.sky, 0, 0, w, surface);
+  for (let row = 0; row < surface; row += 3) {
+    const alpha = Math.round(255 * (row / surface) ** 2).toString(16).padStart(2, '0');
+    rect(theme.horizonGlow + alpha, 0, row, w, 3);
+  }
+  horizon(px, theme, w, surface, t);
+  drawWater(px, theme, w, h, surface, t);
+
+  for (const fish of state.fish ?? []) {
+    const size = fish.size ?? Math.max(16, h * 0.12);
+    const x = fish.x * w + 4 * Math.sin(t * 1.5 + fish.y * 17);
+    const y = Math.max(surface + size / 3, fish.y * h);
+    ctx.globalAlpha = 0.72;
+    drawV2Sprite(ctx, fish.speciesId, x - size / 2, y - size / 2, size, size, frame, fish.dir === 1);
+    ctx.globalAlpha = 1;
+  }
+
+  let fx = bursts.get(ctx);
+  if (live) {
+    if (!fx) {
+      fx = { seq: 0, parry: -Infinity, inkSeq: 0, ink: -Infinity, shockSeq: 0, shock: -Infinity };
+      bursts.set(ctx, fx);
+    }
+    if (live.parrySeq > fx.seq) fx.parry = t;
+    if (live.inkSeq > fx.inkSeq) fx.ink = t;
+    if (live.shockSeq > fx.shockSeq) fx.shock = t;
+    fx.seq = live.parrySeq;
+    fx.inkSeq = live.inkSeq;
+    fx.shockSeq = live.shockSeq;
+  } else {
+    bursts.delete(ctx);
+  }
+
+  const fishX = live ? clamp(live.fishX) * w : 0;
+  const fishY = live ? waterY(live.fishY) : 0;
+  if (live && live.mimicDecoyX !== null && state.hookedFishId) {
+    const size = Math.max(18, h * 0.16);
+    ctx.globalAlpha = 0.46;
+    drawV2Sprite(ctx, state.hookedFishId, live.mimicDecoyX * w - size / 2, fishY - size / 2, size, size, frame, live.fishDir === 1);
+    ctx.globalAlpha = 1;
+  }
+
+  const target = state.bobber;
+  const bobberX = live ? fishX : target ? clamp(target.x + (state.waitJig?.bobberOffset.dx ?? 0)) * w : 0;
+  const bobberY = live ? waterY(live.lineY) : target
+    ? Math.max(surface + 3, clamp(target.y + (state.waitJig?.bobberOffset.dy ?? 0)) * h + Math.sin(t * 4) * 1.4)
+    : 0;
+  const champion = state.championId && bossChampions[state.championId];
+  const fishSize = Math.max(20, h * (champion ? 0.3 : 0.19));
+  const anchor = (x: number, y: number) => ({
+    x: fishX + ((live?.fishDir === 1 ? 40 - x : x) / 40 - 0.5) * fishSize,
+    y: fishY + (y / 40 - 0.5) * fishSize,
+  });
+  const mouth = anchor(champion ? champion.anchors.mouthX : 4, champion ? champion.anchors.mouthY : 21);
+  if (live || target) {
+    const tip = state.rodTip ?? { x: 0.12, y: 0.31 };
+    const sag = live ? 6 * (1 - clamp(live.lineHeat)) : 21;
+    let previous = { x: tip.x * w, y: tip.y * h };
+    const lineColor = live?.overheated ? '#ff8569' : '#e8f6d9';
+    for (let segment = 1; segment <= 14; segment++) {
+      const u = segment / 14;
+      const x = tip.x * w * (1 - u) + bobberX * u;
+      const y = tip.y * h * (1 - u) + bobberY * u + sag * 4 * u * (1 - u);
+      line('#131f35', previous.x, previous.y + 1, x, y + 1, 2);
+      line(lineColor, previous.x, previous.y, x, y);
+      previous = { x, y };
+    }
+    if (live) line('#caf6f7cc', bobberX, bobberY, mouth.x, mouth.y);
+    drawV2Sprite(ctx, 'ui_bobber', bobberX - 7, bobberY - 11, 14);
+  }
+  const hook = state.championId ?? state.hookedFishId;
+  if (live && hook) {
+    drawV2Sprite(ctx, hook, fishX - fishSize / 2, fishY - fishSize / 2, fishSize, fishSize, frame, live.fishDir === 1);
+  }
+
+  if (live && fx) {
+    const inkAge = t - fx.ink;
+    if (live.move.inkRemaining > 0 || inkAge < 0.42) {
+      ctx.globalAlpha = Math.min(0.85, Math.max(live.move.inkRemaining * 2, 1 - inkAge / 0.42));
+      for (let i = 0; i < 28; i++) {
+        const a = i * 2.399 + t * 0.12;
+        const spread = fishSize * (0.12 + (i % 7) * 0.09);
+        const x = fishX + Math.cos(a) * spread;
+        const y = fishY + Math.sin(a) * spread * 0.65;
+        const size = 5 + i % 6 * 2;
+        rect(i % 3 ? '#201332' : '#492556', x - size / 2, y - size / 3, size, size * 0.72);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  drawGusts(px, state.weather ?? (live && { vx: live.currentVx, vy: live.currentVy }) ?? undefined, w, h, theme.foam, t);
+
+  const dread = state.dreadTier ?? 0;
+  if (dread > 0) {
+    for (let i = 0; i < 7; i++) {
+      const edge = Math.round((7 - i) * (0.8 + dread * 0.9));
+      rect('#160c22' + (23 + dread * 5).toString(16), 0, 0, w, edge);
+      rect('#160c22' + (23 + dread * 5).toString(16), 0, h - edge, w, edge);
+      rect('#160c22' + (23 + dread * 5).toString(16), 0, edge, edge, h - edge * 2);
+      rect('#160c22' + (23 + dread * 5).toString(16), w - edge, edge, edge, h - edge * 2);
+    }
+  }
+
+  // Keep signals above the ink, wind and dread layers.
+  const snag = (band: SnagBand) => {
+    const x = band.x * w;
+    const y = waterY(band.y);
+    const rx = Math.max(2, band.rx * w);
+    const ry = Math.max(2, band.ry * (h - surface));
+    const active = band.phase === 'active';
+    const color = active ? '#ffa35c' : '#f9d591';
+    for (let dy = -ry; dy <= ry; dy += 3) {
+      const extent = rx * Math.sqrt(Math.max(0, 1 - (dy / ry) ** 2));
+      rect(color + (active ? '38' : '20'), x - extent, y + dy, 2 * extent);
+    }
+    for (let i = 0; i < 48; i++) {
+      if (!active && i % 4 > 1) continue;
+      const a = i * Math.PI / 24;
+      rect(color, x + rx * Math.cos(a), y + ry * Math.sin(a), 2, 2);
+    }
+  };
+  for (const band of live?.snagBands ?? []) snag(band);
+
+  const cannonWarnings = state.cannonWarnings ?? (state.act === 3 && live?.riptideTelegraphing
+    ? [{ x: live.fishX, radius: 0.11, progress: 0.6 }] : []);
+  for (const warning of cannonWarnings) {
+    const x = clamp(warning.x) * w;
+    const rx = Math.max(4, clamp(warning.radius) * w);
+    const color = warning.progress >= 0.8 ? '#fff0cc' : '#ff825d';
+    const y = surface + 5;
+    rect('#9e304342', x - rx, y, rx * 2, h - y);
+    for (let row = y; row < h - 2; row += 7) {
+      rect(color, x - rx, row, 2, 3);
+      rect(color, x + rx, row, 2, 3);
+    }
+    rect('#351c29', x - rx, y, rx * 2, 5);
+    rect(color, x - rx, y, rx * 2 * clamp(warning.progress), 3);
+    line(color, x - 4, y + 9, x, y + 13);
+    line(color, x, y + 13, x + 4, y + 9);
+  }
+
+  if (live && fx) {
+    const attack = anchor(champion ? champion.anchors.attackX : 5, champion ? champion.anchors.attackY : 20);
+    if (live.telegraphing || live.lunge.phase === 'windup' || live.parryWindowOpen || live.move.phase === 'telegraph') {
+      const base = live.parryWindowOpen ? '#aaffef' : live.telegraphKind === 'feint' ? '#f2bdff' : '#ffe38b';
+      const r = fishSize * 0.38;
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        const x = fishX + r * sx;
+        const y = fishY + r * 0.65 * sy;
+        line('#20142b', x - sx * 8, y, x, y, 3);
+        line('#20142b', x, y, x, y - sy * 6, 3);
+        line(base, x - sx * 8, y, x, y);
+        line(base, x, y, x, y - sy * 6);
+      }
+    }
+    const parryAge = t - fx.parry;
+    if (parryAge < 0.38) {
+      const spread = 5 + parryAge * 65;
+      for (let i = 0; i < 10; i++) {
+        const a = i * Math.PI / 5;
+        shine(i % 2 ? '#fff4af' : '#87fff2', attack.x + Math.cos(a) * spread, attack.y + Math.sin(a) * spread, parryAge < 0.19 ? 3 : 1);
+      }
+    }
+    const shockAge = t - fx.shock;
+    if (live.move.activeKind === 'shock' || live.move.shockStunRemaining > 0 || shockAge < 0.28) {
+      for (const sign of [-1, 1]) {
+        let prev = attack;
+        for (let i = 1; i <= 5; i++) {
+          const x = attack.x + sign * i * 5;
+          const y = attack.y + Math.sin(Math.floor(t * 28) + i * 4 + sign) * i * 1.7;
+          line('#366ac7', prev.x, prev.y, x, y, 3);
+          line('#c2ffff', prev.x, prev.y, x, y);
+          prev = { x, y };
+        }
+      }
+    }
+  }
+
+  ctx.restore();
+}
