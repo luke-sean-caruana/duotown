@@ -87,6 +87,7 @@ export function HudSidebar({
 
   return (
     <aside
+      data-tour="hud-sidebar"
       className="pixel-panel"
       aria-label="Run status"
       style={{

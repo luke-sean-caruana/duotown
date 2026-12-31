@@ -254,7 +254,12 @@ export function evaluateCatchScore(params: EvaluateCatchParams): ScoringBreakdow
     { sourceType: 'skill', sourceId: 'sweet_streak', label: 'Sweet Streak' },
     { scoreDelta: 2 * Math.min(SWEET_STREAK_CAP, streak) },
   );
-  if (performance.spotBonus) {
+  if (performance.headSweetSpot) {
+    emit(
+      { sourceType: 'skill', sourceId: 'head_sweet_spot', label: 'Head Sweet-Spot' },
+      { scoreDelta: 20, multDelta: 1 },
+    );
+  } else if (performance.spotBonus) {
     emit({ sourceType: 'skill', sourceId: 'spot_bonus', label: 'On Target' }, { scoreDelta: 10 });
   }
   if (performance.castTier >= 2) {

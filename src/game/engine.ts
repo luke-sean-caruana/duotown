@@ -75,6 +75,8 @@ const CASH_PER_UNUSED_CAST = 2;
 const BAIT_HOARDER_GROWTH = 3;
 /** Chance that landing on a chosen shadow hooks that exact species. */
 const TARGETED_HOOK_CHANCE = 0.82;
+const HEAD_SWEET_SPOT_HOOK_CHANCE = 0.94;
+const HEAD_SWEET_SPOT_LUCK = 0.15;
 const HEAVY_SWELL_PENALTY = 0.06;
 /** Relative nudge toward species the player has never caught. */
 const UNDISCOVERED_BIAS = 1.3;
@@ -131,6 +133,8 @@ export interface ExpansionContext {
   waterMatchedBait?: boolean;
   /** Species of the pond shadow the player aimed at. Only used with a spot bonus. */
   targetedSpeciesId?: FishSpeciesId;
+  /** The bobber landed right in front of the targeted fish's head. */
+  headSweetSpot?: boolean;
   /**
    * Heaviest catch of each species earlier this run, for Trophy Scale. When omitted,
    * the all-time record is used instead.
@@ -498,15 +502,17 @@ export function rollFishForCast(
   // something that is really in the pond.
   const aimed = spotBonus && expansion?.targetedSpeciesId ? FISH_BY_ID[expansion.targetedSpeciesId] : undefined;
   const canHookAimed = aimed !== undefined && (!rareOnly || isRarePlus(aimed.rarity));
+  const headSweetSpot = canHookAimed && expansion?.headSweetSpot === true;
   const candidates = spotBonus ? run.pondFish.filter((f) => !rareOnly || isRarePlus(f.rarity)) : [];
   let species: FishSpecies;
-  if (canHookAimed && rng() < TARGETED_HOOK_CHANCE) {
+  if (canHookAimed && rng() < (headSweetSpot ? HEAD_SWEET_SPOT_HOOK_CHANCE : TARGETED_HOOK_CHANCE)) {
     species = aimed;
   } else if (candidates.length > 0 && rng() < 0.7) {
     species = FISH_BY_ID[pickWeighted(candidates, (f) => (f.glint ? 1.5 : 1), rng).speciesId];
   } else {
     const tierLuck = castTier === 3 ? 0.3 : castTier === 2 ? 0.1 : 0;
-    const luck = waterLuck(run, meta, expansion) + tierLuck + (spotBonus ? 0.2 : 0);
+    const spotLuck = (spotBonus ? 0.2 : 0) + (headSweetSpot ? HEAD_SWEET_SPOT_LUCK : 0);
+    const luck = waterLuck(run, meta, expansion) + tierLuck + spotLuck;
     species = rollSpecies(
       run.tide, meta, luck,
       { scent: buffs.leviathanScentActive, rareOnly, locationId: expansion?.locationId },

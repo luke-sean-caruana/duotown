@@ -297,6 +297,7 @@ export function LocationSelectView({
 
       {/* 3-Column Location Cards */}
       <div
+        data-tour="location-grid"
         className="pixel-scroll"
         style={{
           flex: 1,

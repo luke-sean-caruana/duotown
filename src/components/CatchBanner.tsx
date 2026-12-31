@@ -29,6 +29,7 @@ export function CatchBanner({
   breakdown,
   lures,
   skipHint,
+  paused = false,
   onActiveLureHighlight,
   onScoreStep,
   onFastForward,
@@ -73,6 +74,7 @@ export function CatchBanner({
 
   // Fast-forward or collect (guarded against accidental held-Space dismissal)
   const handleAdvance = useCallback(() => {
+    if (paused) return;
     if (Date.now() - mountedAtRef.current < 380) return;
 
     if (!isComplete) {
@@ -87,7 +89,7 @@ export function CatchBanner({
       callbacksRef.current.onActiveLureHighlight(null);
       callbacksRef.current.onCollect();
     }
-  }, [isComplete, totalSteps, breakdown.finalScore, breakdown.finalMult]);
+  }, [paused, isComplete, totalSteps, breakdown.finalScore, breakdown.finalMult]);
 
   // Sequential Balatro scoring cascade with crescendo pacing
   useEffect(() => {
@@ -149,10 +151,10 @@ export function CatchBanner({
     };
   }, []);
 
-  // Space / Enter shortcut (ignore key repeat)
+  // Space / Enter shortcut (ignore key repeat and when paused)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (paused || e.repeat) return;
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
         handleAdvance();
@@ -160,7 +162,7 @@ export function CatchBanner({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleAdvance]);
+  }, [paused, handleAdvance]);
 
   const rarityColor = RARITY_COLORS[caught.rarity] ?? 'var(--rarity-common)';
   const shownSteps = breakdown.steps.slice(0, visibleCount);
@@ -216,6 +218,7 @@ export function CatchBanner({
 
       {/* Main Diagonal-Split Catch Card */}
       <div
+        data-tour="catch-banner"
         className={`pixel-panel anim-banner-in rarity-${caught.rarity}`}
         style={{
           position: 'relative',

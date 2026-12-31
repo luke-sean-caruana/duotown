@@ -205,6 +205,29 @@ class BaitoSynth implements SynthAPI {
     }
   }
 
+  playPump(valid: boolean, progress: number): void {
+    const p = Math.max(0, Math.min(1, progress));
+    if (valid) {
+      // Crisp rising tactile winch-click + bright splash pop whose pitch rises with progress
+      const clickFreq = 460 + p * 540;
+      this.tone(clickFreq, 'triangle', 0, 0.042, 0.22, clickFreq * 1.38);
+      this.tone(clickFreq * 1.5, 'sine', 0.008, 0.065, 0.16, clickFreq * 1.9);
+      this.noise(
+        0.004,
+        0.06,
+        'bandpass',
+        1100 + p * 900,
+        2200 + p * 1200,
+        2.0,
+        0.14,
+      );
+    } else {
+      // Dull low muffled clunk signaling wrong direction or snagged
+      this.tone(140, 'triangle', 0, 0.085, 0.24, 95);
+      this.noise(0, 0.055, 'lowpass', 420, 180, 1.2, 0.14);
+    }
+  }
+
   playCatchHook(): void {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {

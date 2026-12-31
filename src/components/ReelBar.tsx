@@ -1,28 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
-import type { ReelBarProps } from '../types/components';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReelBarProps, ReelLiveState } from '../types/components';
 import { BOSS_RULE_BY_ID } from '../data/catalog';
 import { RARITY_COLORS } from '../data/fish';
+import {
+  applySpacePump,
+  computeReelRawStreak,
+  createReelPhysicsState,
+  stepReelPhysics,
+  toReelLiveState,
+  type ReelPhysicsConfig,
+  type ReelPhysicsState,
+} from '../game/reelPhysics';
 import { PixelSprite } from './PixelSprite';
-
-interface ReelSnapshot {
-  bobberPos: number; // 0..1
-  sweetCenter: number; // 0..1
-  sweetWidth: number; // 0.14..0.56
-  progress: number; // 0..100
-  inSweet: boolean;
-  holding: boolean;
-  snagged: boolean;
-  flawless: boolean;
-}
 
 export interface ExtendedReelBarProps extends ReelBarProps {
   paused?: boolean;
   initialHolding?: boolean;
 }
 
-const STARTING_PROGRESS = 32;
-const RING_RADIUS = 34;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+type PumpFeedbackKind = 'none' | 'ok' | 'wrong' | 'snagged';
 
 export function ReelBar({
   species,
@@ -33,108 +29,212 @@ export function ReelBar({
   paused = false,
   initialHolding = false,
   onTensionChange,
+  onReelStateChange,
   onSuccess,
   onSnap,
   onTickSound,
+  onPumpSound,
 }: ExtendedReelBarProps) {
-  const baseWidth = Math.max(
-    0.16,
-    0.34 - (species.reelDifficulty - 1) * 0.017,
-  );
-  const initialSweetWidth = Math.max(
-    0.14,
-    Math.min(0.56, baseWidth + sweetZoneBonus + (turboActive ? 0.08 : 0)),
-  );
+  const initialConfig: ReelPhysicsConfig = {
+    difficulty: species.reelDifficulty,
+    behavior: species.reelBehavior,
+    bossRuleId,
+    sweetZoneBonus,
+    turboActive,
+  };
 
-  const [view, setView] = useState<ReelSnapshot>({
-    bobberPos: 0.5,
-    sweetCenter: 0.5,
-    sweetWidth: initialSweetWidth,
-    progress: STARTING_PROGRESS,
-    inSweet: true,
-    holding: Boolean(initialHolding),
-    snagged: false,
-    flawless: false,
-  });
+  const [view, setView] = useState<ReelLiveState>(() =>
+    toReelLiveState(createReelPhysicsState(initialConfig), 0),
+  );
+  const [pumpFeedback, setPumpFeedback] = useState<PumpFeedbackKind>('none');
 
-  const holdingRef = useRef(Boolean(initialHolding));
-  const initialHoldingRef = useRef(Boolean(initialHolding));
-  initialHoldingRef.current = Boolean(initialHolding);
+  // Input refs: track keyboard and pointer holds independently so most-recently-pressed wins
+  const leftKeyHeldRef = useRef(false);
+  const rightKeyHeldRef = useRef(false);
+  const leftPtrHeldRef = useRef(false);
+  const rightPtrHeldRef = useRef(false);
+  const lastDirRef = useRef<-1 | 1>(1);
+
   const pausedRef = useRef(Boolean(paused));
   pausedRef.current = Boolean(paused);
-  const finishedRef = useRef(false);
 
-  // Keep latest callbacks in refs so RAF loop stays stable
+  // Preserve initialHolding prop signature for compatibility
+  const initialHoldingRef = useRef(Boolean(initialHolding));
+  initialHoldingRef.current = Boolean(initialHolding);
+
+  const finishedRef = useRef(false);
+  const physicsRef = useRef<ReelPhysicsState | null>(null);
+  const configRef = useRef<ReelPhysicsConfig>(initialConfig);
+  const feedbackTimerRef = useRef<number | null>(null);
+
   const callbacksRef = useRef({
     onTensionChange,
+    onReelStateChange,
     onSuccess,
     onSnap,
     onTickSound,
+    onPumpSound,
     isMuted,
   });
   callbacksRef.current = {
     onTensionChange,
+    onReelStateChange,
     onSuccess,
     onSnap,
     onTickSound,
+    onPumpSound,
     isMuted,
   };
 
+  const getPlayerPull = useCallback((): -1 | 0 | 1 => {
+    const left = leftKeyHeldRef.current || leftPtrHeldRef.current;
+    const right = rightKeyHeldRef.current || rightPtrHeldRef.current;
+    if (left && right) return lastDirRef.current;
+    if (left) return -1;
+    if (right) return 1;
+    return 0;
+  }, []);
+
+  const flashPump = useCallback((kind: 'ok' | 'wrong' | 'snagged') => {
+    setPumpFeedback(kind);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(
+      () => {
+        setPumpFeedback('none');
+        feedbackTimerRef.current = null;
+      },
+      kind === 'ok' ? 160 : 280,
+    );
+  }, []);
+
+  const finishIfTerminalRef = useRef<(state: ReelPhysicsState) => boolean>(
+    () => false,
+  );
+  finishIfTerminalRef.current = (state: ReelPhysicsState): boolean => {
+    if (finishedRef.current) return true;
+    if (state.outcome === 'caught') {
+      finishedRef.current = true;
+      callbacksRef.current.onTensionChange(0);
+      callbacksRef.current.onSuccess(computeReelRawStreak(state));
+      return true;
+    }
+    if (state.outcome === 'snapped') {
+      finishedRef.current = true;
+      callbacksRef.current.onTensionChange(0);
+      callbacksRef.current.onSnap();
+      return true;
+    }
+    return false;
+  };
+
+  const triggerPumpRef = useRef<() => void>(() => {});
+  triggerPumpRef.current = () => {
+    if (pausedRef.current || finishedRef.current) return;
+    const current = physicsRef.current;
+    if (!current) return;
+
+    const pull = getPlayerPull();
+    const res = applySpacePump(current, pull, configRef.current);
+    physicsRef.current = res.nextState;
+
+    if (res.reason !== 'cooldown' && !callbacksRef.current.isMuted) {
+      callbacksRef.current.onPumpSound?.(
+        res.pumped,
+        res.nextState.progress / 100,
+      );
+    }
+
+    if (res.pumped) {
+      flashPump('ok');
+      const live = toReelLiveState(res.nextState, pull);
+      setView(live);
+      callbacksRef.current.onReelStateChange?.(live);
+      finishIfTerminalRef.current(res.nextState);
+    } else if (res.reason === 'wrong_dir') {
+      flashPump('wrong');
+    } else if (res.reason === 'snagged') {
+      flashPump('snagged');
+    }
+  };
+
+  const triggerPump = useCallback(() => {
+    triggerPumpRef.current();
+  }, []);
+
   useEffect(() => {
     finishedRef.current = false;
-    holdingRef.current = initialHoldingRef.current;
+    leftKeyHeldRef.current = false;
+    rightKeyHeldRef.current = false;
+    leftPtrHeldRef.current = false;
+    rightPtrHeldRef.current = false;
 
-    const sweetWidth = initialSweetWidth;
-    const halfW = sweetWidth / 2;
-    const minCenter = halfW + 0.02;
-    const maxCenter = 1 - halfW - 0.02;
-
-    const state = {
-      bobberPos: 0.5,
-      bobberVel: 0,
-      sweetCenter: 0.5,
-      sweetVel: 0.16,
-      sweetTarget: 0.5,
-      aiTimer: 0.45,
-      elapsed: 0,
-      progress: STARTING_PROGRESS,
-      sweetStreak: 0,
-      bestSweetStreak: 0,
-      ticksTotal: 0,
-      ticksInSweet: 0,
-      snagTimer: 1.9,
-      snagLockRemaining: 0,
-      lastTickTime: 0,
-      lastTensionTime: 0,
+    const config: ReelPhysicsConfig = {
+      difficulty: species.reelDifficulty,
+      behavior: species.reelBehavior,
+      bossRuleId,
+      sweetZoneBonus,
+      turboActive,
     };
+    configRef.current = config;
 
-    const diff = species.reelDifficulty;
-    const isUndertow = bossRuleId === 'undertow';
-    const isSnagBoss = bossRuleId === 'snag';
+    const initialState = createReelPhysicsState(config);
+    physicsRef.current = initialState;
+
+    const initialLive = toReelLiveState(initialState, 0);
+    setView(initialLive);
+    callbacksRef.current.onReelStateChange?.(initialLive);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (pausedRef.current) return;
-      if (e.code === 'Space' || e.key === ' ') {
+      if (
+        e.code === 'Space' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
         e.preventDefault();
-        holdingRef.current = true;
+      }
+      if (pausedRef.current || finishedRef.current) return;
+
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+        if (!leftKeyHeldRef.current) {
+          leftKeyHeldRef.current = true;
+          lastDirRef.current = -1;
+        }
+      } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+        if (!rightKeyHeldRef.current) {
+          rightKeyHeldRef.current = true;
+          lastDirRef.current = 1;
+        }
+      } else if (e.code === 'Space' && !e.repeat) {
+        triggerPumpRef.current();
       }
     };
+
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === ' ') {
-        e.preventDefault();
-        holdingRef.current = false;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+        leftKeyHeldRef.current = false;
+      } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+        rightKeyHeldRef.current = false;
       }
     };
+
     const handleBlur = () => {
-      holdingRef.current = false;
+      leftKeyHeldRef.current = false;
+      rightKeyHeldRef.current = false;
+      leftPtrHeldRef.current = false;
+      rightPtrHeldRef.current = false;
     };
 
     window.addEventListener('keydown', handleKeyDown, { passive: false });
-    window.addEventListener('keyup', handleKeyUp, { passive: false });
+    window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
 
     let rafId = 0;
     let lastTs = performance.now();
+    let lastTickTime = lastTs;
+    let lastTensionTime = lastTs;
+    let lastEmitTime = lastTs;
 
     const step = (ts: number) => {
       if (finishedRef.current) return;
@@ -147,193 +247,47 @@ export function ReelBar({
 
       const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
-      state.elapsed += dt;
 
-      // Boss Snag rule: periodic brief line lock
-      if (isSnagBoss) {
-        if (state.snagLockRemaining > 0) {
-          state.snagLockRemaining = Math.max(0, state.snagLockRemaining - dt);
-        } else {
-          state.snagTimer -= dt;
-          if (state.snagTimer <= 0) {
-            state.snagLockRemaining = 0.34;
-            state.snagTimer = 2.2 + Math.random() * 1.1;
-          }
+      const current = physicsRef.current;
+      if (!current) return;
+
+      const pull = getPlayerPull();
+      const next = stepReelPhysics(current, dt, pull, config);
+      physicsRef.current = next;
+
+      const live = toReelLiveState(next, pull);
+
+      // Periodic tick sound (~140ms) when actively counter-pulling
+      if (ts - lastTickTime >= 140) {
+        lastTickTime = ts;
+        if (live.counterPulling && !callbacksRef.current.isMuted) {
+          callbacksRef.current.onTickSound?.(true, next.progress / 100);
         }
       }
 
-      const snagged = state.snagLockRemaining > 0;
-
-      // Update bobber physics
-      const pullAccel = turboActive ? 2.55 : 2.25;
-      const dragAccel = -1.92;
-      const undertowAccel = isUndertow ? -0.44 : 0;
-
-      if (snagged) {
-        // Line snagged: heavily damped movement
-        state.bobberVel *= Math.pow(0.08, dt);
-      } else {
-        const accel =
-          (holdingRef.current ? pullAccel : dragAccel) + undertowAccel;
-        state.bobberVel += accel * dt;
-        state.bobberVel *= Math.pow(0.28, dt); // smooth water damping
-        const maxVel = 0.92;
-        state.bobberVel = Math.max(-maxVel, Math.min(maxVel, state.bobberVel));
-      }
-
-      state.bobberPos += state.bobberVel * dt;
-      if (state.bobberPos < 0.02) {
-        state.bobberPos = 0.02;
-        state.bobberVel = Math.max(0, -state.bobberVel * 0.25);
-      } else if (state.bobberPos > 0.98) {
-        state.bobberPos = 0.98;
-        state.bobberVel = Math.min(0, -state.bobberVel * 0.25);
-      }
-
-      // Update sweet-zone fish tug physics by species.reelBehavior
-      const speedScale = 0.72 + diff * 0.095;
-      switch (species.reelBehavior) {
-        case 'calm': {
-          const span = (maxCenter - minCenter) * 0.36;
-          state.sweetCenter =
-            0.5 + Math.sin(state.elapsed * 1.25 * speedScale) * span;
-          break;
-        }
-        case 'darting': {
-          state.aiTimer -= dt;
-          if (state.aiTimer <= 0) {
-            state.sweetTarget =
-              minCenter + Math.random() * (maxCenter - minCenter);
-            state.aiTimer = Math.max(0.42, 1.15 - diff * 0.055);
-          }
-          const delta = state.sweetTarget - state.sweetCenter;
-          state.sweetCenter +=
-            delta * Math.min(1, dt * (3.6 + diff * 0.25));
-          break;
-        }
-        case 'thrashing': {
-          state.aiTimer -= dt;
-          if (state.aiTimer <= 0) {
-            const dir = Math.random() < 0.5 ? -1 : 1;
-            state.sweetVel = dir * (0.28 + diff * 0.042);
-            state.aiTimer = Math.max(0.28, 0.7 - diff * 0.03);
-          }
-          state.sweetCenter += state.sweetVel * dt;
-          if (state.sweetCenter <= minCenter) {
-            state.sweetCenter = minCenter;
-            state.sweetVel = Math.abs(state.sweetVel);
-          } else if (state.sweetCenter >= maxCenter) {
-            state.sweetCenter = maxCenter;
-            state.sweetVel = -Math.abs(state.sweetVel);
-          }
-          break;
-        }
-        case 'heavy': {
-          const heavyMax = Math.min(maxCenter, 0.68);
-          const mid = (minCenter + heavyMax) * 0.5;
-          const amp = (heavyMax - minCenter) * 0.45;
-          state.sweetCenter =
-            mid + Math.sin(state.elapsed * 0.95 * speedScale) * amp;
-          break;
-        }
-        case 'erratic': {
-          state.aiTimer -= dt;
-          if (state.aiTimer <= 0) {
-            state.sweetTarget =
-              minCenter + Math.random() * (maxCenter - minCenter);
-            state.aiTimer = Math.max(0.26, 0.62 - diff * 0.028);
-          }
-          const surge = 1 + 0.45 * Math.sin(state.elapsed * 5.2);
-          const delta = state.sweetTarget - state.sweetCenter;
-          state.sweetCenter +=
-            delta * Math.min(1, dt * (3.2 + diff * 0.28) * surge);
-          break;
-        }
-      }
-
-      state.sweetCenter = Math.max(
-        minCenter,
-        Math.min(maxCenter, state.sweetCenter),
-      );
-
-      // Generous 0.022 forgiveness margin on sweet zone
-      const inSweet =
-        Math.abs(state.bobberPos - state.sweetCenter) <= halfW + 0.022;
-
-      // Progress fill / drain
-      const fillRate =
-        (turboActive ? 38 : 28) - (diff - 1) * 0.95;
-      const drainRate = 10.5 + (diff - 1) * 1.15;
-
-      if (inSweet) {
-        state.progress = Math.min(100, state.progress + fillRate * dt);
-      } else {
-        state.progress = Math.max(0, state.progress - drainRate * dt);
-      }
-
-      // Periodic audio tick (~90ms)
-      if (ts - state.lastTickTime >= 90) {
-        state.lastTickTime = ts;
-        state.ticksTotal += 1;
-        if (inSweet) {
-          state.ticksInSweet += 1;
-          state.sweetStreak += 1;
-          if (state.sweetStreak > state.bestSweetStreak) {
-            state.bestSweetStreak = state.sweetStreak;
-          }
-        } else {
-          state.sweetStreak = 0;
-        }
-        if (!callbacksRef.current.isMuted) {
-          callbacksRef.current.onTickSound?.(inSweet, state.progress / 100);
-        }
-      }
-
-      // Throttled tension reporting (~50ms)
-      if (ts - state.lastTensionTime >= 50) {
-        state.lastTensionTime = ts;
+      // Throttled tension update (~50ms)
+      if (ts - lastTensionTime >= 50) {
+        lastTensionTime = ts;
         const tension = Math.max(
           0,
           Math.min(
             1,
-            (holdingRef.current ? 0.45 : 0.15) +
-              state.bobberPos * 0.35 +
-              (inSweet ? 0.15 : 0),
+            (live.counterPulling ? 0.62 : pull !== 0 ? 0.42 : 0.16) +
+              (live.snagged ? 0.24 : 0) +
+              (next.progress / 100) * 0.2,
           ),
         );
         callbacksRef.current.onTensionChange(tension);
       }
 
-      const flawless =
-        state.ticksInSweet / Math.max(1, state.ticksTotal) >= 0.9 &&
-        state.progress > 65;
-
-      setView({
-        bobberPos: state.bobberPos,
-        sweetCenter: state.sweetCenter,
-        sweetWidth,
-        progress: state.progress,
-        inSweet,
-        holding: holdingRef.current,
-        snagged,
-        flawless,
-      });
-
-      if (state.progress >= 100) {
-        finishedRef.current = true;
-        callbacksRef.current.onTensionChange(0);
-        const effectiveStreak = Math.max(
-          state.bestSweetStreak,
-          Math.round((state.ticksInSweet / Math.max(1, state.ticksTotal)) * 38),
-        );
-        callbacksRef.current.onSuccess(effectiveStreak);
-        return;
+      // Emit live state & update React view cleanly (~30-60fps)
+      if (ts - lastEmitTime >= 20 || next.outcome !== 'active') {
+        lastEmitTime = ts;
+        setView(live);
+        callbacksRef.current.onReelStateChange?.(live);
       }
 
-      if (state.progress <= 0) {
-        finishedRef.current = true;
-        callbacksRef.current.onTensionChange(0);
-        callbacksRef.current.onSnap();
+      if (finishIfTerminalRef.current(next)) {
         return;
       }
 
@@ -344,6 +298,10 @@ export function ReelBar({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
@@ -353,287 +311,526 @@ export function ReelBar({
     species.reelDifficulty,
     species.reelBehavior,
     bossRuleId,
-    initialSweetWidth,
+    sweetZoneBonus,
     turboActive,
   ]);
 
-  const isWarning = view.progress < 24 && !view.inSweet;
-  const sweetLeftPct = (view.sweetCenter - view.sweetWidth / 2) * 100;
-  const sweetWidthPct = view.sweetWidth * 100;
-  const bobberLeftPct = view.bobberPos * 100;
-  const progressOffset =
-    RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, view.progress)) / 100);
+  const handlePullPointerDown =
+    (dir: -1 | 1) => (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      if (pausedRef.current || finishedRef.current) return;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic pointer events
+      }
+      if (dir === -1) {
+        leftPtrHeldRef.current = true;
+      } else {
+        rightPtrHeldRef.current = true;
+      }
+      lastDirRef.current = dir;
+    };
+
+  const handlePullPointerUp =
+    (dir: -1 | 1) => (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      if (dir === -1) {
+        leftPtrHeldRef.current = false;
+      } else {
+        rightPtrHeldRef.current = false;
+      }
+    };
+
+  const handlePullPointerLeave =
+    (dir: -1 | 1) => (e: React.PointerEvent<HTMLButtonElement>) => {
+      let captured = false;
+      try {
+        captured = e.currentTarget.hasPointerCapture(e.pointerId);
+      } catch {
+        captured = false;
+      }
+      if (!captured) {
+        if (dir === -1) {
+          leftPtrHeldRef.current = false;
+        } else {
+          rightPtrHeldRef.current = false;
+        }
+      }
+    };
+
+  const requiredPull: -1 | 1 = view.fishDir === -1 ? 1 : -1;
+  const isDanger = view.progress < 24 && !view.counterPulling;
+  const fatiguePct = Math.round(
+    Math.max(0, Math.min(1, view.fatigue)) * 100,
+  );
+  const progressPct = Math.max(0, Math.min(100, view.progress));
+  const fishLeftPct = Math.max(6, Math.min(94, view.fishX * 100));
 
   const bossRule = bossRuleId ? BOSS_RULE_BY_ID[bossRuleId] : null;
   const rarityColor = RARITY_COLORS[species.rarity] ?? 'var(--rarity-common)';
 
-  const handlePressStart = (e: React.PointerEvent) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    holdingRef.current = true;
-  };
+  const leftActive = view.playerPull === -1;
+  const rightActive = view.playerPull === 1;
+  const leftRequired = requiredPull === -1 && !view.snagged;
+  const rightRequired = requiredPull === 1 && !view.snagged;
 
-  const handlePressEnd = (e: React.PointerEvent) => {
-    e.preventDefault();
-    holdingRef.current = false;
-  };
+  const statusPillBg = view.snagged
+    ? 'var(--mult-red)'
+    : view.counterPulling
+      ? 'var(--emerald)'
+      : 'var(--gold)';
+  const statusPillColor = view.snagged ? '#ffffff' : '#08180e';
+  const statusPillText = view.snagged
+    ? 'Snagged!'
+    : view.counterPulling
+      ? 'Countering — Tap Space!'
+      : view.fishDir === -1
+        ? 'Hold D / →'
+        : 'Hold A / ←';
+
+  const pumpLabel =
+    pumpFeedback === 'wrong'
+      ? 'Pull opposite!'
+      : pumpFeedback === 'snagged'
+        ? 'Snagged!'
+        : 'Tap Space';
 
   return (
     <div
-      className={`pixel-panel ${isWarning ? 'anim-shake' : ''}`}
+      data-tour="reel-controls"
+      data-fish-dir={view.fishDir}
+      data-player-pull={view.playerPull}
+      data-counter-pulling={String(view.counterPulling)}
+      data-reel-progress={Math.round(progressPct)}
+      data-fatigue={fatiguePct}
+      className="pixel-panel"
       style={{
-        width: 'min(640px, 94%)',
-        padding: '12px 16px',
+        width: 'min(660px, 95%)',
+        maxHeight: 168,
+        padding: '8px 12px',
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: 'row',
+        alignItems: 'stretch',
         gap: 10,
-        background: 'rgba(14, 25, 38, 0.94)',
-        borderColor: isWarning ? 'var(--mult-red)' : 'var(--border-pixel-dark)',
+        background: 'rgba(14, 25, 38, 0.95)',
+        borderColor: isDanger
+          ? 'var(--mult-red)'
+          : 'var(--border-pixel-dark)',
       }}
     >
-      {/* Top status row */}
+      {/* Left / Main Column */}
       <div
         style={{
+          flex: 1,
+          minWidth: 0,
           display: 'flex',
-          alignItems: 'center',
+          flexDirection: 'column',
           justifyContent: 'space-between',
-          gap: 10,
+          gap: 6,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <PixelSprite id="ui_hook" size={22} />
-          <span
-            className="font-display"
-            style={{ fontSize: 13, color: rarityColor }}
-          >
-            HOOKED!
-          </span>
-          <span style={{ color: 'var(--text-muted)', fontSize: 18 }}>
-            {species.reelBehavior} fight
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {turboActive && (
-            <span
-              className="rarity-badge"
-              style={{ background: 'var(--gold)', color: '#1b1100' }}
-            >
-              TURBO
-            </span>
-          )}
-          {view.snagged && (
-            <span
-              className="rarity-badge"
-              style={{ background: 'var(--mult-red)', color: '#fff' }}
-            >
-              SNAG!
-            </span>
-          )}
-          {bossRule && (bossRuleId === 'undertow' || bossRuleId === 'snag') && (
-            <span
-              className="rarity-badge"
-              style={{ background: bossRule.badgeColor, color: '#070e16' }}
-            >
-              {bossRule.name}
-            </span>
-          )}
-          <span
-            className="font-display"
+        {/* 1. Compact Status Header + Fish Fatigue Bar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            minHeight: 22,
+          }}
+        >
+          <div
             style={{
-              fontSize: 13,
-              color: isWarning
-                ? 'var(--mult-red)'
-                : view.inSweet
-                  ? 'var(--emerald)'
-                  : 'var(--text-main)',
-              minWidth: 46,
-              textAlign: 'right',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              minWidth: 0,
             }}
           >
-            {Math.round(view.progress)}%
-          </span>
-        </div>
-      </div>
+            <PixelSprite id="ui_hook" size={18} />
+            <span
+              className="font-display"
+              style={{ fontSize: 12, color: rarityColor, whiteSpace: 'nowrap' }}
+            >
+              Hooked
+            </span>
+            <span
+              style={{
+                color: 'var(--text-muted)',
+                fontSize: 17,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {species.reelBehavior}
+            </span>
+            {turboActive && (
+              <span
+                className="rarity-badge"
+                style={{ background: 'var(--gold)', color: '#1b1100' }}
+              >
+                Turbo
+              </span>
+            )}
+            {view.snagged && (
+              <span
+                className="rarity-badge"
+                style={{ background: 'var(--mult-red)', color: '#ffffff' }}
+              >
+                Snag
+              </span>
+            )}
+            {bossRule &&
+              (bossRuleId === 'undertow' || bossRuleId === 'snag') && (
+                <span
+                  className="rarity-badge"
+                  style={{
+                    background: bossRule.badgeColor,
+                    color: '#070e16',
+                  }}
+                >
+                  {bossRule.name}
+                </span>
+              )}
+          </div>
 
-      {/* Main horizontal tension track + circular REEL button */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 14,
-        }}
-      >
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {/* Tension Track */}
+          {/* Fish Fatigue Meter */}
           <div
-            className="pixel-panel-deep"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              flexShrink: 0,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 16,
+                color: 'var(--text-muted)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Tiredness {fatiguePct}%
+            </span>
+            <div
+              style={{
+                width: 72,
+                height: 10,
+                background: '#08131f',
+                border: '2px solid var(--border-pixel-dark)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${fatiguePct}%`,
+                  height: '100%',
+                  background:
+                    'linear-gradient(90deg, var(--emerald) 0%, var(--gold) 100%)',
+                  transition: 'width 90ms linear',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Pull Direction & Catch Window Track */}
+        <div
+          className="pixel-panel-deep"
+          style={{
+            position: 'relative',
+            height: 54,
+            padding: '4px 10px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            overflow: 'hidden',
+            background: '#08131f',
+            borderColor: view.telegraphing
+              ? 'var(--gold)'
+              : view.snagged
+                ? 'var(--mult-red)'
+                : 'var(--border-pixel-dark)',
+            boxShadow: view.telegraphing
+              ? 'inset 0 0 0 2px var(--gold)'
+              : undefined,
+          }}
+        >
+          {/* Top strip: Directional label + Counter-pull status pill */}
+          <div
             style={{
               position: 'relative',
-              height: 40,
-              overflow: 'hidden',
-              background: '#08131f',
+              zIndex: 2,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
             }}
           >
-            {/* Subtle water tick marks */}
-            <div
+            <span
+              className="font-display"
               style={{
-                position: 'absolute',
-                inset: 0,
-                backgroundImage:
-                  'repeating-linear-gradient(90deg, transparent 0 38px, rgba(92,124,157,0.16) 38px 40px)',
-                pointerEvents: 'none',
+                fontSize: 11,
+                color: view.telegraphing ? 'var(--gold)' : 'var(--text-main)',
+                whiteSpace: 'nowrap',
               }}
-            />
+            >
+              {view.fishDir === -1
+                ? '<<< Fish Pulling Left'
+                : 'Fish Pulling Right >>>'}
+            </span>
 
-            {/* Sweet Zone Bar */}
-            <div
+            <span
+              className="font-display"
               style={{
-                position: 'absolute',
-                top: 3,
-                bottom: 3,
-                left: `${sweetLeftPct}%`,
-                width: `${sweetWidthPct}%`,
-                background: view.inSweet
-                  ? 'linear-gradient(180deg, #ffe26a 0%, #ffc312 100%)'
-                  : 'linear-gradient(180deg, #e0a619 0%, #a87400 100%)',
+                fontSize: 10,
+                padding: '2px 7px',
+                background: statusPillBg,
+                color: statusPillColor,
                 border: '2px solid #070e16',
-                boxShadow: view.inSweet
-                  ? 'inset 0 2px 0 rgba(255,255,255,0.55), 0 0 0 2px rgba(46,213,115,0.75)'
-                  : 'inset 0 2px 0 rgba(255,255,255,0.28)',
+                whiteSpace: 'nowrap',
+                lineHeight: 1.2,
               }}
-            />
+            >
+              {statusPillText}
+            </span>
+          </div>
 
-            {/* Moving Bobber Indicator */}
+          {/* Bottom lane: Fish position track */}
+          <div
+            style={{
+              position: 'relative',
+              height: 22,
+              width: '100%',
+              backgroundImage:
+                'repeating-linear-gradient(90deg, transparent 0 34px, rgba(92,124,157,0.16) 34px 36px)',
+            }}
+          >
+            {/* Moving pixel fish marker */}
             <div
               style={{
                 position: 'absolute',
                 top: '50%',
-                left: `${bobberLeftPct}%`,
-                transform: 'translate(-50%, -50%)',
-                width: 28,
-                height: 32,
+                left: `${fishLeftPct}%`,
+                transform: `translate(-50%, -50%) scaleX(${view.fishDir === -1 ? -1 : 1})`,
+                width: 24,
+                height: 24,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 pointerEvents: 'none',
-                filter: view.snagged ? 'grayscale(0.7)' : 'none',
+                filter: view.snagged ? 'grayscale(0.75)' : 'none',
               }}
             >
-              <PixelSprite id="ui_bobber" size={28} />
+              <PixelSprite id={species.id} size={22} />
             </div>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: 16,
-              color: 'var(--text-muted)',
-            }}
-          >
-            <span>Hold SPACE or REEL to pull right</span>
-            <span
-              style={{
-                color: isWarning
-                  ? 'var(--mult-red)'
-                  : view.flawless || view.inSweet
-                    ? 'var(--emerald)'
-                    : 'var(--text-dim)',
-              }}
-            >
-              {isWarning
-                ? 'Line snapping!'
-                : view.flawless
-                  ? 'Flawless!'
-                  : view.inSweet
-                    ? 'In sweet zone'
-                    : 'Keep bobber on gold'}
-            </span>
           </div>
         </div>
 
-        {/* Chunky Circular REEL Button with SVG Progress Ring */}
-        <button
-          type="button"
-          onPointerDown={handlePressStart}
-          onPointerUp={handlePressEnd}
-          onPointerCancel={handlePressEnd}
-          onPointerLeave={handlePressEnd}
-          aria-label="Hold to reel"
+        {/* 3. Control Row: 3 equal-height buttons */}
+        <div
           style={{
-            position: 'relative',
-            width: 86,
-            height: 86,
-            flexShrink: 0,
-            borderRadius: '50%',
-            background: view.holding
-              ? 'var(--gold)'
-              : isWarning
-                ? 'var(--mult-red)'
-                : 'var(--emerald)',
-            border: '4px solid var(--border-pixel-dark)',
-            boxShadow: view.holding
-              ? 'inset 0 3px 0 rgba(0,0,0,0.3), 0 1px 0 rgba(0,0,0,0.5)'
-              : 'inset 0 3px 0 rgba(255,255,255,0.35), inset 0 -4px 0 rgba(0,0,0,0.35), 0 4px 0 rgba(0,0,0,0.55)',
-            transform: view.holding ? 'translateY(3px)' : 'translateY(0)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            touchAction: 'none',
-            padding: 0,
+            display: 'grid',
+            gridTemplateColumns: '1fr 1.2fr 1fr',
+            gap: 8,
+            height: 38,
           }}
         >
-          <svg
-            width={82}
-            height={82}
-            viewBox="0 0 82 82"
+          {/* Pull Left */}
+          <button
+            type="button"
+            className={`pixel-btn ${
+              leftActive && view.counterPulling
+                ? 'pixel-btn-primary'
+                : leftRequired
+                  ? 'pixel-btn-gold'
+                  : ''
+            }`}
+            onPointerDown={handlePullPointerDown(-1)}
+            onPointerUp={handlePullPointerUp(-1)}
+            onPointerCancel={handlePullPointerUp(-1)}
+            onPointerLeave={handlePullPointerLeave(-1)}
+            aria-label="Pull Left (A)"
+            style={{
+              height: '100%',
+              padding: '0 8px',
+              fontSize: 11,
+              touchAction: 'none',
+              transform: leftActive ? 'translateY(2px)' : undefined,
+            }}
+          >
+            ← Left (A)
+          </button>
+
+          {/* Tap Space Pump */}
+          <button
+            type="button"
+            className={`pixel-btn ${
+              pumpFeedback === 'wrong' || pumpFeedback === 'snagged'
+                ? 'pixel-btn-red anim-shake'
+                : view.counterPulling
+                  ? 'pixel-btn-primary'
+                  : 'pixel-btn-blue'
+            }`}
+            onClick={triggerPump}
+            aria-label="Tap Space to reel"
+            style={{
+              height: '100%',
+              padding: '0 8px',
+              fontSize: 11,
+              transform:
+                pumpFeedback === 'ok' ? 'translateY(-2px)' : undefined,
+            }}
+          >
+            {pumpLabel}
+          </button>
+
+          {/* Pull Right */}
+          <button
+            type="button"
+            className={`pixel-btn ${
+              rightActive && view.counterPulling
+                ? 'pixel-btn-primary'
+                : rightRequired
+                  ? 'pixel-btn-gold'
+                  : ''
+            }`}
+            onPointerDown={handlePullPointerDown(1)}
+            onPointerUp={handlePullPointerUp(1)}
+            onPointerCancel={handlePullPointerUp(1)}
+            onPointerLeave={handlePullPointerLeave(1)}
+            aria-label="Pull Right (D)"
+            style={{
+              height: '100%',
+              padding: '0 8px',
+              fontSize: 11,
+              touchAction: 'none',
+              transform: rightActive ? 'translateY(2px)' : undefined,
+            }}
+          >
+            Right (D) →
+          </button>
+        </div>
+      </div>
+
+      {/* Right Column: Dedicated Vertical Catch Progress Bar */}
+      <div
+        className={isDanger ? 'anim-shake' : undefined}
+        style={{
+          width: 56,
+          flexShrink: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 3,
+        }}
+      >
+        <span
+          className="font-display"
+          style={{
+            fontSize: 9,
+            color: 'var(--emerald)',
+            lineHeight: 1,
+          }}
+        >
+          Land
+        </span>
+
+        {/* Vertical pixel track */}
+        <div
+          className="pixel-panel-deep"
+          style={{
+            position: 'relative',
+            flex: 1,
+            width: 30,
+            minHeight: 74,
+            background: '#08131f',
+            overflow: 'hidden',
+            borderColor:
+              pumpFeedback === 'ok'
+                ? 'var(--emerald)'
+                : isDanger
+                  ? 'var(--mult-red)'
+                  : 'var(--border-pixel-dark)',
+          }}
+        >
+          {/* Bottom danger zone (0..24%) */}
+          <div
             style={{
               position: 'absolute',
-              inset: -2,
-              transform: 'rotate(-90deg)',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '24%',
+              background: 'rgba(201, 42, 56, 0.28)',
+              borderTop: '2px solid rgba(201, 42, 56, 0.6)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Fill rising from bottom 0% to top 100% */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: `${progressPct}%`,
+              background:
+                pumpFeedback === 'ok'
+                  ? '#7dffb3'
+                  : isDanger
+                    ? 'var(--mult-red)'
+                    : 'var(--emerald)',
+              transition: 'background-color 90ms ease',
+            }}
+          />
+
+          {/* Bobbing marker riding at progress% height */}
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: `${Math.max(8, Math.min(92, progressPct))}%`,
+              transform: 'translate(-50%, 50%)',
+              width: 18,
+              height: 18,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               pointerEvents: 'none',
             }}
           >
-            <circle
-              cx={41}
-              cy={41}
-              r={RING_RADIUS}
-              fill="none"
-              stroke="rgba(7, 14, 22, 0.45)"
-              strokeWidth={6}
-            />
-            <circle
-              cx={41}
-              cy={41}
-              r={RING_RADIUS}
-              fill="none"
-              stroke={
-                isWarning
-                  ? '#ffffff'
-                  : view.inSweet
-                    ? '#fff5b8'
-                    : '#d7e6f5'
-              }
-              strokeWidth={6}
-              strokeDasharray={RING_CIRCUMFERENCE}
-              strokeDashoffset={progressOffset}
-            />
-          </svg>
-          <span
-            className="font-display"
-            style={{
-              position: 'relative',
-              zIndex: 1,
-              fontSize: 13,
-              color: isWarning ? '#ffffff' : '#071c10',
-              letterSpacing: '0.04em',
-            }}
-          >
-            REEL
-          </span>
-        </button>
+            <PixelSprite id="ui_bobber" size={16} />
+          </div>
+        </div>
+
+        <span
+          className="font-display"
+          style={{
+            fontSize: 9,
+            color: isDanger ? 'var(--mult-red)' : 'var(--text-dim)',
+            lineHeight: 1,
+          }}
+        >
+          Snap
+        </span>
+
+        <span
+          className="font-display"
+          style={{
+            fontSize: 10,
+            color: isDanger
+              ? 'var(--mult-red)'
+              : view.counterPulling
+                ? 'var(--emerald)'
+                : 'var(--text-main)',
+            lineHeight: 1,
+          }}
+        >
+          {Math.round(progressPct)}%
+        </span>
       </div>
     </div>
   );

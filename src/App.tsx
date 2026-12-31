@@ -16,7 +16,7 @@ import type {
   RodId,
   RunState,
 } from './types/game';
-import type { PendingCatchData } from './types/components';
+import type { PendingCatchData, ReelLiveState } from './types/components';
 import type {
   ExpansionMetaState,
   HatId,
@@ -129,6 +129,8 @@ import { HandbookModal } from './components/HandbookModal';
 import { AchievementsModal } from './components/AchievementsModal';
 import { RunEndScreen } from './components/RunEndScreen';
 import { PixelSprite } from './components/PixelSprite';
+import { TutorialOverlay } from './components/TutorialOverlay';
+import { TUTORIAL_STEPS } from './data/tutorialSteps';
 
 type ActiveModal =
   | null
@@ -232,6 +234,7 @@ export default function App() {
   const paidCastCostRef = useRef<number>(0);
   const [castPower, setCastPower] = useState(0);
   const [reelTension, setReelTension] = useState(0.5);
+  const [reelLiveState, setReelLiveState] = useState<ReelLiveState | null>(null);
   const [bobberTarget, setBobberTarget] = useState<{
     x: number;
     y: number;
@@ -243,8 +246,15 @@ export default function App() {
     ReturnType<typeof rollFishForCast> | null
   >(null);
   const [spotHit, setSpotHit] = useState(false);
+  const [headSweetSpot, setHeadSweetSpot] = useState(false);
   const targetedSpeciesRef = useRef<FishSpeciesId | undefined>(undefined);
   const [perfectHook, setPerfectHook] = useState(false);
+
+  // Interactive tutorial state
+  const [tutorialActive, setTutorialActive] = useState(false);
+  const [tutorialStepIndex, setTutorialStepIndex] = useState(0);
+  const [tutorialVisible, setTutorialVisible] = useState(false);
+  const tutorialSeenRef = useRef({ reeling: false, catch: false, shop: false });
   const [highlightedLureId, setHighlightedLureId] = useState<string | null>(
     null,
   );
@@ -623,6 +633,8 @@ export default function App() {
       setEventOutcome(null);
       setPendingCatch(null);
       setActiveCastFish(null);
+      setReelLiveState(null);
+      setHeadSweetSpot(false);
       pendingPostRevealRef.current = null;
       setSubPhase('idle');
       setCastTier(1);
@@ -643,11 +655,24 @@ export default function App() {
   );
 
   const handleStartNewRun = () => {
+    setTutorialActive(false);
+    setTutorialVisible(false);
     startRunWithSeed(selectedRodId, Date.now() >>> 0);
+  };
+
+  const handleStartTutorial = () => {
+    setActiveModal(null);
+    tutorialSeenRef.current = { reeling: false, catch: false, shop: false };
+    setTutorialActive(true);
+    setTutorialStepIndex(0);
+    setTutorialVisible(true);
+    startRunWithSeed('bamboo', 0xba170001);
   };
 
   const handleStartDaily = () => {
     setActiveModal(null);
+    setTutorialActive(false);
+    setTutorialVisible(false);
     startRunWithSeed(dailyChallenge.rodId, dailyChallenge.seed, {
       targetMult: dailyChallenge.targetMult,
       moneyBonus: dailyChallenge.startingMoneyBonus,
@@ -710,6 +735,10 @@ export default function App() {
     setLocationId(id);
     setLocationPickedForTide(run.tide);
     setWaterMatchedBait(false);
+    if (tutorialActive && tutorialStepIndex === 0) {
+      setTutorialStepIndex(1);
+      setTutorialVisible(true);
+    }
   };
 
   const handlePlayBlind = (index: 0 | 1 | 2) => {
@@ -729,11 +758,17 @@ export default function App() {
     setBobberTarget(null);
     setPendingCatch(null);
     setActiveCastFish(null);
+    setReelLiveState(null);
+    setHeadSweetSpot(false);
     pendingPostRevealRef.current = null;
     setWaterMatchedBait(false);
     setLiveScore(0);
     setLiveMult(1);
     setNoticeBanner(null);
+    if (tutorialActive && tutorialStepIndex === 1) {
+      setTutorialStepIndex(2);
+      setTutorialVisible(true);
+    }
   };
 
   const handleSkipBlind = (index: 0 | 1 | 2) => {
@@ -802,6 +837,7 @@ export default function App() {
       hitFish: boolean,
       power: number,
       hitSpeciesId?: FishSpeciesId,
+      isHeadSweetSpot = false,
     ) => {
       if (!run) return;
       clearFishingTimers();
@@ -822,9 +858,20 @@ export default function App() {
 
       setBobberTarget(target);
       setSpotHit(hitFish);
+      setHeadSweetSpot(isHeadSweetSpot);
       setSubPhase('waiting');
       setNoticeBanner(null);
       synth.playCast(power);
+
+      if (isHeadSweetSpot) {
+        pushBurst({
+          kind: 'score',
+          x: target.x,
+          y: Math.max(0.18, target.y - 0.05),
+          label: 'Head Sweet-Spot!',
+          color: '#ffc312',
+        });
+      }
 
       const waitMs = Math.round(580 + rngRef.current() * 740);
       waitTimerRef.current = window.setTimeout(() => {
@@ -838,6 +885,7 @@ export default function App() {
           const refund = paidCastCostRef.current;
           paidCastCostRef.current = 0;
           targetedSpeciesRef.current = undefined;
+          setHeadSweetSpot(false);
           if (refund > 0) {
             setRun((cur) => (cur ? { ...cur, money: cur.money + refund } : cur));
           }
@@ -901,10 +949,12 @@ export default function App() {
         {
           ...expansionCtx,
           targetedSpeciesId: targetedSpeciesRef.current,
+          headSweetSpot,
         },
       );
       setActiveCastFish(rolled);
       setReelTension(0.5);
+      setReelLiveState(null);
       setReelInitialHolding(spaceHeldRef.current);
       setSubPhase('reeling');
       synth.playCatchHook();
@@ -923,6 +973,7 @@ export default function App() {
     subPhase,
     meta,
     spotHit,
+    headSweetSpot,
     expansionCtx,
     bobberTarget,
     clearFishingTimers,
@@ -973,10 +1024,11 @@ export default function App() {
       y: number,
       hitFish: boolean,
       hitSpeciesId?: FishSpeciesId,
+      isHeadSweetSpot = false,
     ) => {
       if (!run || run.phase !== 'fishing') return;
       if (subPhase === 'idle') {
-        startWaitingForBite({ x, y }, hitFish, 0.78, hitSpeciesId);
+        startWaitingForBite({ x, y }, hitFish, 0.78, hitSpeciesId, isHeadSweetSpot);
       } else if (subPhase === 'bite') {
         handleBeginCast();
       }
@@ -998,11 +1050,13 @@ export default function App() {
           perfectHook,
           sweetStreak,
           spotBonus: spotHit,
+          headSweetSpot,
           castTier: lockedTier,
         },
         rngRef.current,
         expansionCtx,
       );
+      setReelLiveState(null);
 
       const prevRunBest = runBestWeights[caught.speciesId] ?? 0;
       const updatedRunWeights =
@@ -1100,6 +1154,7 @@ export default function App() {
       activeCastFish,
       perfectHook,
       spotHit,
+      headSweetSpot,
       expansionCtx,
       runBestWeights,
       buildSessionSnapshot,
@@ -1112,9 +1167,11 @@ export default function App() {
     pendingPostRevealRef.current = null;
     setPendingCatch(null);
     setActiveCastFish(null);
+    setReelLiveState(null);
     setHighlightedLureId(null);
     setBobberTarget(null);
     setWaterMatchedBait(false);
+    setHeadSweetSpot(false);
     targetedSpeciesRef.current = undefined;
     setSubPhase('idle');
 
@@ -1156,7 +1213,9 @@ export default function App() {
     pushBurst({ kind: 'snap', x: 0.5, y: 0.5, label: 'Snap!' });
     const { nextRun, protectedByLure } = applySnapToRun(run, activeRelicRodId);
     setActiveCastFish(null);
+    setReelLiveState(null);
     setBobberTarget(null);
+    setHeadSweetSpot(false);
     targetedSpeciesRef.current = undefined;
     if (!protectedByLure) {
       setWaterMatchedBait(false);
@@ -1533,6 +1592,60 @@ export default function App() {
 
   const isActionLocked = run?.phase === 'fishing' && subPhase !== 'idle';
 
+  // Contextual interactive tutorial triggers (reeling, catch cascade, harbor shop)
+  useEffect(() => {
+    if (!tutorialActive || !run) return;
+    if (subPhase === 'reeling' && !tutorialSeenRef.current.reeling) {
+      tutorialSeenRef.current.reeling = true;
+      setTutorialStepIndex(6);
+      setTutorialVisible(true);
+    } else if (subPhase === 'reveal' && !tutorialSeenRef.current.catch) {
+      tutorialSeenRef.current.catch = true;
+      setTutorialStepIndex(7);
+      setTutorialVisible(true);
+    } else if (run.phase === 'shop' && !tutorialSeenRef.current.shop) {
+      tutorialSeenRef.current.shop = true;
+      setTutorialStepIndex(8);
+      setTutorialVisible(true);
+    }
+  }, [tutorialActive, run, subPhase]);
+
+  const handleTutorialNext = () => {
+    synth.playClick();
+    if (tutorialStepIndex === 0) {
+      handleSelectLocation(dailyLocations[0]);
+      return;
+    }
+    if (tutorialStepIndex === 1) {
+      handlePlayBlind(0);
+      return;
+    }
+    if (tutorialStepIndex >= 2 && tutorialStepIndex <= 4) {
+      setTutorialStepIndex((idx) => idx + 1);
+      return;
+    }
+    if (tutorialStepIndex === 5 || tutorialStepIndex === 6 || tutorialStepIndex === 7) {
+      setTutorialVisible(false);
+      return;
+    }
+    // Final step (8: harbor shop) finishes tutorial cleanly
+    setTutorialActive(false);
+    setTutorialVisible(false);
+  };
+
+  const handleTutorialBack = () => {
+    if (tutorialStepIndex > 2 && tutorialStepIndex <= 5) {
+      synth.playClick();
+      setTutorialStepIndex((idx) => idx - 1);
+    }
+  };
+
+  const handleTutorialSkip = () => {
+    synth.playClick();
+    setTutorialActive(false);
+    setTutorialVisible(false);
+  };
+
   const safeOpenModal = (modal: ActiveModal) => {
     if (isActionLocked) return;
     setActiveModal(modal);
@@ -1540,7 +1653,7 @@ export default function App() {
 
   // Global keyboard shortcuts during active fishing
   useEffect(() => {
-    if (!run || run.phase !== 'fishing' || activeModal || activeEvent) return;
+    if (!run || run.phase !== 'fishing' || activeModal || activeEvent || tutorialVisible) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === 'Space' && (subPhase === 'idle' || subPhase === 'bite')) {
@@ -1578,6 +1691,7 @@ export default function App() {
     subPhase,
     activeModal,
     activeEvent,
+    tutorialVisible,
     handleBeginCast,
     handleReleaseCast,
     handleUseChum,
@@ -1617,6 +1731,7 @@ export default function App() {
               setSelectedRodId(id);
             }}
             onStartNewRun={handleStartNewRun}
+            onStartTutorial={handleStartTutorial}
             onContinueRun={handleContinueRun}
             onOpenAquarium={() => setActiveModal('aquarium')}
             dailyTitle={`${dailyChallenge.title} (${ROD_BY_ID[dailyChallenge.rodId].name}): ${dailyChallenge.ruleDesc}`}
@@ -1674,6 +1789,9 @@ export default function App() {
                 if (pendingPostRevealRef.current) {
                   handleCollectCatch();
                 }
+                setTutorialActive(false);
+                setTutorialVisible(false);
+                setReelLiveState(null);
                 setRun(null);
               }}
             />
@@ -1729,6 +1847,7 @@ export default function App() {
                   >
                     {/* Live Harbor Fishing Scene */}
                     <div
+                      data-tour="pond-stage"
                       style={{
                         position: 'relative',
                         flex: 1,
@@ -1747,6 +1866,7 @@ export default function App() {
                         reelTension={reelTension}
                         hookedFish={activeCastFish?.species ?? null}
                         bobberTarget={bobberTarget}
+                        reelLiveState={subPhase === 'reeling' ? reelLiveState : null}
                         locationId={locationId}
                         rivalBossPortraitId={rivalBossPortraitId}
                         onSelectSpot={handlePondSpotClick}
@@ -1764,10 +1884,10 @@ export default function App() {
                           style={{
                             position: 'absolute',
                             left: '50%',
-                            bottom: 18,
+                            bottom: 14,
                             transform: 'translateX(-50%)',
                             zIndex: 30,
-                            width: 'min(580px, 92%)',
+                            width: 'min(620px, 94%)',
                           }}
                         >
                           <ReelBar
@@ -1780,13 +1900,17 @@ export default function App() {
                             )}
                             turboActive={run.activeBuffs.nextCastTurboReel}
                             isMuted={sfxMuted}
-                            paused={Boolean(activeModal || activeEvent)}
+                            paused={Boolean(activeModal || activeEvent || tutorialVisible)}
                             initialHolding={reelInitialHolding}
                             onTensionChange={setReelTension}
+                            onReelStateChange={setReelLiveState}
                             onSuccess={handleReelSuccess}
                             onSnap={handleReelSnap}
                             onTickSound={(inSweet, prog) =>
                               synth.playReelTick(inSweet, prog)
+                            }
+                            onPumpSound={(valid, prog) =>
+                              synth.playPump?.(valid, prog)
                             }
                           />
                         </div>
@@ -1856,6 +1980,7 @@ export default function App() {
                           breakdown={pendingCatch.breakdown}
                           lures={run.lures}
                           skipHint
+                          paused={tutorialVisible}
                           onActiveLureHighlight={setHighlightedLureId}
                           onScoreStep={(idx, _total, isMultX) => {
                             const step = pendingCatch.breakdown.steps[idx];
@@ -1876,6 +2001,7 @@ export default function App() {
 
                     {/* Bottom Arcade Control Dock (Cast Line is the sole filled primary CTA!) */}
                     <div
+                      data-tour="cast-dock"
                       className="pixel-panel-deep"
                       style={{
                         padding: '10px 16px',
@@ -2209,6 +2335,19 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Interactive Spotlight Tutorial Overlay */}
+      {tutorialActive && tutorialVisible && run && (
+        <TutorialOverlay
+          step={TUTORIAL_STEPS[tutorialStepIndex]}
+          stepIndex={tutorialStepIndex}
+          totalSteps={TUTORIAL_STEPS.length}
+          canGoBack={tutorialStepIndex > 2 && tutorialStepIndex <= 5}
+          onBack={handleTutorialBack}
+          onNext={handleTutorialNext}
+          onSkip={handleTutorialSkip}
+        />
       )}
 
       {/* Optional CRT Scanline Overlay */}

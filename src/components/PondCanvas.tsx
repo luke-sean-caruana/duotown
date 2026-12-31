@@ -8,7 +8,6 @@ import { drawExpansionSprite, EXPANSION_SPRITE_DIMENSIONS } from '../expansion/e
 import type { BiomePalette, BossPortraitId, LocationId } from '../expansion/types';
 
 export interface ExtendedPondCanvasProps extends PondCanvasProps {
-  onSelectSpot?: (x: number, y: number, hitFish: boolean, hitSpeciesId?: FishSpeciesId) => void;
   locationId?: LocationId;
   rivalBossPortraitId?: BossPortraitId | null;
 }
@@ -17,23 +16,129 @@ const W = 420,
   H = 236,
   shore = 54;
 type Point = { x: number; y: number };
-type Target = Point & { size: number; speciesId: FishSpeciesId };
+type Target = Point & {
+  size: number;
+  speciesId: FishSpeciesId;
+  facing: 1 | -1;
+  headX: number;
+  headY: number;
+  rx: number;
+  ry: number;
+};
+
+function findTargetAt(spot: Point, targets: Target[]) {
+  const head = targets.find(t => Math.hypot((spot.x - t.headX) / t.rx, (spot.y - t.headY) / t.ry) <= 1.25);
+  const target = head ?? targets.find(t => Math.hypot(spot.x - t.x, (spot.y - t.y) * 1.35) <= t.size * 0.58) ?? null;
+  return { hitFish: !!target, speciesId: target?.speciesId, headSweetSpot: !!head, target };
+}
+
+
 const shadows = new Map<string, HTMLCanvasElement>();
-function shadow(id: FishSpeciesId, frame: 0 | 1) {
-  const key = id + frame;
+function shadow(id: FishSpeciesId, frame: 0 | 1, color: string) {
+  const key = id + frame + color;
   let mask = shadows.get(key);
   if (!mask) {
     mask = document.createElement('canvas');
     mask.width = mask.height = 24;
     const ctx = mask.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(getSpriteCanvas(id, frame), 0, 0);
     ctx.globalCompositeOperation = 'source-in';
-    ctx.fillStyle = '#071d38';
+    ctx.fillStyle = color;
     ctx.fillRect(0, 0, 24, 24);
     shadows.set(key, mask);
   }
   return mask;
 }
+
+function swimmer(
+  ctx: CanvasRenderingContext2D, id: FishSpeciesId, frame: 0 | 1, x: number, y: number,
+  size: number, facing: 1 | -1, speed: number, time: number, murk: boolean, rim?: string, fighting = false,
+) {
+  const { rect, line } = pixelTools(ctx);
+  const tailX = x - facing * (size * 0.45);
+  ctx.save();
+  ctx.globalAlpha = speed * (fighting ? 0.96 : murk ? 0.18 : 0.46);
+  const foam = fighting ? '#f3ffff' : '#a1ebff';
+  for (let i = 0; i < (fighting ? 4 : 2); i++) {
+    const u = (time * (fighting ? 2 : 0.85) + i * (fighting ? 0.25 : 0.5)) % 1;
+    const dx = tailX - facing * u * speed * (fighting ? 34 : 16);
+    const length = speed * (fighting ? 9 : 5);
+    for (const side of [-1, 1]) {
+      const dy = y + side * (1 + u * (fighting ? 10 : 5));
+      line(foam, dx, dy, dx - facing * length, dy + side * length * 0.55);
+      line('#8ceaff', dx - facing * 3, dy + side * 3, dx - facing * (4 + length), dy + side * 3);
+    }
+    rect(foam, dx, y - u * 14, 2, 1);
+    rect(foam, dx + 1, y - u * 14 - 1);
+    if (fighting) {
+      rect('#fff', dx - facing * 5, y - 76 * u * (1 - u), 2, 3);
+      rect('#86faff', dx - facing * 12, y - 44 * u * (1 - u), 3, 2);
+    }
+  }
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.scale(facing > 0 ? -1 : 1, 1);
+  function layer(color: string, opacity: number, dx: number, dy: number) {
+    ctx.globalAlpha = opacity;
+    ctx.drawImage(shadow(id, frame, color), -Math.floor(size / 2) - facing * dx,
+      -Math.floor(size * 0.42) + dy, size, Math.round(size * 0.84));
+  }
+  layer('#030d1a', 0.34, 2, 3);
+  // Paint the body over the shifted rim so the center stays dark.
+  layer(rim ?? '#8cd8ff', fighting ? 0.95 : (rim ? 0.42 : 0.32) * (murk ? 0.5 : 1), 0, -1);
+  layer('#06192e', fighting ? 0.94 : murk ? 0.38 : 0.8, 0, 0);
+  ctx.restore();
+}
+
+function oval(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, color: string) {
+  const { line } = pixelTools(ctx);
+  let prev = 0;
+  const width = Math.round(rx);
+  for (let i = 1; i <= width; i++) {
+    const h = ry * Math.sqrt(1 - ((width - i) / width) ** 2);
+    for (const side of [-1, 1]) {
+      const px = x + side * (width - i);
+      line(color, px + side, y - prev, px, y - h);
+      line(color, px + side, y + prev, px, y + h);
+    }
+    prev = h;
+  }
+}
+
+// Three-by-five bitmap lettering stays sharp at native canvas resolution.
+const sweet = ['111 101 111 111 111', '100 101 100 100 010', '111 111 110 110 010',
+  '001 111 100 100 010', '111 101 111 111 010'];
+
+function drawAim(ctx: CanvasRenderingContext2D, targets: Target[], hover: Point | null, t: number, murk: boolean) {
+  const { rect, line } = pixelTools(ctx);
+  const hit = hover && findTargetAt(hover, targets);
+  for (const target of targets) {
+    const { headX: x, headY: y, facing, rx, ry } = target;
+    const active = hit?.target === target;
+    const color = active ? (hit.headSweetSpot ? '#ffc312' : '#a2ffff') : '#ffe875';
+    ctx.globalAlpha = active ? 1 : (murk ? 0.24 : 0.62) * (1 + 0.16 * Math.sin(t * 4));
+    oval(ctx, x, y, rx, ry, color);
+    for (const side of [-1, 1]) line(color, x + facing * 3, y, x + facing * 5, y + side * 2);
+  }
+  ctx.globalAlpha = 1;
+  if (!hover) return;
+  const head = hit?.headSweetSpot && hit.target;
+  const x = head ? head.headX : hover.x, y = head ? head.headY : hover.y;
+  const color = head ? '#ffc312' : hit?.hitFish ? '#a2ffff' : '#fffab3';
+  if (head) {
+    const left = Math.max(3, Math.min(W - 22, Math.round(x) - 9));
+    const top = Math.round(y - head.ry) - 10;
+    rect('#101629', left - 2, top - 2, 23, 9);
+    rect('#101629', left - 3, top - 1, 25, 7);
+    sweet.forEach((row, j) => {
+      for (let i = 0; i < row.length; i++) if (row[i] === '1') rect('#ffe875', left + i, top + j);
+    });
+  } else oval(ctx, x, y, 14, 6, color);
+  rect(color, x - 4, y, 9);
+  rect(color, x, y - 4, 1, 9);
+}
+
+type FightAnimation = { kick: number; splash: (Point & { start: number }) | null };
 
 function skyline(ctx: CanvasRenderingContext2D, c: BiomePalette, t: number) {
   const { rect, line, shine } = pixelTools(ctx);
@@ -236,6 +341,8 @@ function pond(
   t: number,
   hover: Point | null,
   age: number,
+  animation: FightAnimation,
+  pumped: boolean,
 ) {
   const { rect, line, shine } = pixelTools(ctx);
   const { subPhase: phase } = p;
@@ -248,21 +355,14 @@ function pond(
     const x = fish.x * W + Math.sin(cycle) * 20 * fish.dir;
     const y = Math.max(shore + 7, fish.y * H + Math.cos(cycle * 1.4) * (3 + fish.vy * H));
     const size = Math.round(28 * fish.size);
-    hits.push({ x, y, size, speciesId: fish.speciesId });
-    ctx.save();
-    ctx.globalAlpha = p.isMurk ? 0.23 : 0.54;
-    ctx.shadowColor = 'rgba(170, 215, 255, 0.22)';
-    ctx.shadowOffsetY = -1;
-    ctx.translate(Math.round(x), Math.round(y));
-    ctx.scale(Math.cos(cycle) * fish.dir > 0 ? -1 : 1, 1);
-    ctx.drawImage(
-      shadow(fish.speciesId, Math.sin(cycle * 7) > 0 ? 1 : 0),
-      -Math.floor(size / 2),
-      -Math.floor(size * 0.42),
-      size,
-      Math.round(size * 0.84),
-    );
-    ctx.restore();
+    const facing: 1 | -1 = Math.cos(cycle) * fish.dir >= 0 ? 1 : -1;
+    const speedMag = Math.abs(Math.cos(cycle));
+    hits.push({ x, y, size, facing, speciesId: fish.speciesId, headX: x + facing * (size * 0.54),
+      headY: y, rx: Math.max(9, size * 0.34), ry: Math.max(6, size * 0.21) });
+    // Integrate a cos² speed envelope so turns slow the wag without skipping frames.
+    const wag = cycle * 7 + 2.5 * Math.sin(2 * cycle);
+    swimmer(ctx, fish.speciesId, Math.sin(wag) > 0 ? 1 : 0, x, y, size, facing, speedMag,
+      t + fish.phase, p.isMurk, fish.glint ? rarityColors[fish.rarity] : undefined);
     if (fish.glint) {
       ctx.globalAlpha = p.isMurk ? 0.28 : 0.92;
       shine(rarityColors[fish.rarity], x + size * 0.27, y - size * 0.26, Math.sin(cycle * 4) > 0 ? 3 : 1);
@@ -274,12 +374,6 @@ function pond(
       const a = (i / r) * 1.0472;
       rect(color, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.35, 2);
     }
-  }
-  if (phase === 'idle' && hover) {
-    const { x, y } = hover;
-    ring(x, y, 14, '#fffab3');
-    rect('#fff', x - 4, y, 9);
-    rect('#fff', x, y - 4, 1, 9);
   }
   // Tarred pier posts, hemp rope and plank ends.
   for (const side of [0, 1]) {
@@ -312,12 +406,50 @@ function pond(
       }
     }
   }
-  const target = p.bobberTarget ?? { x: 0.58, y: 0.57 };
-  const bx = target.x * W,
-    by = Math.max(shore + 4, target.y * H) + Math.sin(t * 4) * (phase === 'bite' ? 4 : 1.4);
+  const target = p.bobberTarget ?? { x: 0.56, y: 0.58 };
+  let bx = target.x * W, by = Math.max(shore + 4, target.y * H);
+  let mouth: Point | null = null;
+  let lean = 0;
+  if (phase === 'reeling' && p.hookedFish) {
+    const live = p.reelLiveState ?? {
+      fishX: 0.5 + 0.22 * Math.sin(t * 2), fishDir: Math.cos(t * 2) >= 0 ? 1 as const : -1 as const,
+      fatigue: 0, progress: 0, playerPull: 0, telegraphing: false,
+    };
+    const dir = live.fishDir;
+    const x = Math.max(48, Math.min(W - 48, bx + (live.fishX - 0.5) * 136));
+    const deep = Math.min(H - 58, by + 26);
+    const y = deep + (Math.max(shore + 18, by - 14) - deep) * live.progress / 100;
+    const size = 46 + Math.round(2 * Math.sin(animation.kick));
+    swimmer(ctx, p.hookedFish.id, Math.sin(animation.kick) > 0 ? 1 : 0, x, y, size, dir,
+      1 - live.fatigue * 0.45, t, false, rarityColors[p.hookedFish.rarity], true);
+    if (live.telegraphing) oval(ctx, x, y, 29 + Math.sin(t * 36) * 2, 17, '#fff4a7');
+    const arrow = live.telegraphing ? '#fff' : '#ffce36';
+    for (const [ink, width] of [['#071d38', 5], [arrow, 3]] as const) {
+      const ax = x + dir * 7 - Math.floor(width / 2), ay = y + 19 - Math.floor(width / 2);
+      line(ink, ax - dir * 15, ay, ax, ay, width);
+      for (const side of [-1, 1]) line(ink, ax, ay, ax - dir * 5, ay + side * 5, width);
+    }
+    if (pumped) animation.splash = { x, y, start: age };
+    const splash = animation.splash;
+    if (splash) {
+      const u = (age - splash.start) / 0.35;
+      if (u >= 1) animation.splash = null;
+      else {
+        oval(ctx, splash.x, splash.y, 7 + 32 * u, 3 + 11 * u, '#fff');
+        for (let i = 0; i < 16; i++) {
+          const dx = (i % 2 ? 1 : -1) * (4 + u * (9 + i * 2));
+          rect('#fff', splash.x + dx, splash.y - (65 + (i % 5) * 24) * u * (1 - u), 2, 3);
+        }
+      }
+    }
+    mouth = { x: x + dir * size * 0.43, y };
+    bx = x + dir * 28;
+    by = y - 19;
+    lean = dir * 6 + live.playerPull * 10;
+  } else by += Math.sin(t * 4) * (phase === 'bite' ? 4 : 1.4);
   const strain = phase === 'reeling' ? p.reelTension : phase === 'bite' ? 0.42 : 0;
   const load = phase === 'casting' ? p.castPower : 0;
-  const tx = 146 + strain * 26 - load * 37,
+  const tx = 146 + lean + strain * 26 - load * 37,
     ty = 68 + strain * 57 - load * 29;
   const points = Array.from({ length: 81 }, (_, i) => {
     const u = i / 80;
@@ -364,12 +496,14 @@ function pond(
   rect('#f5ae5a', crankX - 1, crankY - 2, 6);
   if (phase === 'casting') ring(bx, by, 9 + ((age * 18) % 13), '#e7fff7');
   if (phase === 'waiting' || phase === 'bite' || phase === 'reeling') {
-    for (let i = 0; i <= 150; i++) {
-      const u = i / 150;
+    if (mouth) line('#bdfaff', bx, by, mouth.x, mouth.y);
+    const steps = Math.ceil(Math.max(150, Math.abs(bx - tx), Math.abs(by - ty - 5)));
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
       rect(
         strain > 0.82 ? '#ff9473' : '#faffdf',
         tx + (bx - tx) * u,
-        ty + (by - ty - 5) * u + u * (1 - u) * (1 - strain) * 45,
+        ty + (by - ty - 5) * u + u * (1 - u) * (1 - strain) * (mouth ? 12 : 45),
         2,
       );
     }
@@ -395,12 +529,14 @@ function pond(
       shine('#ffe35b', bx + 34 * Math.cos(i * 0.785 + t), y + 33 * Math.sin(i * 0.785 + t));
     drawPixelSprite(ctx, p.hookedFish.id, bx - 30, y - 30, 60, 60, Math.floor(t * 5) % 2 ? 1 : 0);
   }
+  if (phase === 'idle') drawAim(ctx, hits, hover, t, p.isMurk);
   return hits;
 }
 
 export function PondCanvas(props: ExtendedPondCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null),
     latest = useRef(props);
+  const lastPumpSeqRef = useRef(0);
   const hover = useRef<Point | null>(null),
     hits = useRef<Target[]>([]);
   useEffect(() => {
@@ -412,19 +548,33 @@ export function PondCanvas(props: ExtendedPondCanvasProps) {
       phase = latest.current.subPhase,
       start = performance.now(),
       last = -Infinity;
+    const animation: FightAnimation = { kick: 0, splash: null };
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     function draw(now: number) {
       if (phase !== latest.current.subPhase) {
         phase = latest.current.subPhase;
         start = now;
+        lastPumpSeqRef.current = 0;
+        animation.kick = 0;
+        animation.splash = null;
       }
       if (now - last >= 30) {
+        const live = latest.current.reelLiveState;
+        const seq = phase === 'reeling' ? live?.pumpSeq ?? 0 : 0;
+        const pumped = seq > lastPumpSeqRef.current;
+        lastPumpSeqRef.current = seq;
+        if (phase === 'reeling' && !motion.matches) {
+          const freq = 16 - (live?.fatigue ?? 0) * 9;
+          animation.kick += Math.min(0.1, (now - last) / 1000) * freq * Math.PI;
+        }
         hits.current = pond(
           ctx,
           latest.current,
           motion.matches ? 0 : now / 1000,
           hover.current,
           motion.matches ? 1 : (now - start) / 1000,
+          animation,
+          pumped && !motion.matches,
         );
         last = now;
       }
@@ -466,10 +616,8 @@ export function PondCanvas(props: ExtendedPondCanvasProps) {
           props.onSelectSpot?.(spot.x / W, spot.y / H, false);
           return;
         }
-        const hit = hits.current.find(
-          ({ x, y, size }) => Math.hypot(spot.x - x, (spot.y - y) * 1.4) <= size * 0.53,
-        );
-        props.onSelectSpot?.(spot.x / W, spot.y / H, Boolean(hit), hit?.speciesId);
+        const hit = findTargetAt(spot, hits.current);
+        props.onSelectSpot?.(spot.x / W, spot.y / H, hit.hitFish, hit.speciesId, hit.headSweetSpot);
       }}
     />
   );
