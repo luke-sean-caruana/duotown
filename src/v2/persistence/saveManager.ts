@@ -1,18 +1,200 @@
-// Public v2 persistence facade — implemented in full by Wave 2D.
-
-import { createV2Game } from '../engine/index';
+import { FISH_BY_ID } from '../../data/fish';
+import { ROD_BY_ID, BAIT_BY_ID } from '../../data/catalog';
+import { LURE_BY_ID } from '../../data/lures';
+import { HAT_BY_ID, RELIC_ROD_BY_ID } from '../../expansion/bossUnlocks';
+import { CHARM_BY_ID } from '../../game/gacha';
+import { ACHIEVEMENT_BY_ID } from '../../systems/achievements';
+import type { CharmId, RunState, FishSpeciesId } from '../../types/game';
+import { V2_BOSS_BY_ID } from '../bosses/bosses';
+import { getV2TideDebtDue, V2_FAMILY_ORDER } from '../content/registry';
+import { makeLocalRng } from '../core/rng';
+import { createV2Game, dispatchV2, generateSeaChart, validateV2State } from '../engine';
+import { lure } from '../engine/economy';
+import { getTideBeat } from '../narrative/campaign';
 import type { V2GameState } from '../types/state';
 
+const prefix = 'baitro_save_v2_',
+  head = prefix + 'head';
+function storage() {
+  return typeof window === 'undefined' ? globalThis.localStorage : window.localStorage;
+}
+function read(store: Storage, key: string): unknown {
+  try {
+    return JSON.parse(store.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+function object(x: unknown): Record<string, unknown> {
+  return x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
+}
+function list(x: unknown): unknown[] {
+  return Array.isArray(x) ? x : [];
+}
+function number(x: unknown, fallback = 0) {
+  return typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : fallback;
+}
+function known<T extends object>(map: T, x: unknown): x is keyof T {
+  return typeof x === 'string' && Object.hasOwn(map, x);
+}
+function migrate(store: Storage): V2GameState {
+  const state = createV2Game(),
+    p = state.profile;
+  const meta = object(read(store, 'baitro_meta_v1')),
+    expansion = object(read(store, 'baitro_expansion_meta_v1')),
+    badges = object(read(store, 'baitro_achievements_v1'));
+  const session = object(read(store, 'baitro_session_v1')),
+    standalone = object(read(store, 'baitro_run_v1'));
+  for (const key of [
+    'pearls',
+    'goldenTickets',
+    'totalCatches',
+    'bestRunTide',
+    'bestSingleCatchScore',
+    'runsPlayed',
+    'runsWon',
+    'epicPity',
+    'goldPity',
+  ] as const)
+    p[key] = Math.floor(number(meta[key]));
+  if (typeof meta.claimedDailyDate === 'string') p.claimedDailyDate = meta.claimedDailyDate;
+  for (const [id, x] of Object.entries(object(meta.collection))) {
+    if (!known(FISH_BY_ID, id) || !Object.keys(object(x)).length) continue;
+    const e = object(x);
+    p.collection[id] = {
+      speciesId: id,
+      caughtCount: Math.max(1, Math.floor(number(e.caughtCount))),
+      starRank: Math.min(5, Math.max(1, Math.floor(number(e.starRank)))),
+      bestWeightKg: number(e.bestWeightKg),
+      bestScore: number(e.bestScore),
+      firstCaughtAt: number(e.firstCaughtAt),
+    };
+  }
+  p.v2Collection = { ...p.collection };
+  const used = new Set<FishSpeciesId>();
+  p.aquariumSlots = p.aquariumSlots.map((_, i) => {
+    const id = list(meta.aquariumSlots)[i];
+    if (!known(p.collection, id) || used.has(id)) return null;
+    used.add(id);
+    return id;
+  });
+  p.v2AquariumSlots = [...p.aquariumSlots];
+  for (const [id, value] of Object.entries(object(meta.charms)))
+    if (known(CHARM_BY_ID, id) && number(value) >= 1) p.charms[id] = Math.min(3, Math.floor(number(value)));
+  p.equippedCharms = (Object.keys(p.charms) as CharmId[]).slice(0, 3);
+  for (const [tag, ids, map] of [
+    ['achievement', badges.unlockedIds, ACHIEVEMENT_BY_ID],
+    ['boss', expansion.defeatedBosses, V2_BOSS_BY_ID],
+    ['hat', expansion.unlockedHats, HAT_BY_ID],
+    ['rod', expansion.unlockedRelicRods, RELIC_ROD_BY_ID],
+  ] as const) {
+    for (const id of new Set(list(ids)))
+      if (typeof id === 'string' && Object.hasOwn(map, id)) p.seenMechanics.push(tag + ':' + id);
+  }
+  if (known(HAT_BY_ID, expansion.equippedStartHat)) p.seenMechanics.push('startHat:' + expansion.equippedStartHat);
+  // A v1 blind has no equivalent path, physics transaction or RNG streams. Resume
+  // at that tide's chart, never inside an incompatible combat or shop.
+  const prev = [object(session.run), standalone].find(
+    (x) =>
+      known(ROD_BY_ID, x.rodId) &&
+      Number.isSafeInteger(x.tide) &&
+      number(x.tide) >= 1 &&
+      number(x.tide) <= 100 &&
+      Array.isArray(x.lures) &&
+      Array.isArray(x.baits) &&
+      typeof x.phase === 'string',
+  );
+  if (!prev) return state;
+  const old = prev as unknown as RunState;
+  if (['victory', 'gameover', 'title'].includes(old.phase)) return state;
+  const seed = number(session.seed) >>> 0;
+  const restored = dispatchV2(state, {
+    type: 'run.start',
+    rodId: old.rodId,
+    seed,
+    dailyTargetMult: number(session.dailyTargetMult, 1) || 1,
+  }).state;
+  if (!restored.session) return state;
+  const r = restored.session.run;
+  r.tide = old.tide;
+  r.endless = old.endless === true;
+  r.chart = generateSeaChart(r.tide, makeLocalRng(seed ^ r.tide));
+  r.debt.currentTideDue = getV2TideDebtDue(r.tide);
+  r.narrative.pendingBeat = getTideBeat(r.tide, 'open', r.narrative);
+  for (const key of [
+    'money',
+    'pearls',
+    'totalFishCaught',
+    'bestCatchScore',
+    'totalMoneyEarned',
+    'snapCount',
+  ] as const)
+    r[key] = Math.floor(number(old[key]));
+  r.lures = old.lures
+    .filter((x) => x && known(LURE_BY_ID, x.id))
+    .slice(0, r.lureSlots)
+    .map((x, i) => {
+      const l = lure(
+        'legacy-' + i,
+        x.id,
+        ['standard', 'foil', 'holo', 'polychrome'].includes(x.edition) ? x.edition : 'standard',
+      );
+      l.scalingValue = Math.min(
+        number(x.scalingValue, l.scalingValue),
+        x.id === 'prism_feather' ? 2.75 : x.id === 'trophy_scale' ? 2.6 : 36,
+      );
+      return l;
+    });
+  r.baits = old.baits.filter((x) => known(BAIT_BY_ID, x)).slice(0, r.baitSlots);
+  for (const f of V2_FAMILY_ORDER)
+    r.familyLevels[f] = Math.max(1, Math.floor(number(object(old.familyLevels)[f])));
+  if (known(HAT_BY_ID, session.equippedHatId)) r.equippedHatId = session.equippedHatId;
+  if (known(RELIC_ROD_BY_ID, session.activeRelicRodId)) r.activeRelicRodId = session.activeRelicRodId;
+  for (const [id, w] of Object.entries(object(session.runBestWeights)))
+    if (known(FISH_BY_ID, id)) r.runBestWeights[id] = number(w);
+  return { ...state, session: restored.session };
+}
+function current(store: Storage) {
+  const first = store.getItem(head);
+  const slots = ['a', 'b']
+    .map((slot) => ({ slot, state: read(store, prefix + slot) as V2GameState }))
+    .filter((x) => x.state && !validateV2State(x.state).length);
+  return slots.find((x) => x.slot === first) ?? slots.sort((a, b) => b.state.revision - a.state.revision)[0];
+}
 export function loadV2GameState(): V2GameState {
-  return createV2Game();
+  try {
+    const store = storage();
+    return current(store)?.state ?? migrate(store);
+  } catch {
+    return createV2Game();
+  }
 }
-
-export function saveV2GameState(_state: V2GameState): boolean {
-  return true;
+export function saveV2GameState(state: V2GameState): boolean {
+  try {
+    if (validateV2State(state).length) return false;
+    const store = storage(),
+      prev = current(store),
+      json = exportV2SaveJson(state);
+    if (prev && prev.state.revision >= state.revision) return JSON.stringify(prev.state) === json;
+    const slot = prev?.slot === 'a' ? 'b' : 'a';
+    store.setItem(prefix + slot, json);
+    if (store.getItem(prefix + slot) !== json) return false;
+    store.setItem(head, slot);
+    return store.getItem(head) === slot;
+  } catch {
+    return false;
+  }
 }
-
-export function resetV2Save(): void {}
-
+export function resetV2Save(): void {
+  try {
+    const store = storage();
+    for (const key of [head, prefix + 'a', prefix + 'b']) store.removeItem(key);
+    // A fresh checkpoint prevents reimporting a dormant v1 profile on reset.
+    saveV2GameState(createV2Game());
+  } catch {
+    /* Private mode can deny storage. */
+  }
+}
 export function exportV2SaveJson(state: V2GameState): string {
   return JSON.stringify(state);
 }

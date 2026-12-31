@@ -1,0 +1,61 @@
+// Run from the project root with npx vite-node src/v2/simulation/monteCarlo.ts -- [runs per policy] [first seed].
+import { policies, type Policy } from './policies';
+import { runSimulation } from './runner';
+
+type Result = ReturnType<typeof runSimulation>;
+const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
+export function summarize(rows: Result[]) {
+  const groups = (Object.keys(policies) as Policy[]).map((policy) => {
+    const runs = rows.filter((x) => x.policy === policy);
+    return {
+      policy,
+      count: runs.length,
+      winRate: mean(runs.map((x) => Number(x.won))),
+      meanMinutes: mean(runs.map((x) => x.minutes)),
+      meanTide: mean(runs.map((x) => x.tide)),
+      meanCatches: mean(runs.map((x) => x.catches)),
+      invalid: runs.filter((x) => x.invalid).length,
+    };
+  });
+  const [novice, average, skilled, exploiter] = groups;
+  // Only duration, skilled win rate, and invalid states have specified targets.
+  // Keep the remaining accounting and policy checks visible alongside those gates.
+  const checks = {
+    skilledDuration: skilled.meanMinutes >= 30 && skilled.meanMinutes <= 45,
+    skilledWinRate: skilled.winRate >= 0.2 && skilled.winRate <= 0.35,
+    zeroInvalidStates: rows.every((x) => !x.invalid),
+    equalSamples: groups.every((g) => g.count === skilled.count && g.count > 0),
+    finiteDuration: rows.every((x) => Number.isFinite(x.minutes) && x.minutes > 0),
+    boundedCommands: rows.every((x) => x.commands > 0 && x.commands < 20000),
+    catchAccounting: rows.every((x) => x.catches + x.snaps <= x.casts),
+    campaignBounds: rows.every((x) => x.tide >= 1 && x.tide <= 10),
+    victoryProgress: rows.every((x) => !x.won || (x.tide === 10 && x.bosses >= 9)),
+    bossProgress: rows.every((x) => x.bosses <= x.tide && x.bosses >= x.tide - 2),
+    shopBounds: rows.every((x) => x.shops <= 2 * x.tide),
+    skillProgression:
+      novice.meanTide <= average.meanTide &&
+      average.meanTide <= skilled.meanTide &&
+      exploiter.meanTide >= average.meanTide,
+  };
+  return {
+    groups,
+    checks,
+    failures: rows.filter((x) => x.invalid).map((x) => ({ seed: x.seed, policy: x.policy, error: x.invalid })),
+  };
+}
+export function runMonteCarlo(count = 100, firstSeed = 0) {
+  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(firstSeed))
+    throw Error('Provide a positive sample size and an integer seed');
+  const rows: Result[] = [];
+  const rods = ['bamboo', 'gacha_angler', 'deep_carbon', 'high_roller'] as const;
+  for (const policy of Object.keys(policies) as Policy[])
+    for (let i = 0; i < count; i++) rows.push(runSimulation(firstSeed + i, policy, rods[i % rods.length]));
+  return summarize(rows);
+}
+const cli = (globalThis as typeof globalThis & { process?: { argv: string[]; exitCode: number } }).process;
+if (cli && cli.argv[1]?.endsWith('vite-node')) {
+  const i = 1;
+  const report = runMonteCarlo(Number(cli.argv[i + 1] ?? 100), Number(cli.argv[i + 2] ?? 0));
+  console.log(JSON.stringify(report, null, 2));
+  if (!Object.values(report.checks).every(Boolean)) cli.exitCode = 1;
+}
