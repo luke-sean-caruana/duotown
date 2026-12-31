@@ -49,7 +49,7 @@ const ROD_CARD_META: Record<RodId, RodCardMeta> = {
     perks: [
       { text: 'Chum: 3', tone: 'normal' },
       { text: 'Rare+ luck: +25%', tone: 'good' },
-      { text: 'Cast Bets: ×2 Free, ×3 $2', tone: 'good' },
+      { text: 'Cast Tiers: ×2 Free, ×3 $2', tone: 'good' },
       { text: 'Trade-off: 1 fewer cast', tone: 'tradeoff' },
     ],
   },

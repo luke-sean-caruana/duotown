@@ -59,7 +59,7 @@ export const TUTORIAL_STEPS: TutorialStepDef[] = [
     id: 'cast',
     target: 'cast-dock',
     title: 'Cast, Chum and Hook Timing',
-    body: "Click a fish's head sweet-spot or hold Cast Line / Space. Higher Cast Bets add rare luck and Mult. Chum rerolls the pond with at least one Rare+ glint. Click or press Space quickly when ! flashes for a Perfect Hook.",
+    body: "Click a fish's head sweet-spot or hold Cast Line / Space. Higher Cast Tiers add rare luck and Mult. Chum rerolls the pond with at least one Rare+ glint. Click or press Space quickly when ! flashes for a Perfect Hook.",
     keycaps: ['Click', 'Space'],
     actionLabel: 'Start Casting',
     preferredSide: 'top',

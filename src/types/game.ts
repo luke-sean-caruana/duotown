@@ -1,4 +1,4 @@
-// Single source of truth for all BAITRO domain types and IDs.
+// Single source of truth for all BAITROO domain types and IDs.
 
 export type Rarity =
   | 'common'
