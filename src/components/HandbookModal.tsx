@@ -39,7 +39,7 @@ const COMBO_SPECS: ComboSpec[] = [
   {
     id: 'pair',
     name: 'Twins',
-    rule: 'Same species as another catch in this round',
+    rule: 'Same species as another catch in these waters',
     scoreBonus: 15,
     multBonus: 1,
   },
