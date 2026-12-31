@@ -17,7 +17,7 @@ export const BAIT_LIST: BaitDef[] = [
   { id: 'lucky_chum', name: 'Lucky Chum', rarity: 'common', price: 2, targetable: 'instant', shortDesc: '+2 Chum this blind' },
   { id: 'echo_sonar', name: 'Echo Sonar', rarity: 'uncommon', price: 3, targetable: 'cast', shortDesc: 'Next fish has double base Score' },
   { id: 'midas_hook', name: 'Midas Hook', rarity: 'uncommon', price: 4, targetable: 'instant', shortDesc: 'Doubles your money (max +$15)' },
-  { id: 'tide_pearl', name: 'Tide Pearl', rarity: 'uncommon', price: 4, targetable: 'instant', shortDesc: '+3 Pearls' },
+  { id: 'tide_pearl', name: 'Tide Pearl', rarity: 'uncommon', price: 4, targetable: 'instant', shortDesc: '+3 Pearls banked for Gacha' },
   { id: 'prism_scale', name: 'Prism Scale', rarity: 'rare', price: 4, targetable: 'cast', shortDesc: 'Next fish is Polychrome' },
   { id: 'clone_jar', name: 'Clone Jar', rarity: 'epic', price: 6, targetable: 'lure', shortDesc: 'Copies a random Lure, or pays $8 if slots are full' },
   { id: 'leviathan_scent', name: 'Leviathan Scent', rarity: 'epic', price: 6, targetable: 'instant', shortDesc: 'Big fish swarm for the whole blind' },
@@ -42,28 +42,28 @@ export const ROD_LIST: RodDef[] = [
   {
     id: 'bamboo', name: 'Bamboo Classic', spriteId: 'ui_rod_bamboo',
     shortDesc: 'Reliable all-rounder with a Rusty Spoon.',
-    startingMoney: 6, startingPearls: 3, startingCasts: 5, startingChum: 2,
+    startingMoney: 6, startingPearls: 0, startingCasts: 5, startingChum: 2,
     lureSlots: 5, baitSlots: 2, rarityLuckBonus: 0, sweetZoneBonus: 0.02,
     startingLureIds: ['rusty_spoon'],
   },
   {
     id: 'gacha_angler', name: 'Gacha Angler', spriteId: 'ui_rod_gacha',
-    shortDesc: '9 Pearls for capsules, and better Rare+ odds.',
-    startingMoney: 4, startingPearls: 9, startingCasts: 5, startingChum: 2,
-    lureSlots: 5, baitSlots: 2, rarityLuckBonus: 0.15, sweetZoneBonus: 0,
-    startingLureIds: [],
+    shortDesc: 'Starts with Pearl Diver and +20% Rare+ luck to farm Pearls for Gacha.',
+    startingMoney: 4, startingPearls: 0, startingCasts: 5, startingChum: 2,
+    lureSlots: 5, baitSlots: 2, rarityLuckBonus: 0.2, sweetZoneBonus: 0,
+    startingLureIds: ['pearl_diver'],
   },
   {
     id: 'deep_carbon', name: 'Deep Carbon', spriteId: 'ui_rod_carbon',
     shortDesc: 'A much wider sweet zone and Heavy Lead.',
-    startingMoney: 4, startingPearls: 3, startingCasts: 5, startingChum: 2,
+    startingMoney: 4, startingPearls: 0, startingCasts: 5, startingChum: 2,
     lureSlots: 5, baitSlots: 2, rarityLuckBonus: 0.05, sweetZoneBonus: 0.07,
     startingLureIds: ['heavy_lead'],
   },
   {
     id: 'high_roller', name: 'High Roller', spriteId: 'ui_rod_gold',
     shortDesc: "$12, a sixth Lure slot and Gambler's Dice, but only 4 casts.",
-    startingMoney: 12, startingPearls: 3, startingCasts: 4, startingChum: 3,
+    startingMoney: 12, startingPearls: 0, startingCasts: 4, startingChum: 3,
     lureSlots: 6, baitSlots: 2, rarityLuckBonus: 0.25, sweetZoneBonus: 0,
     startingLureIds: ['gamblers_dice'],
   },
@@ -83,12 +83,12 @@ export const BOSS_RULE_BY_ID: Record<BossRuleId, BossRuleDef> = {
 };
 
 export const TIDE_TAG_BY_ID: Record<TideTagId, TideTagDef> = {
-  mythic_capsule: { id: 'mythic_capsule', name: 'Golden Capsule', shortDesc: '+3 Pearls. Your next capsule is Legendary or better', spriteId: 'ui_capsule_mythic' },
+  mythic_capsule: { id: 'mythic_capsule', name: 'Golden Ticket', shortDesc: '+3 Pearls. Next Gacha pull is Legendary or better', spriteId: 'ui_trophy' },
   free_rerolls: { id: 'free_rerolls', name: 'Free Rerolls', shortDesc: '3 free rerolls in the next shop', spriteId: 'ui_bobber' },
-  poly_next: { id: 'poly_next', name: 'Prism Tag', shortDesc: 'The next Lure from a capsule is Polychrome', spriteId: 'ui_capsule_epic' },
+  poly_next: { id: 'poly_next', name: 'Prism Tag', shortDesc: 'First Lure in the next shop is Polychrome', spriteId: 'ui_star' },
   cash_stash: { id: 'cash_stash', name: 'Cash Stash', shortDesc: '+$6 now', spriteId: 'ui_coin' },
   chart_surge: { id: 'chart_surge', name: 'Chart Surge', shortDesc: 'Levels up 2 random fish families', spriteId: 'ui_chart_reef' },
-  pearl_rain: { id: 'pearl_rain', name: 'Pearl Rain', shortDesc: '+4 Pearls now', spriteId: 'ui_pearl' },
+  pearl_rain: { id: 'pearl_rain', name: 'Pearl Rain', shortDesc: '+4 Pearls banked for Gacha', spriteId: 'ui_pearl' },
 };
 
 const TIDE_TARGETS: readonly (readonly [number, number, number])[] = [

@@ -109,9 +109,15 @@ export interface ShopViewProps {
   meta: MetaProfile;
   onBuyItem: (itemId: string) => void;
   onReroll: () => void;
-  onPullGacha: (count: 1 | 3) => GachaPullResult[] | null;
   onOpenAquarium: () => void;
   onNextTide: () => void;
+}
+
+export interface GachaPageProps {
+  meta: MetaProfile;
+  onPullGacha: (count: 1 | 3) => GachaPullResult[] | null;
+  onOpenAquarium: () => void;
+  onBack: () => void;
 }
 
 export interface AquariumModalProps {

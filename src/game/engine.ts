@@ -48,6 +48,7 @@ import type {
 import {
   EDITION_PRICE,
   computeAquariumAuras,
+  computeMetaCharmBonuses,
   computeStarRank,
   computeWeightPercentile,
   createOwnedLure,
@@ -149,8 +150,12 @@ export function normalizeSweetStreak(rawTicks: number): number {
   return Math.max(0, Math.min(MAX_SWEET_STREAK, Math.floor(rawTicks / RAW_TICKS_PER_STREAK)));
 }
 
-export function getInterestCap(equippedHatId: HatId | null): number {
-  return INTEREST_CAP + getPassiveGearEffects(equippedHatId, null).interestCapBonus;
+export function getInterestCap(equippedHatId: HatId | null, meta?: MetaProfile): number {
+  return (
+    INTEREST_CAP +
+    getPassiveGearEffects(equippedHatId, null).interestCapBonus +
+    (meta ? computeMetaCharmBonuses(meta).interestCapBonus : 0)
+  );
 }
 
 /** Reel difficulty after the location's modifier, from 1 to 10. */
@@ -214,7 +219,7 @@ export function rollShopUnlockedGearOffer(
 
 // ---------------------------------------------------------------- run setup
 
-export function createInitialRun(rodId: RodId, _meta: MetaProfile, rng: () => number = Math.random): RunState {
+export function createInitialRun(rodId: RodId, meta: MetaProfile, rng: () => number = Math.random): RunState {
   const rod = ROD_BY_ID[rodId];
   const blinds = generateTideBlinds(1, rng);
   return {
@@ -231,8 +236,8 @@ export function createInitialRun(rodId: RodId, _meta: MetaProfile, rng: () => nu
     maxCasts: rod.startingCasts,
     chumRemaining: rod.startingChum,
     maxChum: rod.startingChum,
-    money: rod.startingMoney,
-    pearls: rod.startingPearls,
+    money: rod.startingMoney + computeMetaCharmBonuses(meta).startingMoney,
+    pearls: 0,
     lureSlots: rod.lureSlots,
     baitSlots: rod.baitSlots,
     lures: rod.startingLureIds.map((id) => createOwnedLure(id)),
@@ -242,6 +247,7 @@ export function createInitialRun(rodId: RodId, _meta: MetaProfile, rng: () => nu
     pendingTags: [],
     activeBuffs: createEmptyBuffs(),
     pondFish: [],
+    caughtPondSpecies: [],
     shop: null,
     lastClearSummary: null,
     totalFishCaught: 0,
@@ -310,6 +316,7 @@ export function startBlind(
     chumRemaining: chum,
     maxChum: chum,
     livewell: [],
+    caughtPondSpecies: [],
     shop: null,
     lastClearSummary: null,
     lastSnapProtected: false,
@@ -352,10 +359,25 @@ export function skipBlind(
       return { ...next, familyLevels };
     }
     case 'mythic_capsule':
-      return { ...next, pearls: run.pearls + 3, pendingTags: [...run.pendingTags, tag] };
+      return { ...next, pearls: run.pearls + 3 };
     case 'free_rerolls':
     case 'poly_next':
       return { ...next, pendingTags: [...run.pendingTags, tag] };
+  }
+}
+
+export function applySkipTagToMeta(meta: MetaProfile, tagId: TideTagId): MetaProfile {
+  switch (tagId) {
+    case 'pearl_rain':
+      return { ...meta, pearls: meta.pearls + PEARL_RAIN_AMOUNT };
+    case 'mythic_capsule':
+      return {
+        ...meta,
+        pearls: meta.pearls + 3,
+        goldenTickets: meta.goldenTickets + 1,
+      };
+    default:
+      return meta;
   }
 }
 
@@ -365,10 +387,16 @@ function rollSpecies(
   tide: number,
   meta: MetaProfile,
   luck: number,
-  opts: { scent: boolean; rareOnly: boolean; locationId?: LocationId },
+  opts: {
+    scent: boolean;
+    rareOnly: boolean;
+    locationId?: LocationId;
+    excludeSpecies?: ReadonlySet<FishSpeciesId>;
+  },
   rng: () => number,
 ): FishSpecies {
   const tideFactor = 1 + 0.1 * (Math.min(tide, 12) - 1);
+  const minIdx = opts.rareOnly ? RARITY_ORDER.indexOf('rare') : 0;
   const rarity = pickWeighted(
     opts.rareOnly ? RARITY_ORDER.filter(isRarePlus) : RARITY_ORDER,
     (r) => {
@@ -378,22 +406,38 @@ function rollSpecies(
     },
     rng,
   );
-  // Rarities with nothing in season yet fall back to the next one down.
-  for (let i = RARITY_ORDER.indexOf(rarity); i >= 0; i--) {
-    const pool = FISH_LIST.filter((f) => f.rarity === RARITY_ORDER[i] && f.minTide <= tide);
-    if (pool.length > 0) {
-      const { locationId } = opts;
-      return pickWeighted(
-        pool,
+  const pickFromPool = (pool: FishSpecies[]) => {
+    const { locationId } = opts;
+    return pickWeighted(
+      pool,
+      (f) =>
+        f.dropWeight *
+        (meta.collection[f.id] ? 1 : UNDISCOVERED_BIAS) *
+        (locationId ? getLocationSpawnWeightMultiplier(f.family, locationId) : 1),
+      rng,
+    );
+  };
+  const startIdx = RARITY_ORDER.indexOf(rarity);
+  const search = (respectExclude: boolean): FishSpecies | null => {
+    const matches = (idx: number) =>
+      FISH_LIST.filter(
         (f) =>
-          f.dropWeight *
-          (meta.collection[f.id] ? 1 : UNDISCOVERED_BIAS) *
-          (locationId ? getLocationSpawnWeightMultiplier(f.family, locationId) : 1),
-        rng,
+          f.rarity === RARITY_ORDER[idx] &&
+          f.minTide <= tide &&
+          (!respectExclude || !opts.excludeSpecies?.has(f.id)),
       );
+    for (let i = startIdx; i >= minIdx; i--) {
+      const pool = matches(i);
+      if (pool.length > 0) return pickFromPool(pool);
     }
-  }
-  return FISH_LIST[0];
+    for (let i = startIdx + 1; i < RARITY_ORDER.length; i++) {
+      const pool = matches(i);
+      if (pool.length > 0) return pickFromPool(pool);
+    }
+    return null;
+  };
+  // Search downward then upward while respecting exclusions; only repeat if the pool is exhausted.
+  return search(true) ?? search(false) ?? FISH_LIST[0];
 }
 
 /**
@@ -408,14 +452,22 @@ export function spawnPondFish(
   luckBonus = computeAquariumAuras(meta).rarityLuck,
   rng: () => number = Math.random,
   expansion?: ExpansionContext,
+  excludeSpecies?: ReadonlySet<FishSpeciesId>,
 ): PondFishEntity[] {
   const count = blindType === 'calm' ? 7 : 8;
+  const used = new Set<FishSpeciesId>(excludeSpecies);
   return Array.from({ length: count }, (_, i) => {
     const species = rollSpecies(
       tide, meta, luckBonus,
-      { scent: leviathanActive, rareOnly: false, locationId: expansion?.locationId },
+      {
+        scent: leviathanActive,
+        rareOnly: false,
+        locationId: expansion?.locationId,
+        excludeSpecies: used,
+      },
       rng,
     );
+    used.add(species.id);
     const dir = rng() < 0.5 ? -1 : 1;
     return {
       id: makeUid('pond'),
@@ -446,6 +498,7 @@ function spawnPondForRun(
   rng: () => number,
   expansion?: ExpansionContext,
 ): PondFishEntity[] {
+  const excluded = new Set(run.caughtPondSpecies ?? []);
   const pond = spawnPondFish(
     run.tide,
     run.blinds[run.activeBlindIndex].type,
@@ -454,6 +507,7 @@ function spawnPondForRun(
     waterLuck(run, meta, expansion) + extraLuck,
     rng,
     expansion,
+    excluded,
   );
   // Every other lane, so a thin pond is still spread out.
   return run.activeBossRuleId === 'famine' ? pond.filter((_, i) => i % 2 === 0) : pond;
@@ -466,22 +520,23 @@ export function useChum(
   expansion?: ExpansionContext,
 ): RunState {
   if (run.phase !== 'fishing' || run.chumRemaining <= 0) return run;
-  let pondFish = spawnPondForRun(run, meta, 0.6, rng, expansion);
+  let pondFish = spawnPondForRun({ ...run, caughtPondSpecies: [] }, meta, 0.6, rng, expansion);
   if (!pondFish.some((f) => f.glint)) {
-    // Chum always attracts at least one Rare or better fish.
+    // Chum always attracts at least one Rare or better fish without duplicating another shadow.
+    const lucky = Math.floor(rng() * pondFish.length);
+    const otherIds = new Set(pondFish.filter((_, i) => i !== lucky).map((f) => f.speciesId));
     const species = rollSpecies(
       run.tide, meta, waterLuck(run, meta, expansion),
-      { scent: false, rareOnly: true, locationId: expansion?.locationId },
+      { scent: false, rareOnly: true, locationId: expansion?.locationId, excludeSpecies: otherIds },
       rng,
     );
-    const lucky = Math.floor(rng() * pondFish.length);
     pondFish = pondFish.map((f, i) =>
       i === lucky
         ? { ...f, speciesId: species.id, rarity: species.rarity, family: species.family, glint: true, size: f.size + 0.3 }
         : f,
     );
   }
-  return { ...run, chumRemaining: run.chumRemaining - 1, pondFish };
+  return { ...run, chumRemaining: run.chumRemaining - 1, pondFish, caughtPondSpecies: [] };
 }
 
 /** 0-based index of the cast in progress. */
@@ -497,13 +552,17 @@ export function rollFishForCast(
 ): CastFishResult {
   const buffs = run.activeBuffs;
   const rareOnly = buffs.nextCastGuaranteedRare;
+  const excluded = new Set(run.caughtPondSpecies ?? []);
 
   // Aiming at a shadow usually hooks that fish. Otherwise, landing on one usually hooks
   // something that is really in the pond.
   const aimed = spotBonus && expansion?.targetedSpeciesId ? FISH_BY_ID[expansion.targetedSpeciesId] : undefined;
-  const canHookAimed = aimed !== undefined && (!rareOnly || isRarePlus(aimed.rarity));
+  const canHookAimed =
+    aimed !== undefined && !excluded.has(aimed.id) && (!rareOnly || isRarePlus(aimed.rarity));
   const headSweetSpot = canHookAimed && expansion?.headSweetSpot === true;
-  const candidates = spotBonus ? run.pondFish.filter((f) => !rareOnly || isRarePlus(f.rarity)) : [];
+  const candidates = spotBonus
+    ? run.pondFish.filter((f) => !excluded.has(f.speciesId) && (!rareOnly || isRarePlus(f.rarity)))
+    : [];
   let species: FishSpecies;
   if (canHookAimed && rng() < (headSweetSpot ? HEAD_SWEET_SPOT_HOOK_CHANCE : TARGETED_HOOK_CHANCE)) {
     species = aimed;
@@ -515,14 +574,14 @@ export function rollFishForCast(
     const luck = waterLuck(run, meta, expansion) + tierLuck + spotLuck;
     species = rollSpecies(
       run.tide, meta, luck,
-      { scent: buffs.leviathanScentActive, rareOnly, locationId: expansion?.locationId },
+      { scent: buffs.leviathanScentActive, rareOnly, locationId: expansion?.locationId, excludeSpecies: excluded },
       rng,
     );
   }
 
   const weightFactor = (1 + computeAquariumAuras(meta).weightBonus) * buffs.nextCastWeightBoost;
   const weightKg = Math.max(0.01, round2(rollWeightKg(species, rng) * weightFactor));
-  const edition = buffs.nextCastPoly ? 'polychrome' : rollEdition(rng, editionBonusChance(run.lures));
+  const edition = buffs.nextCastPoly ? 'polychrome' : rollEdition(rng, editionBonusChance(run.lures, meta));
   return {
     species,
     weightKg,
@@ -631,6 +690,7 @@ export function applyCatchToRun(
     familyLevels: run.familyLevels,
     aquariumAuras: computeAquariumAuras(meta),
     aquariumCount: meta.aquariumSlots.filter(Boolean).length,
+    charmMultX: computeMetaCharmBonuses(meta).multX,
     bossRuleId: run.activeBossRuleId,
     castsRemainingAfter: castsRemaining,
     chumRemaining: run.chumRemaining,
@@ -673,6 +733,10 @@ export function applyCatchToRun(
   if (run.phase !== 'fishing') return { nextRun: run, nextMeta: meta, caught, breakdown };
 
   const isBest = points > run.bestCatchScore;
+  const prevCaught = run.caughtPondSpecies ?? [];
+  const nextCaughtPondSpecies = prevCaught.includes(species.id)
+    ? prevCaught
+    : [...prevCaught, species.id];
   let nextRun: RunState = {
     ...run,
     roundScore: run.roundScore + points,
@@ -682,7 +746,8 @@ export function applyCatchToRun(
     lures: breakdown.updatedLures,
     livewell: [...run.livewell, caught],
     activeBuffs: consumeCastBuffs(run.activeBuffs),
-    pondFish: replaceCaughtShadow(run, meta, species.id, rng, expansion),
+    pondFish: run.pondFish.filter((f) => f.speciesId !== species.id),
+    caughtPondSpecies: nextCaughtPondSpecies,
     totalFishCaught: run.totalFishCaught + 1,
     bestCatchScore: isBest ? points : run.bestCatchScore,
     bestCatchSpeciesId: isBest ? species.id : run.bestCatchSpeciesId,
@@ -693,13 +758,14 @@ export function applyCatchToRun(
       [species.rarity]: run.catchesThisRunByRarity[species.rarity] + 1,
     },
   };
-  if (nextRun.roundScore >= nextRun.targetScore) nextRun = clearBlind(nextRun, getInterestCap(equippedHatId));
+  if (nextRun.roundScore >= nextRun.targetScore) nextRun = clearBlind(nextRun, getInterestCap(equippedHatId, meta));
   else if (castsRemaining <= 0) nextRun = { ...nextRun, phase: 'gameover' };
 
   return {
     nextRun,
     nextMeta: {
       ...record.nextMeta,
+      pearls: meta.pearls + (nextRun.pearls - run.pearls),
       bestRunTide: Math.max(meta.bestRunTide, run.tide),
       runsPlayed: meta.runsPlayed + (run.totalFishCaught === 0 ? 1 : 0),
       runsWon: meta.runsWon + (nextRun.phase === 'victory' ? 1 : 0),
@@ -707,20 +773,6 @@ export function applyCatchToRun(
     caught,
     breakdown,
   };
-}
-
-/** Swaps the caught fish's shadow for a newcomer so the pond never empties. */
-function replaceCaughtShadow(
-  run: RunState,
-  meta: MetaProfile,
-  caughtId: FishSpeciesId,
-  rng: () => number,
-  expansion?: ExpansionContext,
-): PondFishEntity[] {
-  const index = run.pondFish.findIndex((f) => f.speciesId === caughtId);
-  if (index < 0) return run.pondFish;
-  const [newcomer] = spawnPondForRun(run, meta, 0, rng, expansion);
-  return run.pondFish.map((f, i) => (i === index ? { ...newcomer, x: f.x } : f));
 }
 
 export function applySnapToRun(
@@ -764,7 +816,12 @@ const LURE_SHOP_WEIGHT: Record<Rarity, number> = {
   mythic: 0,
 };
 
-function rollShopItems(run: RunState, rng: () => number): ShopItem[] {
+function rollShopItems(
+  run: RunState,
+  meta: MetaProfile,
+  rng: () => number,
+  forceFirstLurePoly = false,
+): ShopItem[] {
   const items: ShopItem[] = [];
   const taken = new Set<LureId>(run.lures.map((l) => l.id));
   for (let i = 0; i < 3; i++) {
@@ -775,10 +832,11 @@ function rollShopItems(run: RunState, rng: () => number): ShopItem[] {
       rng,
     );
     taken.add(def.id);
-    const edition = rollEdition(rng, editionBonusChance(run.lures));
+    const isTaggedPoly = forceFirstLurePoly && i === 0;
+    const edition = isTaggedPoly ? 'polychrome' : rollEdition(rng, editionBonusChance(run.lures, meta));
     items.push({
       itemId: makeUid('shop'), kind: 'lure', refId: def.id, edition, name: def.name, rarity: def.rarity,
-      price: def.price + EDITION_PRICE[edition], shortDesc: def.shortDesc, sold: false,
+      price: isTaggedPoly ? def.price : def.price + EDITION_PRICE[edition], shortDesc: def.shortDesc, sold: false,
     });
   }
 
@@ -806,15 +864,14 @@ function rollShopItems(run: RunState, rng: () => number): ShopItem[] {
 /** Reads shop tags from `pendingTags`. `openShopAfterClear` is what spends them. */
 export function buildShopState(
   run: RunState,
-  _meta: MetaProfile,
+  meta: MetaProfile,
   rng: () => number = Math.random,
 ): ShopState {
   return {
-    items: rollShopItems(run, rng),
+    items: rollShopItems(run, meta, rng, run.pendingTags.includes('poly_next')),
     rerollCost: BASE_REROLL_COST,
     rerollsUsed: 0,
     freeRerolls: run.pendingTags.filter((t) => t === 'free_rerolls').length * FREE_REROLL_TAG_AMOUNT,
-    nextCapsuleEdition: run.pendingTags.includes('poly_next') ? 'polychrome' : null,
   };
 }
 
@@ -854,7 +911,7 @@ export function buyShopItem(
   return { nextRun, nextMeta: meta, ok: true };
 }
 
-export function rerollShop(run: RunState, _meta: MetaProfile, rng: () => number = Math.random): RunState {
+export function rerollShop(run: RunState, meta: MetaProfile, rng: () => number = Math.random): RunState {
   const { shop } = run;
   if (!shop) return run;
   const isFree = shop.freeRerolls > 0;
@@ -864,7 +921,7 @@ export function rerollShop(run: RunState, _meta: MetaProfile, rng: () => number 
     money: isFree ? run.money : run.money - shop.rerollCost,
     shop: {
       ...shop,
-      items: rollShopItems(run, rng),
+      items: rollShopItems(run, meta, rng, false),
       rerollsUsed: shop.rerollsUsed + 1,
       freeRerolls: isFree ? shop.freeRerolls - 1 : 0,
       rerollCost: isFree ? shop.rerollCost : shop.rerollCost + 1,
@@ -908,6 +965,7 @@ export function activateBait(
   if (!baitId || !BAIT_BY_ID[baitId]) return unchanged;
 
   let next: RunState = { ...run, baits: run.baits.filter((_, i) => i !== baitSlotIdx) };
+  let nextMeta: MetaProfile = meta;
   const buff = (patch: Partial<ActiveBuffs>): RunState => ({
     ...next,
     activeBuffs: { ...next.activeBuffs, ...patch },
@@ -949,6 +1007,7 @@ export function activateBait(
       break;
     case 'tide_pearl':
       next = { ...next, pearls: next.pearls + 3 };
+      nextMeta = { ...meta, pearls: meta.pearls + 3 };
       break;
     case 'clone_jar': {
       if (run.lures.length >= run.lureSlots) {
@@ -966,7 +1025,7 @@ export function activateBait(
     ...next,
     lures: next.lures.map((l) => (l.id === 'bait_hoarder' ? { ...l, scalingValue: l.scalingValue + BAIT_HOARDER_GROWTH } : l)),
   };
-  return { nextRun: next, nextMeta: meta };
+  return { nextRun: next, nextMeta };
 }
 
 // -------------------------------------------------------------- progression
@@ -982,13 +1041,12 @@ export function advanceFromShop(run: RunState, rng: () => number = Math.random, 
   const next: RunState = {
     ...run,
     phase: 'blind_select',
-    // An unused Prism Tag carries over to the next shop.
-    pendingTags: run.shop?.nextCapsuleEdition ? [...run.pendingTags, 'poly_next'] : run.pendingTags,
     shop: null,
     activeBossRuleId: null,
     roundScore: 0,
     livewell: [],
     pondFish: [],
+    caughtPondSpecies: [],
   };
   if (run.activeBlindIndex === 2) return moveToTide(next, run.tide + 1, rng, targetMult);
   const nextIndex = run.activeBlindIndex === 0 ? 1 : 2;
@@ -998,7 +1056,16 @@ export function advanceFromShop(run: RunState, rng: () => number = Math.random, 
 export function enterEndlessMode(run: RunState, rng: () => number = Math.random, targetMult = 1): RunState {
   if (run.phase !== 'victory') return run;
   return moveToTide(
-    { ...run, phase: 'blind_select', endless: true, activeBossRuleId: null, roundScore: 0, livewell: [], pondFish: [] },
+    {
+      ...run,
+      phase: 'blind_select',
+      endless: true,
+      activeBossRuleId: null,
+      roundScore: 0,
+      livewell: [],
+      pondFish: [],
+      caughtPondSpecies: [],
+    },
     run.tide + 1,
     rng,
     targetMult,
@@ -1032,6 +1099,7 @@ export function getTotalRarityLuck(
     ROD_BY_ID[run.rodId].rarityLuckBonus +
     (activeRelicRodId ? RELIC_ROD_BY_ID[activeRelicRodId].rarityLuckBonus : 0) +
     computeAquariumAuras(meta).rarityLuck +
+    computeMetaCharmBonuses(meta).rarityLuck +
     0.5 * countActiveLures(run.lures, 'mythic_magnet')
   );
 }
@@ -1045,7 +1113,8 @@ export function getTotalSweetZoneBonus(
   return (
     ROD_BY_ID[run.rodId].sweetZoneBonus +
     (activeRelicRodId ? RELIC_ROD_BY_ID[activeRelicRodId].sweetZoneBonus : 0) +
-    computeAquariumAuras(meta).sweetZoneBonus -
+    computeAquariumAuras(meta).sweetZoneBonus +
+    computeMetaCharmBonuses(meta).sweetZoneBonus -
     (run.activeBossRuleId === 'heavy_swell' ? HEAVY_SWELL_PENALTY : 0)
   );
 }

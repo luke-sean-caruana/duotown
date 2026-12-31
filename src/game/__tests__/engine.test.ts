@@ -11,13 +11,13 @@ import type {
   OwnedLure, Rarity, RunState, TideTagId,
 } from '../../types/game';
 import {
-  activateBait, advanceFromShop, applyCatchToRun, applyRelicRodSwap, applySnapToRun, buyShopItem, createInitialRun, enterEndlessMode,
+  activateBait, advanceFromShop, applyCatchToRun, applyRelicRodSwap, applySkipTagToMeta, applySnapToRun, buyShopItem, createInitialRun, enterEndlessMode,
   generateTideBlinds, getEffectiveReelDifficulty, getInterestCap, getTotalRarityLuck, getTotalSweetZoneBonus, normalizeSweetStreak, openShopAfterClear, recordCatchInMeta, reorderLures,
   scaleBlindsForDaily, rerollShop, rollFishForCast, rollShopUnlockedGearOffer, sellLure, setAquariumSlot, skipBlind, spawnPondFish, startBlind, useChum,
 } from '../engine';
 import {
-  EPIC_PITY_LIMIT, GACHA_PULL_COST_1, GACHA_PULL_COST_3, GACHA_RATES_TEXT, GOLD_PITY_LIMIT, computeAquariumAuras,
-  computeStarRank, computeWeightPercentile, pullGacha,
+  CHARM_LIST, CHARM_MAX_RANK, EPIC_PITY_LIMIT, GACHA_PULL_COST_1, GACHA_PULL_COST_3, GACHA_RATES_TEXT, GOLD_PITY_LIMIT,
+  computeAquariumAuras, computeMetaCharmBonuses, computeStarRank, computeWeightPercentile, editionBonusChance, pullMetaGacha,
 } from '../gacha';
 import { detectCombos, evaluateCatchScore, type EvaluateCatchParams } from '../scoring';
 import {
@@ -122,7 +122,13 @@ describe('catalogs', () => {
     expect(new Set(TIDE_CHART_LIST.map((c) => c.family)).size).toBe(6);
     for (const c of TIDE_CHART_LIST) expect(c.id).toBe(`ui_chart_${c.family}`);
     expect(new Set(ROD_LIST.map((r) => r.id)).size).toBe(4);
-    for (const r of ROD_LIST) expect(r.startingLureIds.every((id) => id in LURE_BY_ID)).toBe(true);
+    for (const r of ROD_LIST) {
+      expect(r.startingLureIds.every((id) => id in LURE_BY_ID)).toBe(true);
+      expect(r.startingPearls).toBe(0);
+    }
+    const gachaRod = ROD_LIST.find((r) => r.id === 'gacha_angler')!;
+    expect(gachaRod.startingLureIds).toEqual(['pearl_diver']);
+    expect(gachaRod.rarityLuckBonus).toBe(0.2);
     expect(Object.keys(BOSS_RULE_BY_ID)).toHaveLength(8);
     expect(Object.keys(TIDE_TAG_BY_ID)).toHaveLength(6);
   });
@@ -369,44 +375,45 @@ describe('livewell combos', () => {
 });
 
 describe('gacha', () => {
-  const setup = (meta: Partial<MetaProfile> = {}, run: Partial<RunState> = {}) => {
-    const base = fishingRun({ pearls: 100, ...run });
-    return { run: base.run, meta: { ...base.meta, ...meta } };
-  };
+  const setup = (meta: Partial<MetaProfile> = {}) => ({
+    meta: { ...createDefaultMeta(), pearls: 100, ...meta },
+  });
 
-  it('publishes rates that add up to 100%', () => {
+  it('publishes rates that add up to 100% and 6 charms (one per rarity)', () => {
     expect(GACHA_RATES_TEXT.reduce((sum, r) => sum + parseFloat(r.pct), 0)).toBe(100);
+    expect(CHARM_LIST).toHaveLength(6);
+    expect(CHARM_LIST.map((c) => c.rarity)).toEqual(RARITY_ORDER);
   });
 
-  it('returns null without enough Pearls', () => {
-    const { run, meta } = setup({}, { pearls: GACHA_PULL_COST_1 - 1 });
-    expect(pullGacha(meta, run, 1)).toBeNull();
-    expect(pullGacha(meta, { ...run, pearls: GACHA_PULL_COST_3 - 1 }, 3)).toBeNull();
+  it('returns null without enough banked Pearls', () => {
+    const { meta } = setup({ pearls: GACHA_PULL_COST_1 - 1 });
+    expect(pullMetaGacha(meta, 1)).toBeNull();
+    expect(pullMetaGacha({ ...meta, pearls: GACHA_PULL_COST_3 - 1 }, 3)).toBeNull();
   });
 
-  it('charges Pearls and leaves its inputs alone', () => {
-    const { run, meta } = setup();
-    const before = JSON.stringify({ run, meta });
-    expect(pullGacha(meta, run, 1, seeded(1))!.nextRun.pearls).toBe(97);
-    expect(pullGacha(meta, run, 3, seeded(1))!.nextRun.pearls).toBe(92);
-    expect(JSON.stringify({ run, meta })).toBe(before);
+  it('charges banked Pearls and leaves its inputs alone', () => {
+    const { meta } = setup();
+    const before = JSON.stringify(meta);
+    expect(pullMetaGacha(meta, 1, seeded(1))!.nextMeta.pearls).toBe(97);
+    expect(pullMetaGacha(meta, 3, seeded(1))!.nextMeta.pearls).toBe(92);
+    expect(JSON.stringify(meta)).toBe(before);
   });
 
   it('guarantees Epic or better on the 5th dry pull', () => {
-    let { run, meta } = setup();
+    let { meta } = setup();
     for (let i = 1; i <= EPIC_PITY_LIMIT; i++) {
-      const pull = pullGacha(meta, run, 1, () => 0)!;
-      ({ nextRun: run, nextMeta: meta } = pull);
+      const pull = pullMetaGacha(meta, 1, () => 0)!;
+      meta = pull.nextMeta;
       expect(rank(pull.results[0].rarity) >= rank('epic')).toBe(i === EPIC_PITY_LIMIT);
     }
     expect(meta).toMatchObject({ epicPity: 0, goldPity: 5 });
   });
 
   it('guarantees Legendary or better on the 12th dry pull', () => {
-    let { run, meta } = setup();
+    let { meta } = setup();
     for (let i = 1; i <= GOLD_PITY_LIMIT; i++) {
-      const pull = pullGacha(meta, run, 1, () => 0)!;
-      ({ nextRun: run, nextMeta: meta } = pull);
+      const pull = pullMetaGacha(meta, 1, () => 0)!;
+      meta = pull.nextMeta;
       expect(rank(pull.results[0].rarity) >= rank('legendary')).toBe(i === GOLD_PITY_LIMIT);
     }
     expect(meta).toMatchObject({ epicPity: 0, goldPity: 0 });
@@ -414,13 +421,14 @@ describe('gacha', () => {
 
   it('never exceeds either pity limit over many random pulls', () => {
     const rng = seeded(42);
-    let { run, meta } = setup({}, { pearls: 1e6 });
+    let { meta } = setup({ pearls: 1e6 });
     let sinceEpic = 0;
     let sinceGold = 0;
     for (let i = 0; i < 2000; i++) {
-      const pull = pullGacha(meta, run, i % 2 ? 3 : 1, rng)!;
-      ({ nextRun: run, nextMeta: meta } = pull);
-      for (const { rarity } of pull.results) {
+      const pull = pullMetaGacha(meta, i % 2 ? 3 : 1, rng)!;
+      meta = pull.nextMeta;
+      for (const { rarity, kind } of pull.results) {
+        expect(kind === 'specimen' || kind === 'charm').toBe(true);
         sinceEpic = rank(rarity) >= rank('epic') ? 0 : sinceEpic + 1;
         sinceGold = rank(rarity) >= rank('legendary') ? 0 : sinceGold + 1;
         expect(sinceEpic).toBeLessThan(EPIC_PITY_LIMIT);
@@ -428,82 +436,113 @@ describe('gacha', () => {
       }
       if (i % 2) expect(pull.results.some((r) => rank(r.rarity) >= rank('rare'))).toBe(true);
     }
-    expect(run.lures.length).toBeLessThanOrEqual(run.lureSlots);
-    expect(run.baits.length).toBeLessThanOrEqual(run.baitSlots);
+    for (const c of CHARM_LIST) {
+      expect(meta.charms[c.id] ?? 0).toBeLessThanOrEqual(CHARM_MAX_RANK);
+    }
   });
 
   it('guarantees Rare or better in a 3-pull at the worst luck', () => {
-    const { run, meta } = setup();
-    expect(pullGacha(meta, run, 3, () => 0)!.results.map((r) => r.rarity)).toEqual(['common', 'common', 'rare']);
+    const { meta } = setup();
+    expect(pullMetaGacha(meta, 3, () => 0)!.results.map((r) => r.rarity)).toEqual(['common', 'common', 'rare']);
   });
 
-  it('sells a pulled lure when slots are full', () => {
-    const { run, meta } = setup({}, { lureSlots: 1 });
-    const pull = pullGacha(meta, run, 1, () => 0)!;
-    expect(pull.results[0]).toMatchObject({ kind: 'lure' });
-    expect(pull.results[0].subtitle).toMatch(/Sold for \$\d+/);
-    expect(pull.nextRun.lures).toHaveLength(1);
-    expect(pull.nextRun.money).toBeGreaterThan(run.money);
+  it('spends a Golden Ticket for Legendary+ without resetting Legendary pity', () => {
+    const tagged = setup({ goldPity: 7, goldenTickets: 1 });
+    const pulled = pullMetaGacha(tagged.meta, 1, () => 0)!;
+    expect(pulled.results[0].rarity).toBe('legendary');
+    expect(pulled.nextMeta).toMatchObject({ goldPity: 8, goldenTickets: 0 });
+    // When pity is due anyway, pity is spent first and the ticket waits.
+    const due = setup({ goldPity: GOLD_PITY_LIMIT - 1, goldenTickets: 1 });
+    const pullDue = pullMetaGacha(due.meta, 1, () => 0)!;
+    expect(pullDue.nextMeta).toMatchObject({ goldPity: 0, goldenTickets: 1 });
   });
 
-  it('spends the Prism Tag on a pulled lure', () => {
-    const { run, meta } = shopRun({ pearls: 50, pendingTags: ['poly_next'] });
-    expect(run.shop!.nextCapsuleEdition).toBe('polychrome');
-    const pull = pullGacha(meta, run, 1, () => 0)!;
-    expect(pull.nextRun.lures.at(-1)!.edition).toBe('polychrome');
-    expect(pull.nextRun.shop!.nextCapsuleEdition).toBeNull();
-    expect(run.shop!.nextCapsuleEdition).toBe('polychrome');
-  });
-
-  it('spends the Golden Capsule tag on a Legendary or better pull', () => {
-    const { run, meta } = setup({}, { pendingTags: ['mythic_capsule'] });
-    const pull = pullGacha(meta, run, 1, () => 0)!;
-    expect(pull.results[0].rarity).toBe('legendary');
-    expect(pull.nextRun.pendingTags).toEqual([]);
-  });
-
-  it('keeps Legendary pity when the Golden Capsule tag forced the pull', () => {
-    const tagged = setup({ goldPity: 7 }, { pendingTags: ['mythic_capsule'] });
-    expect(pullGacha(tagged.meta, tagged.run, 1, () => 0)!.nextMeta.goldPity).toBe(8);
-    // When pity is due anyway, it is spent first and the tag waits.
-    const due = setup({ goldPity: GOLD_PITY_LIMIT - 1 }, { pendingTags: ['mythic_capsule'] });
-    const pull = pullGacha(due.meta, due.run, 1, () => 0)!;
-    expect(pull.nextMeta.goldPity).toBe(0);
-    expect(pull.nextRun.pendingTags).toEqual(['mythic_capsule']);
-  });
-
-  it('pays more for 5-star duplicates of rarer fish', () => {
+  it('rebates Pearls for 5-star duplicate specimens', () => {
     const collection = Object.fromEntries(FISH_LIST.map((f) => [f.id, {
       speciesId: f.id, caughtCount: 20, starRank: 5, bestWeightKg: 1, bestScore: 1, firstCaughtAt: 1,
     }]));
-    const payout: Record<Rarity, number> = { common: 5, uncommon: 6, rare: 8, epic: 12, legendary: 18, mythic: 25 };
-    const { run, meta } = setup({ collection });
+    const charms = Object.fromEntries(CHARM_LIST.map((c) => [c.id, CHARM_MAX_RANK]));
+    const rebate: Record<Rarity, number> = { common: 1, uncommon: 1, rare: 2, epic: 2, legendary: 3, mythic: 3 };
+    const { meta } = setup({ collection, charms });
     const rng = seeded(12);
     const seen = new Set<Rarity>();
     for (let i = 0; i < 3000; i++) {
-      const pull = pullGacha(meta, run, 1, rng)!;
+      const pull = pullMetaGacha(meta, 1, rng)!;
       const [r] = pull.results;
-      if (r.kind !== 'specimen') continue;
+      expect(r.kind).toBe('specimen');
       seen.add(r.rarity);
-      expect(pull.nextRun.money - run.money).toBe(payout[r.rarity]);
+      expect(r.pearlRebate).toBe(rebate[r.rarity]);
+      expect(pull.nextMeta.pearls - (meta.pearls - GACHA_PULL_COST_1)).toBe(rebate[r.rarity]);
       expect(r.newStarRank).toBeUndefined();
     }
     expect(seen.size).toBe(6);
   });
 
+  it('upgrades Harbor Charms up to Rank 3 and falls back to specimens once maxed', () => {
+    let { meta } = setup({ pearls: 1000 });
+    // Force mythic + charm branch (0.999 hits the top 0.5% mythic band and the 30% charm band).
+    const charmOnlyRng = () => 0.999;
+    const r1 = pullMetaGacha(meta, 1, charmOnlyRng)!;
+    expect(r1.results[0]).toMatchObject({ kind: 'charm', rarity: 'mythic', isNew: true, itemId: 'astral_compass' });
+    expect(r1.results[0].newCharmRank).toBeUndefined();
+    meta = r1.nextMeta;
+    const r2 = pullMetaGacha(meta, 1, charmOnlyRng)!;
+    expect(r2.results[0]).toMatchObject({ kind: 'charm', isNew: false, newCharmRank: 2, itemId: 'astral_compass' });
+    meta = r2.nextMeta;
+    const r3 = pullMetaGacha(meta, 1, charmOnlyRng)!;
+    expect(r3.results[0]).toMatchObject({ kind: 'charm', isNew: false, newCharmRank: 3, itemId: 'astral_compass' });
+    meta = r3.nextMeta;
+    const r4 = pullMetaGacha(meta, 1, charmOnlyRng)!;
+    expect(r4.results[0].kind).toBe('specimen');
+    expect(meta.charms.astral_compass).toBe(3);
+  });
+
+  it('applies all 6 Harbor Charm bonuses across run setup, scoring, and economy', () => {
+    const meta: MetaProfile = {
+      ...createDefaultMeta(),
+      charms: {
+        dock_ledger: 2,
+        brass_swivel: 3,
+        lucky_charm: 2,
+        prism_polish: 2,
+        anglers_bankroll: 3,
+        astral_compass: 2,
+      },
+    };
+    const bonuses = computeMetaCharmBonuses(meta);
+    expect(bonuses).toEqual({
+      startingMoney: 2,
+      sweetZoneBonus: 0.03,
+      rarityLuck: 0.1,
+      editionChance: 0.06,
+      interestCapBonus: 3,
+      multX: 1.1,
+    });
+    const run = createInitialRun('bamboo', meta, seeded(1));
+    expect(run.money).toBe(8);
+    expect(run.pearls).toBe(0);
+    expect(getTotalSweetZoneBonus(run, meta)).toBeCloseTo(0.05);
+    expect(getTotalRarityLuck(run, meta)).toBeCloseTo(0.1);
+    expect(editionBonusChance([], meta)).toBeCloseTo(0.06);
+    expect(getInterestCap(null, meta)).toBe(8);
+
+    const scored = score('sunfish', [], { charmMultX: bonuses.multX });
+    expect(scored.finalMult).toBeCloseTo(2.2, 3);
+    expect(scored.steps.some((s) => s.sourceType === 'charm' && s.sourceId === 'astral_compass')).toBe(true);
+  });
+
   it('adds pulled specimens to the collection', () => {
-    let { run, meta } = setup({}, { pearls: 1e5 });
+    let { meta } = setup({ pearls: 1e5 });
     const rng = seeded(9);
     let specimens = 0;
     let rankUps = 0;
     for (let i = 0; i < 200; i++) {
       const before = meta;
-      const pull = pullGacha(meta, run, 1, rng)!;
-      ({ nextRun: run, nextMeta: meta } = pull);
+      const pull = pullMetaGacha(meta, 1, rng)!;
+      meta = pull.nextMeta;
       const [r] = pull.results;
       if (r.kind !== 'specimen') continue;
       specimens++;
-      // Only a real rank up is announced, never a new species or an unchanged duplicate.
       const oldRank = before.collection[r.itemId as FishSpeciesId]?.starRank ?? 0;
       const { starRank } = meta.collection[r.itemId as FishSpeciesId]!;
       const rankedUp = oldRank > 0 && starRank > oldRank;
@@ -608,14 +647,47 @@ describe('boss rules', () => {
 });
 
 describe('fishing', () => {
-  it('spawns ponds inside the visible water', () => {
+  it('spawns ponds inside the visible water with distinct species', () => {
     for (let tide = 1; tide <= 10; tide++) {
-      for (const f of spawnPondFish(tide, 'boss', createDefaultMeta(), true, 1, seeded(tide))) {
+      const pond = spawnPondFish(tide, 'boss', createDefaultMeta(), true, 1, seeded(tide));
+      expect(new Set(pond.map((f) => f.speciesId)).size).toBe(pond.length);
+      for (const f of pond) {
         expect(f.x >= 0.1 && f.x <= 0.9 && f.y >= 0.25 && f.y <= 0.85).toBe(true);
         expect(FISH_BY_ID[f.speciesId].minTide).toBeLessThanOrEqual(tide);
         expect(f.glint).toBe(rank(f.rarity) >= rank('rare'));
       }
     }
+  });
+
+  it('removes caught fish from the pond pool until Chum or next water', () => {
+    const { run, meta } = fishingRun({ targetScore: 1e9, castsRemaining: 5, chumRemaining: 1 });
+    const initialCount = run.pondFish.length;
+    const firstSpecies = run.pondFish[0].speciesId;
+    const afterCatch = applyCatchToRun(run, meta, cast(firstSpecies), NO_SKILL, seeded(5)).nextRun;
+    expect(afterCatch.pondFish).toHaveLength(initialCount - 1);
+    expect(afterCatch.pondFish.some((f) => f.speciesId === firstSpecies)).toBe(false);
+    expect(afterCatch.caughtPondSpecies).toContain(firstSpecies);
+
+    // Neither aiming, pond candidates, nor open-water fallback rolls the caught species.
+    const rng = seeded(17);
+    for (let i = 0; i < 200; i++) {
+      const rolled = rollFishForCast(
+        afterCatch,
+        meta,
+        i % 2 === 0,
+        1,
+        rng,
+        { targetedSpeciesId: firstSpecies, headSweetSpot: true },
+      );
+      expect(rolled.species.id).not.toBe(firstSpecies);
+    }
+
+    // Chum resets the pond pool with fresh unique species and at least one glint.
+    const chummed = useChum(afterCatch, meta, () => 0);
+    expect(chummed.caughtPondSpecies).toEqual([]);
+    expect(chummed.pondFish).toHaveLength(initialCount);
+    expect(new Set(chummed.pondFish.map((f) => f.speciesId)).size).toBe(chummed.pondFish.length);
+    expect(chummed.pondFish.some((f) => f.glint)).toBe(true);
   });
 
   it('raises Rare+ odds with luck', () => {
@@ -678,6 +750,9 @@ describe('fishing', () => {
     expect(use('midas_hook', { money: 40 }).money).toBe(55);
     expect(use('midas_hook', { money: 0 }).baits).toEqual(['midas_hook']);
     expect(use('tide_pearl', { pearls: 1 }).pearls).toBe(4);
+    const pearlRun = fishingRun({ baits: ['tide_pearl'], pearls: 1 });
+    const pearlRes = activateBait(pearlRun.run, pearlRun.meta, 0, seeded(1));
+    expect(pearlRes.nextMeta.pearls).toBe(pearlRun.meta.pearls + 3);
     expect(use('lucky_chum', { chumRemaining: 1 }).chumRemaining).toBe(3);
     expect(use('lucky_chum', { phase: 'shop' }).baits).toEqual(['lucky_chum']);
     expect(use('turbo_reel', {}).activeBuffs.nextCastTurboReel).toBe(true);
@@ -777,15 +852,16 @@ describe('head sweet-spot', () => {
 });
 
 describe('blinds, shop and progression', () => {
-  it('pays reward, capped interest and unused casts on a clear', () => {
+  it('pays reward, capped interest and unused casts on a clear, banking Pearls', () => {
     const { run, meta } = fishingRun({ money: 60, pearls: 0, castsRemaining: 4, roundScore: 410, lures: [] });
-    const { nextRun } = applyCatchToRun(run, meta, cast('bass'), NO_SKILL, seeded(1));
+    const { nextRun, nextMeta } = applyCatchToRun(run, meta, cast('bass'), NO_SKILL, seeded(1));
     expect(nextRun.phase).toBe('blind_clear');
     expect(nextRun.blinds[0].cleared).toBe(true);
     expect(nextRun.lastClearSummary).toMatchObject({
       baseReward: 3, interestEarned: 5, unusedCastBonus: 6, totalMoneyEarned: 14, pearlsEarned: 1,
     });
     expect(nextRun).toMatchObject({ money: 74, pearls: 1 });
+    expect(nextMeta.pearls).toBe(meta.pearls + 1);
     // A repeated call cannot score or pay again.
     expect(applyCatchToRun(nextRun, meta, cast('bass'), NO_SKILL).nextRun).toBe(nextRun);
   });
@@ -794,7 +870,10 @@ describe('blinds, shop and progression', () => {
     ['cash_stash', (a, b) => expect(b.money).toBe(a.money + 6)],
     ['pearl_rain', (a, b) => expect(b.pearls).toBe(a.pearls + 4)],
     ['chart_surge', (_, b) => expect(Object.values(b.familyLevels).filter((l) => l === 2)).toHaveLength(2)],
-    ['mythic_capsule', (_, b) => expect(b.pendingTags).toEqual(['mythic_capsule'])],
+    ['mythic_capsule', (a, b) => {
+      expect(b.pearls).toBe(a.pearls + 3);
+      expect(b.pendingTags).toEqual([]);
+    }],
     ['free_rerolls', (_, b) => expect(b.pendingTags).toEqual(['free_rerolls'])],
     ['poly_next', (_, b) => expect(b.pendingTags).toEqual(['poly_next'])],
   ])('skipping grants %s', (tag, check) => {
@@ -805,6 +884,13 @@ describe('blinds, shop and progression', () => {
     expect(skipped).toMatchObject({ phase: 'blind_select', activeBlindIndex: 1 });
     expect(skipped.blinds[0].skipped).toBe(true);
     check(run, skipped);
+  });
+
+  it('banks skip-tag Pearls and Golden Tickets permanently into meta', () => {
+    const base = createDefaultMeta();
+    expect(applySkipTagToMeta(base, 'pearl_rain').pearls).toBe(4);
+    expect(applySkipTagToMeta(base, 'mythic_capsule')).toMatchObject({ pearls: 3, goldenTickets: 1 });
+    expect(applySkipTagToMeta(base, 'cash_stash')).toBe(base);
   });
 
   it('only allows the current blind, and never skips a boss', () => {
@@ -846,10 +932,14 @@ describe('blinds, shop and progression', () => {
     expect(rerollShop(broke, meta)).toBe(broke);
   });
 
-  it('carries an unused Prism Tag to the next shop', () => {
+  it('upgrades the first Tackle Shop Lure to Polychrome at base price with Prism Tag', () => {
     const { run } = shopRun({ pendingTags: ['poly_next'] });
     expect(run.pendingTags).toEqual([]);
-    expect(advanceFromShop(run).pendingTags).toEqual(['poly_next']);
+    const firstLure = run.shop!.items[0];
+    expect(firstLure.kind).toBe('lure');
+    expect(firstLure.edition).toBe('polychrome');
+    expect(firstLure.price).toBe(LURE_BY_ID[firstLure.refId as LureId].price);
+    expect(advanceFromShop(run).pendingTags).toEqual([]);
   });
 
   it('sells and reorders lures', () => {
@@ -980,12 +1070,26 @@ describe('storage', () => {
     expect(data.size).toBe(0);
   });
 
-  it('survives corrupt saves', () => {
+  it('survives corrupt saves and upgrades legacy saves missing gacha fields', () => {
     const data = stubStorage();
     data.set('baitro_meta_v1', '{not json');
     data.set('baitro_run_v1', '{"phase":"fishing"}');
     expect(loadMeta()).toEqual(createDefaultMeta());
     expect(loadRun()).toBeNull();
+
+    // Legacy meta without pearls, goldenTickets, charms
+    data.set('baitro_meta_v1', JSON.stringify({
+      collection: {},
+      aquariumSlots: [null, null, null, null, null, null],
+      epicPity: 2,
+      goldPity: 4,
+      totalCatches: 10,
+      bestRunTide: 3,
+      bestSingleCatchScore: 500,
+      runsPlayed: 1,
+      runsWon: 0,
+    }));
+    expect(loadMeta()).toMatchObject({ pearls: 0, goldenTickets: 0, charms: {}, epicPity: 2, goldPity: 4 });
   });
 });
 

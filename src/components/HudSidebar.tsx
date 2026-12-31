@@ -20,6 +20,7 @@ export interface HudSidebarProps {
   bgmMuted: boolean;
   unlockedBadgesCount: number;
   collectionCount: number;
+  bankedPearls: number;
   interestCap: number;
   onOpenAquarium: () => void;
   onOpenLocker: () => void;
@@ -58,6 +59,7 @@ export function HudSidebar({
   bgmMuted,
   unlockedBadgesCount,
   collectionCount,
+  bankedPearls,
   interestCap,
   onOpenAquarium,
   onOpenLocker,
@@ -443,6 +445,7 @@ export function HudSidebar({
 
           <div
             className="pixel-surface"
+            title={`Banked for Harbor Gacha (+${run.pearls} this run)`}
             style={{
               padding: '0.34rem 0.48rem',
               display: 'flex',
@@ -450,7 +453,20 @@ export function HudSidebar({
               gap: '0.1rem',
             }}
           >
-            <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Pearls</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Pearls</span>
+              {run.pearls > 0 && (
+                <span
+                  style={{
+                    fontSize: '0.78rem',
+                    color: 'var(--pearl)',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  +{run.pearls}
+                </span>
+              )}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
               <PixelSprite id="ui_pearl" size={16} />
               <span
@@ -461,7 +477,7 @@ export function HudSidebar({
                   fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                {run.pearls}
+                {bankedPearls}
               </span>
             </div>
           </div>

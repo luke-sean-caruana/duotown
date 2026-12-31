@@ -5,6 +5,7 @@ import type { HatId } from '../expansion/types';
 import { ROD_LIST } from '../data/catalog';
 import { LURE_BY_ID } from '../data/lures';
 import { HAT_BY_ID } from '../expansion/bossUnlocks';
+import { GACHA_PULL_COST_1 } from '../game/gacha';
 import { AquariumCanvas } from './AquariumCanvas';
 import { ExpansionSprite } from './ExpansionSprite';
 import { PixelSprite } from './PixelSprite';
@@ -28,10 +29,10 @@ const ROD_CARD_META: Record<RodId, RodCardMeta> = {
     ],
   },
   gacha_angler: {
-    playstyle: 'Capsule hunter',
+    playstyle: 'Pearl hunter',
     perks: [
       { text: 'Chum: 2', tone: 'normal' },
-      { text: 'Rare+ luck: +15%', tone: 'good' },
+      { text: 'Rare+ luck: +20%', tone: 'good' },
     ],
   },
   deep_carbon: {
@@ -61,6 +62,7 @@ export interface ExtendedTitleScreenProps extends TitleScreenProps {
   onOpenLocker?: () => void;
   onOpenBadges?: () => void;
   onOpenHotkeys?: () => void;
+  onOpenGacha?: () => void;
   equippedStartHatId?: HatId | null;
   unlockedHatsCount?: number;
   unlockedBadgesCount?: number;
@@ -84,6 +86,7 @@ export function TitleScreen({
   onOpenLocker,
   onOpenBadges,
   onOpenHotkeys,
+  onOpenGacha,
   equippedStartHatId,
 }: ExtendedTitleScreenProps) {
   const [view, setView] = useState<'home' | 'rod_select'>('home');
@@ -272,32 +275,6 @@ export function TitleScreen({
                         }}
                       >
                         ${rod.startingMoney}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'baseline',
-                        gap: '0.5rem',
-                      }}
-                    >
-                      <span style={{ fontSize: '0.98rem', color: 'var(--text-muted)' }}>
-                        Start Pearls
-                      </span>
-                      <span
-                        className="font-display"
-                        style={{
-                          fontSize: '0.78rem',
-                          color:
-                            rod.startingPearls > 3
-                              ? 'var(--pearl)'
-                              : 'var(--text-main)',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {rod.startingPearls}
                       </span>
                     </div>
 
@@ -641,6 +618,30 @@ export function TitleScreen({
                 style={{ padding: '0.82rem 1.35rem', fontSize: '0.88rem' }}
               >
                 Daily Challenge
+              </button>
+            )}
+
+            {onOpenGacha && (
+              <button
+                type="button"
+                className="pixel-btn"
+                onClick={onOpenGacha}
+                title={`${meta.pearls} Pearls banked`}
+                style={{
+                  padding: '0.82rem 1.35rem',
+                  fontSize: '0.88rem',
+                  color:
+                    meta.pearls >= GACHA_PULL_COST_1 || meta.goldenTickets > 0
+                      ? 'var(--gold)'
+                      : 'var(--text-main)',
+                  boxShadow:
+                    meta.pearls >= GACHA_PULL_COST_1 || meta.goldenTickets > 0
+                      ? 'inset 0 0 0 2px var(--gold), inset 0 -4px 0 0 rgba(0, 0, 0, 0.45), 0 4px 0 0 rgba(0, 0, 0, 0.5)'
+                      : undefined,
+                }}
+              >
+                <PixelSprite id="ui_pearl" size={18} />
+                Gacha
               </button>
             )}
           </div>

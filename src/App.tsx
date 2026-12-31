@@ -40,6 +40,7 @@ import {
   advanceFromShop,
   applyCatchToRun,
   applyRelicRodSwap,
+  applySkipTagToMeta,
   applySnapToRun,
   buyShopItem,
   createInitialRun,
@@ -62,10 +63,11 @@ import {
   type ExpansionContext,
 } from './game/engine';
 import {
+  GACHA_PULL_COST_1,
   computeAquariumAuras,
   createOwnedLure,
   lureSellValue,
-  pullGacha,
+  pullMetaGacha,
 } from './game/gacha';
 import {
   clearSavedRun,
@@ -131,6 +133,7 @@ import { RunEndScreen } from './components/RunEndScreen';
 import { PixelSprite } from './components/PixelSprite';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { HotkeysPage } from './components/HotkeysPage';
+import { GachaPage } from './components/GachaPage';
 import { TUTORIAL_STEPS } from './data/tutorialSteps';
 import {
   formatBindingPair,
@@ -157,7 +160,8 @@ type ActiveModal =
   | 'locker'
   | 'handbook'
   | 'achievements'
-  | 'hotkeys';
+  | 'hotkeys'
+  | 'gacha';
 
 function getCastTierCost(tier: CastTier, rodId: RodId): number {
   if (tier === 1) return 0;
@@ -239,7 +243,6 @@ export default function App() {
   const [eventOutcome, setEventOutcome] = useState<string | null>(null);
   const [pendingPostEventShop, setPendingPostEventShop] = useState(false);
   const [toastQueue, setToastQueue] = useState<AchievementDef[]>([]);
-  const [pendingTitlePearls, setPendingTitlePearls] = useState<number>(0);
   const [pulledMythicGacha, setPulledMythicGacha] = useState(false);
   const [triggeredBigCombo, setTriggeredBigCombo] = useState(false);
   const [noticeBanner, setNoticeBanner] = useState<{
@@ -285,6 +288,7 @@ export default function App() {
 
   // Overlays & preferences
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [returnToGacha, setReturnToGacha] = useState(false);
   const [hotkeys, setHotkeys] = useState<HotkeyMap>(() => loadHotkeys());
   const hotkeysRef = useRef<HotkeyMap>(hotkeys);
   hotkeysRef.current = hotkeys;
@@ -331,8 +335,8 @@ export default function App() {
     ? RIVAL_BOSS_BY_RULE[run.activeBossRuleId].portraitId
     : null;
   const interestCap = useMemo(
-    () => getInterestCap(equippedHatId),
-    [equippedHatId],
+    () => getInterestCap(equippedHatId, meta),
+    [equippedHatId, meta],
   );
   const reelSpecies = useMemo(() => {
     if (!activeCastFish) return null;
@@ -622,12 +626,11 @@ export default function App() {
         setAchievements(evalRes.nextState);
         setToastQueue((prev) => [...prev, ...evalRes.newlyUnlocked]);
         if (evalRes.bonusPearls > 0) {
+          setMeta((cur) => ({ ...cur, pearls: cur.pearls + evalRes.bonusPearls }));
           if (nextRun) {
             setRun((cur) =>
               cur ? { ...cur, pearls: cur.pearls + evalRes.bonusPearls } : cur,
             );
-          } else {
-            setPendingTitlePearls((p) => p + evalRes.bonusPearls);
           }
         }
         synth.playRarityReveal('legendary');
@@ -645,6 +648,7 @@ export default function App() {
         targetMult?: number;
         moneyBonus?: number;
         pearlsBonus?: number;
+        dailyDateKey?: string;
         startingLureId?: RunState['lures'][number]['id'];
       },
     ) => {
@@ -673,10 +677,28 @@ export default function App() {
       if (modifiers?.moneyBonus) {
         fresh = { ...fresh, money: fresh.money + modifiers.moneyBonus };
       }
-      const extraPearls = (modifiers?.pearlsBonus ?? 0) + pendingTitlePearls;
-      if (extraPearls > 0) {
-        fresh = { ...fresh, pearls: fresh.pearls + extraPearls };
-        setPendingTitlePearls(0);
+      const dailyPearls = modifiers?.pearlsBonus ?? 0;
+      const canClaimDailyPearls =
+        dailyPearls > 0 &&
+        (!modifiers?.dailyDateKey ||
+          meta.claimedDailyDate !== modifiers.dailyDateKey);
+      if (canClaimDailyPearls) {
+        fresh = { ...fresh, pearls: fresh.pearls + dailyPearls };
+        setMeta((cur) => {
+          if (
+            modifiers?.dailyDateKey &&
+            cur.claimedDailyDate === modifiers.dailyDateKey
+          ) {
+            return cur;
+          }
+          return {
+            ...cur,
+            pearls: cur.pearls + dailyPearls,
+            ...(modifiers?.dailyDateKey
+              ? { claimedDailyDate: modifiers.dailyDateKey }
+              : {}),
+          };
+        });
       }
       if (modifiers?.startingLureId && fresh.lures.length < fresh.lureSlots) {
         fresh = {
@@ -723,7 +745,6 @@ export default function App() {
       initTrackedRng,
       meta,
       expMeta.equippedStartHat,
-      pendingTitlePearls,
     ],
   );
 
@@ -750,6 +771,7 @@ export default function App() {
       targetMult: dailyChallenge.targetMult,
       moneyBonus: dailyChallenge.startingMoneyBonus,
       pearlsBonus: dailyChallenge.startingPearlsBonus,
+      dailyDateKey: dailyChallenge.dateKey,
       startingLureId: dailyChallenge.startingLureId,
     });
   };
@@ -781,16 +803,8 @@ export default function App() {
       setActiveCastFish(null);
       pendingPostRevealRef.current = null;
       setSubPhase('idle');
-      const restoredRun =
-        pendingTitlePearls > 0
-          ? {
-              ...savedSession.run,
-              pearls: savedSession.run.pearls + pendingTitlePearls,
-            }
-          : savedSession.run;
-      if (pendingTitlePearls > 0) setPendingTitlePearls(0);
       clearBursts();
-      setRun(restoredRun);
+      setRun(savedSession.run);
       return;
     }
     if (!savedLegacyRun) return;
@@ -856,6 +870,7 @@ export default function App() {
     setRun(skipped);
 
     if (tagId) {
+      setMeta((cur) => applySkipTagToMeta(cur, tagId));
       const tag = TIDE_TAG_BY_ID[tagId];
       if (tagId === 'chart_surge') {
         const leveled = (Object.keys(beforeLevels) as FishFamily[])
@@ -1411,6 +1426,7 @@ export default function App() {
       totalMoneyEarned: run.totalMoneyEarned + 8,
       pearls: run.pearls + 2,
     };
+    setMeta((cur) => ({ ...cur, pearls: cur.pearls + 2 }));
     finishBossChest(banked, equippedHatId, activeRelicRodId);
   };
 
@@ -1423,6 +1439,7 @@ export default function App() {
 
     let next = { ...run };
     const details: string[] = [];
+    let pearlsAdded = 0;
 
     if (outcome.moneyDelta) {
       next.money = Math.max(0, next.money + outcome.moneyDelta);
@@ -1431,7 +1448,9 @@ export default function App() {
       }
     }
     if (outcome.pearlDelta) {
-      next.pearls = Math.max(0, next.pearls + outcome.pearlDelta);
+      const nextPearls = Math.max(0, next.pearls + outcome.pearlDelta);
+      pearlsAdded += nextPearls - next.pearls;
+      next.pearls = nextPearls;
     }
     if (outcome.chumDelta) {
       setBonusChumNextBlind((prev) => prev + outcome.chumDelta!);
@@ -1478,8 +1497,13 @@ export default function App() {
       details.push('Next catch is Polychrome');
     }
     if (outcome.freeGachaPulls && outcome.freeGachaPulls > 0) {
-      next.pearls += outcome.freeGachaPulls * 3;
-      details.push(`+${outcome.freeGachaPulls * 3} Pearls`);
+      const bonus = outcome.freeGachaPulls * GACHA_PULL_COST_1;
+      next.pearls += bonus;
+      pearlsAdded += bonus;
+      details.push(`+${bonus} Pearls for Gacha`);
+    }
+    if (pearlsAdded !== 0) {
+      setMeta((cur) => ({ ...cur, pearls: Math.max(0, cur.pearls + pearlsAdded) }));
     }
 
     if (pendingPostEventShop) {
@@ -1555,6 +1579,7 @@ export default function App() {
     synth.playRarityReveal('rare');
     setMarketOffers(nextOffers);
     setRun({ ...run, pearls: run.pearls + pearlsEarned });
+    setMeta((cur) => ({ ...cur, pearls: cur.pearls + pearlsEarned }));
   };
 
   const handleGutMarketFish = (uid: string) => {
@@ -1598,9 +1623,8 @@ export default function App() {
     setRun(rerollShop(run, meta, rngRef.current));
   };
 
-  const handlePullGacha = (count: 1 | 3): GachaPullResult[] | null => {
-    if (!run) return null;
-    const res = pullGacha(meta, run, count, rngRef.current);
+  const handlePullMetaGacha = (count: 1 | 3): GachaPullResult[] | null => {
+    const res = pullMetaGacha(meta, count, Math.random);
     if (!res) return null;
     synth.playGachaPull();
     const gotMythic = res.results.some((r) => r.rarity === 'mythic');
@@ -1623,8 +1647,7 @@ export default function App() {
     window.setTimeout(() => synth.playRarityReveal(topRarity), 340);
     if (gotMythic) setPulledMythicGacha(true);
     setMeta(res.nextMeta);
-    setRun(res.nextRun);
-    checkBadges(res.nextRun, res.nextMeta, expMeta, {
+    checkBadges(run, res.nextMeta, expMeta, {
       mythicGacha: gotMythic,
     });
     return res.results;
@@ -1724,6 +1747,15 @@ export default function App() {
   };
 
   const safeOpenModal = (modal: ActiveModal) => {
+    if (
+      modal === 'gacha' &&
+      run &&
+      run.phase !== 'title' &&
+      run.phase !== 'victory' &&
+      run.phase !== 'gameover'
+    ) {
+      return;
+    }
     if (isActionLocked && modal !== 'hotkeys') return;
     setActiveModal(modal);
   };
@@ -1858,7 +1890,26 @@ export default function App() {
 
       {/* Main Content */}
       <div className="app-content-layer">
-        {(!run || run.phase === 'title') && activeModal === 'hotkeys' ? (
+        {activeModal === 'gacha' &&
+        (!run ||
+          run.phase === 'title' ||
+          run.phase === 'victory' ||
+          run.phase === 'gameover') ? (
+          <GachaPage
+            meta={meta}
+            onPullGacha={handlePullMetaGacha}
+            onOpenAquarium={() => {
+              synth.playClick();
+              setReturnToGacha(true);
+              setActiveModal('aquarium');
+            }}
+            onBack={() => {
+              synth.playClick();
+              setReturnToGacha(false);
+              setActiveModal(null);
+            }}
+          />
+        ) : (!run || run.phase === 'title') && activeModal === 'hotkeys' ? (
           <HotkeysPage
             hotkeys={hotkeys}
             inRun={false}
@@ -1898,6 +1949,10 @@ export default function App() {
               synth.playClick();
               setActiveModal('hotkeys');
             }}
+            onOpenGacha={() => {
+              synth.playClick();
+              setActiveModal('gacha');
+            }}
             equippedStartHatId={expMeta.equippedStartHat}
             unlockedHatsCount={expMeta.unlockedHats.length}
             unlockedBadgesCount={achievements.unlockedIds.length}
@@ -1918,6 +1973,7 @@ export default function App() {
               bgmMuted={bgmMuted}
               unlockedBadgesCount={achievements.unlockedIds.length}
               collectionCount={collectionCount}
+              bankedPearls={meta.pearls}
               interestCap={interestCap}
               onOpenAquarium={() => safeOpenModal('aquarium')}
               onOpenLocker={() => safeOpenModal('locker')}
@@ -2321,9 +2377,9 @@ export default function App() {
                     meta={meta}
                     onBuyItem={handleBuyItem}
                     onReroll={handleReroll}
-                    onPullGacha={handlePullGacha}
                     onOpenAquarium={() => setActiveModal('aquarium')}
                     onNextTide={handleNextTide}
+                    hasMarketOffers={marketOffers.length > 0}
                     unsoldFishCount={unsoldFishCount}
                     gearOffer={gearOffer}
                     gearOfferSold={gearOfferSold}
@@ -2345,9 +2401,14 @@ export default function App() {
                     run={run}
                     seedCode={seedCode}
                     defeatedBossCount={expMeta.defeatedBosses.length}
+                    bankedPearls={meta.pearls}
                     onEnterEndless={
                       run.phase === 'victory' ? handleEnterEndless : undefined
                     }
+                    onOpenGacha={() => {
+                      synth.playClick();
+                      setActiveModal('gacha');
+                    }}
                     onNewRun={handleStartNewRun}
                     onBackToTitle={() => setRun(null)}
                   />
@@ -2433,7 +2494,14 @@ export default function App() {
           meta={meta}
           auras={auras}
           onSetSlot={handleSetAquariumSlot}
-          onClose={() => setActiveModal(null)}
+          onClose={() => {
+            if (returnToGacha) {
+              setReturnToGacha(false);
+              setActiveModal('gacha');
+            } else {
+              setActiveModal(null);
+            }
+          }}
         />
       )}
 

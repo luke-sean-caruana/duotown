@@ -110,6 +110,7 @@ export interface EvaluateCatchParams {
   familyLevels: Record<FishFamily, number>;
   aquariumAuras: AquariumAuraSummary;
   aquariumCount: number;
+  charmMultX?: number;
   bossRuleId: BossRuleId | null;
   castsRemainingAfter: number;
   chumRemaining: number;
@@ -141,7 +142,7 @@ type StepEffect = Pick<
 export function evaluateCatchScore(params: EvaluateCatchParams): ScoringBreakdown {
   const {
     species, weightKg, starRank, performance, livewell, lures, baits, familyLevels,
-    aquariumAuras: auras, aquariumCount, bossRuleId, castsRemainingAfter, chumRemaining,
+    aquariumAuras: auras, aquariumCount, charmMultX, bossRuleId, castsRemainingAfter, chumRemaining,
     isNewWeightRecord, isNewRunWeightRecord = isNewWeightRecord, echoActive, money = Infinity, rng = Math.random,
     equippedHatId = null, activeRelicRodId = null, waterMatchedBait = false,
     castIndexInBlind = livewell.length, totalFishCaught,
@@ -297,6 +298,12 @@ export function evaluateCatchScore(params: EvaluateCatchParams): ScoringBreakdow
     { sourceType: 'aquarium', sourceId: 'aquarium_income', label: 'Aquarium Tickets' },
     { moneyDelta: payFraction(auras.cashPerCatch), pearlDelta: payFraction(auras.pearlBonus) },
   );
+  if (charmMultX && charmMultX > 1) {
+    emit(
+      { sourceType: 'charm', sourceId: 'astral_compass', label: 'Astral Compass' },
+      { multFactor: charmMultX },
+    );
+  }
 
   // 9. Lures, strictly left to right. Scaling lures grow once per catch, before
   // anything triggers, so copies and retriggers all read the same value.
