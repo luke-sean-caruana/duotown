@@ -42,6 +42,9 @@ export interface V2ReelLiveState {
   unlocks: ReelMechanicUnlocks;
   creatureMoves: CreatureMoveKind[];
   parryWindowOpen: boolean;
+  feintExposed?: boolean;
+  steamParryReady?: boolean;
+  inkWipeBoost?: number;
   stageIndex: number;
   totalStages: number;
 }

@@ -91,13 +91,14 @@ export function ReelBarV2({
   const markerBg = live.snagged
     ? 'var(--v2-heat)'
     : live.telegraphing
-      ? live.telegraphKind === 'feint'
+      ? live.feintExposed
         ? 'var(--v2-pearl)'
         : 'var(--v2-crimson)'
       : live.counterPulling
         ? 'var(--v2-emerald)'
         : 'var(--v2-gold)';
 
+  const inkWipeFactor = Math.max(0.35, 1 - (live.inkWipeBoost ?? 0) * 0.45);
   const showInkOverlay = unlocks.inkAndHarpoon && move.inkRemaining > 0 && inkOpacity > 0;
   const hasMechanicsStrip =
     unlocks.depthAndSnags ||
@@ -135,7 +136,7 @@ export function ReelBarV2({
           {showInkOverlay && (
             <div
               className="v2-reel-ink-overlay"
-              style={{ opacity: inkOpacity }}
+              style={{ opacity: Math.min(0.94, inkOpacity * inkWipeFactor) }}
               data-testid="v2-reel-ink-overlay"
             >
               Inked: Sonar [E] or wiggle A/D
@@ -286,13 +287,19 @@ export function ReelBarV2({
             <div className="v2-mech-slot">
               <button
                 type="button"
-                className={`v2-btn v2-btn-sm ${live.parryWindowOpen ? 'v2-btn-gold' : ''}`}
+                className={`v2-btn v2-btn-sm ${
+                  live.parryWindowOpen || live.steamParryReady ? 'v2-btn-gold' : ''
+                }`}
                 style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={lunge.parryWhiffRemaining > 0}
                 onClick={onTriggerParry}
                 title="Parry [F / Right-Click]: Stun Lunges, deflect Shocks, or vent Steam at Tide 9+"
               >
-                {live.parryWindowOpen ? 'Parry Now [F]' : 'Parry [F]'}
+                {live.steamParryReady
+                  ? 'Steam Parry [F]'
+                  : live.parryWindowOpen
+                    ? 'Parry Now [F]'
+                    : 'Parry [F]'}
               </button>
               <button
                 type="button"

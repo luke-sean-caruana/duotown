@@ -118,7 +118,7 @@ try {
     const libraryBtn = page.getByRole('button', { name: /Library/i }).first();
     await libraryBtn.click();
     await page.waitForTimeout(250);
-    const journalTab = page.getByRole('button', { name: /Journal/i }).first();
+    const journalTab = page.getByRole('button', { name: /Captain's Log|Journal/i }).first();
     if (await journalTab.isVisible().catch(() => false)) {
       await journalTab.click();
       await page.waitForTimeout(200);
