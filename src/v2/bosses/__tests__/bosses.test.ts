@@ -91,13 +91,37 @@ describe('V2 boss and mini-boss catalogs', () => {
     for (const id of ALL_V2_BOSS_IDS) {
       const boss = V2_BOSS_BY_ID[id];
       expect(boss.id).toBe(id);
+      expect(['rival', 'beast']).toContain(boss.archetype);
+      expect(boss.mechanicTitle).toBeTruthy();
+      expect(boss.mechanicSummary).toBeTruthy();
+      expect(boss.shortDesc).not.toMatch(/\b(mult|blind)\b/i);
       expect(boss.phases.length).toBeGreaterThanOrEqual(3);
       expect(boss.phases[0].thresholdRatio).toBe(1.0);
+      for (const phase of boss.phases) {
+        expect(phase.name).not.toMatch(/\b(mult|blind)\b/i);
+        expect(phase.desc).not.toMatch(/\b(mult|blind)\b/i);
+      }
       expect(boss.weakPoint.desc).toBeTruthy();
       expect(boss.taunts.intro.length).toBeGreaterThan(0);
       expect(boss.taunts.victory.length).toBeGreaterThan(0);
       expect(boss.taunts.defeat.length).toBeGreaterThan(0);
     }
+
+    expect(V2_BOSS_LIST.filter((b) => b.archetype === 'rival').map((b) => b.id).sort()).toEqual([
+      'famine',
+      'heavy_swell',
+      'ledger_audit',
+      'murk',
+      'rust_hook',
+      'snag',
+      'undertow',
+    ]);
+    expect(V2_BOSS_LIST.filter((b) => b.archetype === 'beast').map((b) => b.id).sort()).toEqual([
+      'abyssal_angler',
+      'kraken_tax',
+      'last_light',
+      'leviathan',
+    ]);
 
     expect(V2_BOSS_BY_ID.ledger_audit).toMatchObject({ minTide: 9, isStoryFinal: true });
     expect(V2_BOSS_BY_ID.ledger_audit.phases).toHaveLength(4);
@@ -122,6 +146,7 @@ describe('V2 boss and mini-boss catalogs', () => {
     for (const id of ALL_MINI_BOSS_IDS) {
       const mini = MINI_BOSS_BY_ID[id];
       expect(mini.id).toBe(id);
+      expect(['rival', 'beast']).toContain(mini.archetype);
       expect(mini.targetScoreMult).toBeGreaterThan(1);
       expect(mini.armorPlates).toBeGreaterThanOrEqual(1);
       expect(mini.taunts.intro).toBeTruthy();
@@ -214,7 +239,7 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
     expect(weakHit.weakPointHit).toBe(true);
     expect(weakHit.brokeArmorPlate).toBe(true);
     expect(weakHit.armorBlockedPct).toBe(0);
-    expect(weakHit.cappedPoints).toBe(100);
+    expect(weakHit.cappedPoints).toBe(115); // 100 + 15% Contraband Decree surge bonus
     expect(weakHit.nextFight.armorPlatesRemaining).toBe(1);
     expect(weakHit.nextFight.weakPointTriggeredCount).toBe(1);
     expect(weakHit.tauntTrigger).toBe('weak_point');
@@ -795,6 +820,61 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
     expect(
       isSteamParryReady({ ...hotDrag, lunge: { ...hotDrag.lunge, phase: 'windup', windupRemaining: 0.4 } }, config),
     ).toBe(true);
+  });
+
+  it('wires distinct boss fight mechanics across snag, undertow, heavy_swell, rust_hook, famine, and last_light', () => {
+    // Barnacle Pete: armor shatter gives +15% resolve spike
+    const snagFight = createBossFightState({ bossId: 'snag', maxResolve: 1000, rng: MID });
+    const snagHit = evaluateBossCatchHit(snagFight, {
+      currentScore: 0,
+      rawPoints: 100,
+      fish: { family: 'shoreline', traits: [], rarity: 'common', weightKg: 2, edition: 'standard' },
+      rng: MID,
+    });
+    expect(snagHit.brokeArmorPlate).toBe(true);
+    expect(snagHit.cappedPoints).toBe(115);
+
+    // Riptide Rita: currentVx sweeps and reverses across 3.5s
+    const ritaConfig = bossReelConfig('undertow', 2);
+    let rita = createV2ReelState(ritaConfig, MID);
+    const startVx = rita.currentVx;
+    expect(startVx).toBeGreaterThan(0);
+    for (let i = 0; i < 35; i++) rita = stepV2Reel({ ...rita, progress: 60 }, 0.1, { pull: -1 }, ritaConfig, MID);
+    expect(rita.currentVx).toBeLessThan(0);
+
+    // Captain Swellbeard: Rogue Roller boosts speed right after reversal
+    const swellConfig = bossReelConfig('heavy_swell', 3);
+    const baseConfig = { ...swellConfig, bossRuleId: null };
+    const preFlip = bossState(swellConfig, { fishX: 0.5, fishDir: 1, telegraphRemaining: 0.01, switchTimer: 0 });
+    const swellPost = stepV2Reel(stepV2Reel(preFlip, 0.05, { pull: 0 }, swellConfig, MID), 0.1, { pull: 0 }, swellConfig, MID);
+    const basePost = stepV2Reel(stepV2Reel(preFlip, 0.05, { pull: 0 }, baseConfig, MID), 0.1, { pull: 0 }, baseConfig, MID);
+    expect(Math.abs(swellPost.fishX - 0.5)).toBeGreaterThan(Math.abs(basePost.fishX - 0.5));
+
+    // Tetanus Ned: +15% pump heat past 70% unless feathered with Brake
+    const nedConfig = bossReelConfig('rust_hook', 3);
+    const hotNed = bossState(nedConfig, { lineHeat: 0.75 });
+    expect(applyV2Pump(hotNed, -1, nedConfig).nextState.lineHeat).toBeCloseTo(0.75 + PUMP_HEAT * 1.15, 5);
+    expect(applyV2Pump(hotNed, -1, nedConfig, { brakeHeld: true }).nextState.lineHeat).toBeCloseTo(0.75 + PUMP_HEAT, 5);
+
+    // The Drowned Ledger: Three Ledger Seals cycle ink -> shock -> mimic -> all
+    const ll = createBossFightState({ bossId: 'last_light', maxResolve: 1000, rng: MID });
+    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 0 }, 10)).toEqual(['ink']);
+    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 1 }, 10)).toEqual(['shock']);
+    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 2 }, 10)).toEqual(['mimic']);
+    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 3 }, 10)).toEqual(['ink', 'shock', 'mimic']);
+
+    // Famine Jack: bailing a cast adds +2 hunger drain on next reel
+    const g = dispatchV2(createV2Game(), { type: 'run.start', seed: 44, rodId: 'bamboo' }).state;
+    const entered = dispatchV2(g, { type: 'chart.enter_node', nodeId: g.session!.run.chart.nodes[0].id }).state;
+    entered.session!.run.bossFight = createBossFightState({ bossId: 'famine', maxResolve: 1000, rng: MID });
+    const c1 = dispatchV2(entered, { type: 'fishing.start_cast', tier: 1, bobberX: 0.5, bobberY: 0.5, spotBonus: false, headSweetSpot: false }).state;
+    const bailed = dispatchV2(c1, { type: 'fishing.bail_cast' }).state;
+    const c2 = dispatchV2(bailed, { type: 'fishing.start_cast', tier: 1, bobberX: 0.5, bobberY: 0.5, spotBonus: false, headSweetSpot: false }).state;
+    const bite2 = dispatchV2(c2, { type: 'fishing.tick_wait', dtMs: 4000 }).state;
+    const reel2 = dispatchV2(bite2, { type: 'fishing.hook_bite' }).state;
+    if (reel2.session!.phase.kind === 'fishing' && reel2.session!.phase.stage.kind === 'reeling') {
+      expect(reel2.session!.phase.stage.config.physicsMod.undertowDrainAdd).toBeGreaterThanOrEqual(2);
+    }
   });
 });
 

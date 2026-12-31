@@ -181,6 +181,11 @@ function crew(s: V2SessionState, i: number, st: FishingStage, rng: () => number)
 function expire(r: V2RunState) {
   r.activeEffects = r.activeEffects.filter((x) => x.expires !== 'cast');
 }
+function applyFamineBailPenalty(r: V2RunState) {
+  if (r.bossFight && !r.bossFight.miniBossId && r.bossFight.bossId === 'famine') {
+    r.activeEffects.push({ id: 'famine_hunger', name: 'Famine Hunger', expires: 'blind', rules: [] });
+  }
+}
 function land(
   s: V2SessionState,
   p: V2MetaProfile,
@@ -523,13 +528,21 @@ export function fishing(
       b ? getEffectiveBossPhysicsMod(b, r.heat, r.tide) : getHeatModifiers(r.heat).physicsPatch,
       mods,
     );
-    if (active(r, 'deck_nix')) physicsMod.ghostFlickerAmp = 0;
-    const moves = b ? getEffectiveBossCreatureMoves(b, r.tide) : [];
+    const hungerStacks = r.activeEffects.filter((x) => x.id === 'famine_hunger').length;
+    if (hungerStacks > 0) {
+      physicsMod.undertowDrainAdd += hungerStacks * 2;
+      r.activeEffects = r.activeEffects.filter((x) => x.id !== 'famine_hunger');
+    }
+    const activeBossRuleId = b && !b.miniBossId ? b.bossId : null;
+    const biolumPiercesMurk = activeBossRuleId === 'murk' && f.traits.includes('biolum');
+    if (active(r, 'deck_nix') || biolumPiercesMurk) physicsMod.ghostFlickerAmp = 0;
+    const rawMoves = b ? getEffectiveBossCreatureMoves(b, r.tide) : [];
+    const moves = biolumPiercesMurk ? rawMoves.filter((m) => m !== 'ink') : rawMoves;
     const config: V2ReelConfig = {
       difficulty:
         f.reelDifficulty * getLocation(r.chart.selectedLocationId).difficultyMod + (fish.aberrant ? 1 : 0),
       behavior: f.reelBehavior,
-      bossRuleId: b?.bossId ?? null,
+      bossRuleId: activeBossRuleId,
       sweetZoneBonus:
         (ROD_BY_ID[r.rodId]?.sweetZoneBonus ?? 0) +
         computeV2MetaCharmBonuses(p).sweetZoneBonus +
@@ -541,7 +554,10 @@ export function fishing(
       unlocks: unlockedMechanicsForTide(r.tide),
       initialFatigueBonus: Number(r.activeEffects.find((x) => x.id.startsWith('fatigue:'))?.id.slice(8) ?? 0),
       creatureMoves: [...new Set([...f.creatureMoves, ...moves])],
-      current: { vx: (rng() - 0.5) * 0.1, vy: (rng() - 0.5) * 0.08, riptideCycleSec: r.tide >= 9 ? 5 : null },
+      current:
+        activeBossRuleId === 'abyssal_angler'
+          ? { vx: (rng() < 0.5 ? -1 : 1) * 0.16, vy: 0.09, riptideCycleSec: 4 }
+          : { vx: (rng() - 0.5) * 0.1, vy: (rng() - 0.5) * 0.08, riptideCycleSec: r.tide >= 9 ? 5 : null },
       physicsMod,
       isChampion: fish.isChampion,
       championStages: [f.reelBehavior, 'surging'],
@@ -553,6 +569,7 @@ export function fishing(
     r.castsRemaining--;
     repair(r, -5);
     expire(r);
+    applyFamineBailPenalty(r);
     idle();
     return;
   }
@@ -619,5 +636,6 @@ export function fishing(
     if (getPassiveGearEffects(r.equippedHatId, r.activeRelicRodId).snapEndsBlind) r.castsRemaining = 0;
   }
   expire(r);
+  if (st.reel.outcome === 'bailed') applyFamineBailPenalty(r);
   idle();
 }

@@ -63,6 +63,14 @@ export const INK_WIPE_RATE_MULT = 1.5;
 
 const DEPTH_STEER_SPEED = 0.62;
 const POINTER_SLEW_SPEED = 1.4;
+const UNDERTOW_WAKE_PERIOD_SEC = 3.5;
+const UNDERTOW_WAKE_AMP = 0.16;
+const ROGUE_ROLLER_DURATION = 0.65;
+const ROGUE_ROLLER_SPEED_MULT = 1.55;
+const RUST_OVERLOAD_HEAT_THRESHOLD = 0.7;
+const RUST_OVERLOAD_HEAT_MULT = 1.15;
+const ABYSSAL_DEEP_VX = 0.16;
+const ABYSSAL_DEEP_VY = 0.09;
 
 export const SKILL_DURATIONS: Record<TackleSkillId, number> = {
   anchor: 3.5,
@@ -130,6 +138,8 @@ interface ReelInternals {
   lastPullDir?: -1 | 0 | 1;
   /** 0..1 Ink Cloud wipe boost built by rapid A/D flips. */
   inkWipeBoost?: number;
+  /** Remaining duration of Captain Swellbeard's post-reversal Rogue Roller surge. */
+  rollerSurgeRemaining?: number;
 }
 
 type InternalReelState = V2ReelState & ReelInternals;
@@ -188,11 +198,25 @@ function isSkillUnlocked(skillId: TackleSkillId, config: V2ReelConfig): boolean 
   return config.unlocks.inkAndHarpoon;
 }
 
+const hasBossCurrent = (config: V2ReelConfig): boolean =>
+  config.bossRuleId === 'undertow' || config.bossRuleId === 'abyssal_angler';
+
 function getAvailableMoves(config: V2ReelConfig): CreatureMoveKind[] {
   return config.creatureMoves.filter((m) => {
-    if (m === 'shock') return config.unlocks.shockMove;
-    if (m === 'ink') return config.unlocks.inkAndHarpoon;
-    if (m === 'mimic') return config.unlocks.mimicMove;
+    if (m === 'shock') {
+      return config.unlocks.shockMove || config.bossRuleId === 'rust_hook' || config.bossRuleId === 'last_light';
+    }
+    if (m === 'ink') {
+      return (
+        config.unlocks.inkAndHarpoon ||
+        config.bossRuleId === 'murk' ||
+        config.bossRuleId === 'kraken_tax' ||
+        config.bossRuleId === 'last_light'
+      );
+    }
+    if (m === 'mimic') {
+      return config.unlocks.mimicMove || config.bossRuleId === 'abyssal_angler' || config.bossRuleId === 'last_light';
+    }
     return false;
   });
 }
@@ -373,7 +397,7 @@ function getDrainPerSecond(
       drain *= BRAKE_DRAIN_MULT;
     }
   }
-  if (config.unlocks.currentsAndAnchor && state.skills.anchor.activeRemaining <= 0) {
+  if ((config.unlocks.currentsAndAnchor || hasBossCurrent(config)) && state.skills.anchor.activeRemaining <= 0) {
     // Headwind current opposing counter-pull adds slight tension pressure.
     if (state.currentVx !== 0 && Math.sign(state.currentVx) === state.fishDir) {
       drain += Math.abs(state.currentVx) * 6.5;
@@ -458,8 +482,24 @@ export function createV2ReelState(
     drainFreezeRemaining: 0,
     reversalGraceRemaining: 0,
     bufferedPumpRemaining: 0,
-    currentVx: config.unlocks.currentsAndAnchor ? config.current.vx : 0,
-    currentVy: config.unlocks.currentsAndAnchor ? config.current.vy : 0,
+    currentVx:
+      config.bossRuleId === 'undertow'
+        ? UNDERTOW_WAKE_AMP
+        : config.bossRuleId === 'abyssal_angler'
+          ? Math.abs(config.current.vx) >= ABYSSAL_DEEP_VX
+            ? config.current.vx
+            : config.current.vx < 0
+              ? -ABYSSAL_DEEP_VX
+              : ABYSSAL_DEEP_VX
+          : config.unlocks.currentsAndAnchor
+            ? config.current.vx
+            : 0,
+    currentVy:
+      config.bossRuleId === 'abyssal_angler'
+        ? Math.max(config.current.vy, ABYSSAL_DEEP_VY)
+        : config.unlocks.currentsAndAnchor
+          ? config.current.vy
+          : 0,
     riptideTimer:
       config.unlocks.riptideAndOverdrive && config.current.riptideCycleSec
         ? config.current.riptideCycleSec
@@ -627,7 +667,14 @@ export function applyV2Pump(
 
   if (config.unlocks.heatAndSlack) {
     // Brake never adds pump heat; it is the cooling tool.
-    const heatDelta = PUMP_HEAT + (next.inSnagZone ? SNAG_PUMP_HEAT : 0);
+    let heatDelta = PUMP_HEAT + (next.inSnagZone ? SNAG_PUMP_HEAT : 0);
+    if (
+      config.bossRuleId === 'rust_hook' &&
+      next.lineHeat > RUST_OVERLOAD_HEAT_THRESHOLD &&
+      !options.brakeHeld
+    ) {
+      heatDelta *= RUST_OVERLOAD_HEAT_MULT;
+    }
     next.lineHeat = clamp(next.lineHeat + heatDelta, 0, 1);
     if (next.lineHeat >= 1) {
       next.overheatRemaining = OVERHEAT_DURATION;
@@ -752,7 +799,7 @@ function stepLungeAndParry(
     const canSteamParry = isSteamParryReady(next, config);
     const canLungeParry = config.unlocks.lungeParryAndSonar && next.lunge.phase === 'windup';
     const canShockParry =
-      config.unlocks.shockMove &&
+      (config.unlocks.shockMove || config.bossRuleId === 'rust_hook') &&
       next.move.activeKind === 'shock' &&
       next.move.phase === 'telegraph';
 
@@ -763,6 +810,7 @@ function stepLungeAndParry(
       next.lunge.cooldownTimer = 5.0 + rng() * 2.0;
       next.parryCount += 1;
       next.parrySeq += 1;
+      delete (next as InternalReelState).rollerSurgeRemaining;
       next.fatigue = clamp(next.fatigue + 0.14, 0, 1);
       next.drainFreezeRemaining = Math.max(next.drainFreezeRemaining, 1.2);
       const bonusProgress = canSteamParry ? 16 : 10;
@@ -779,6 +827,7 @@ function stepLungeAndParry(
       next.overheatRemaining = 0;
       next.parryCount += 1;
       next.parrySeq += 1;
+      delete (next as InternalReelState).rollerSurgeRemaining;
       next.fatigue = clamp(next.fatigue + 0.1, 0, 1);
       next.drainFreezeRemaining = Math.max(next.drainFreezeRemaining, 1.0);
       applyProgressGainOrStageAdvance(next, 6, config);
@@ -792,6 +841,7 @@ function stepLungeAndParry(
       next.move.cooldownTimer = 5.8 + rng() * 2.0;
       next.parryCount += 1;
       next.parrySeq += 1;
+      delete (next as InternalReelState).rollerSurgeRemaining;
       next.drainFreezeRemaining = Math.max(next.drainFreezeRemaining, 0.8);
       applyProgressGainOrStageAdvance(next, 6, config);
       return;
@@ -909,7 +959,8 @@ function stepCreatureMoves(
     next.move.phaseRemaining = Math.max(0, next.move.phaseRemaining - step);
     if (next.move.phaseRemaining === 0) {
       if (next.move.activeKind === 'ink') {
-        next.move.inkRemaining = next.skills.sonar.activeRemaining > 0 ? 0 : 3.0;
+        const inkDur = config.unlocks.inkAndHarpoon ? 3.0 : 2.2;
+        next.move.inkRemaining = next.skills.sonar.activeRemaining > 0 ? 0 : inkDur;
         next.inkSeq += 1;
         next.move.phase = 'idle';
         next.move.activeKind = null;
@@ -962,7 +1013,7 @@ function stepCurrentsAndRiptide(
   step: number,
   config: V2ReelConfig,
 ): void {
-  if (!config.unlocks.currentsAndAnchor) {
+  if (!config.unlocks.currentsAndAnchor && !hasBossCurrent(config)) {
     next.currentVx = 0;
     next.currentVy = 0;
     next.riptideTelegraphRemaining = 0;
@@ -975,10 +1026,24 @@ function stepCurrentsAndRiptide(
     return;
   }
 
+  if (config.bossRuleId === 'undertow') {
+    next.currentVx = Math.cos((next.elapsed / UNDERTOW_WAKE_PERIOD_SEC) * Math.PI) * UNDERTOW_WAKE_AMP;
+    next.currentVy = config.unlocks.currentsAndAnchor ? config.current.vy : 0;
+    next.riptideTelegraphRemaining = 0;
+    return;
+  }
+
   // Ensure currents reflect config if Anchor just wore off.
   if (next.currentVx === 0 && next.currentVy === 0) {
     next.currentVx = config.current.vx;
     next.currentVy = config.current.vy;
+  }
+
+  if (config.bossRuleId === 'abyssal_angler') {
+    if (Math.abs(next.currentVx) < ABYSSAL_DEEP_VX) {
+      next.currentVx = (next.currentVx < 0 ? -1 : 1) * ABYSSAL_DEEP_VX;
+    }
+    next.currentVy = Math.max(next.currentVy, ABYSSAL_DEEP_VY);
   }
 
   if (config.unlocks.riptideAndOverdrive && config.current.riptideCycleSec && config.current.riptideCycleSec > 0) {
@@ -1027,6 +1092,10 @@ export function stepV2Reel(
   next.pinRemaining = Math.max(0, next.pinRemaining - step);
   next.drainFreezeRemaining = Math.max(0, next.drainFreezeRemaining - step);
   next.reversalGraceRemaining = Math.max(0, next.reversalGraceRemaining - step);
+  if ((next.rollerSurgeRemaining ?? 0) > 0) {
+    next.rollerSurgeRemaining = Math.max(0, next.rollerSurgeRemaining! - step);
+    if (next.rollerSurgeRemaining === 0) delete next.rollerSurgeRemaining;
+  }
   if (playerPull === -next.fishDir && next.snagLockRemaining <= 0) {
     next.reversalGraceRemaining = 0;
   }
@@ -1067,7 +1136,7 @@ export function stepV2Reel(
     } else if (depthIn !== 0) {
       next.lineY = clamp(next.lineY + depthIn * DEPTH_STEER_SPEED * step, MIN_Y, MAX_Y);
     }
-    if (config.unlocks.currentsAndAnchor && next.skills.anchor.activeRemaining <= 0) {
+    if ((config.unlocks.currentsAndAnchor || hasBossCurrent(config)) && next.skills.anchor.activeRemaining <= 0) {
       next.lineY = clamp(next.lineY + next.currentVy * step, MIN_Y, MAX_Y);
     }
 
@@ -1108,11 +1177,16 @@ export function stepV2Reel(
   // Lateral fish movement.
   if (next.pinRemaining <= 0 && next.lunge.phase !== 'stunned') {
     const curveMult = computeBehaviorSpeedMultiplier(next, activeBehavior, config);
+    const rollerMult =
+      config.bossRuleId === 'heavy_swell' && (next.rollerSurgeRemaining ?? 0) > 0
+        ? ROGUE_ROLLER_SPEED_MULT
+        : 1;
     const brakeMult = config.unlocks.heatAndSlack && brakeHeld && next.overheatRemaining <= 0 ? 0.68 : 1;
     const sonarMult = next.skills.sonar.activeRemaining > 0 ? 0.9 : 1;
     const speed =
       V2_BEHAVIORS[activeBehavior].speed *
       curveMult *
+      rollerMult *
       brakeMult *
       sonarMult *
       Math.max(0.25, config.physicsMod.speedMult) *
@@ -1120,7 +1194,7 @@ export function stepV2Reel(
       (1 - next.fatigue * 0.58);
 
     const drift =
-      config.unlocks.currentsAndAnchor && next.skills.anchor.activeRemaining <= 0
+      (config.unlocks.currentsAndAnchor || hasBossCurrent(config)) && next.skills.anchor.activeRemaining <= 0
         ? next.currentVx * 0.35
         : 0;
 
@@ -1139,6 +1213,9 @@ export function stepV2Reel(
       if (next.telegraphKind === 'real') {
         next.fishDir = next.fishDir === 1 ? -1 : 1;
         next.reversalGraceRemaining = REVERSAL_GRACE_TIME;
+        if (config.bossRuleId === 'heavy_swell') {
+          next.rollerSurgeRemaining = ROGUE_ROLLER_DURATION;
+        }
       } else if (playerPull === -next.fishDir) {
         next.feintReadCount += 1;
         next.fatigue = clamp(next.fatigue + 0.04, 0, 1);
@@ -1155,9 +1232,14 @@ export function stepV2Reel(
     if (next.switchTimer === 0) {
       const canFeint =
         !atWall &&
-        config.unlocks.mimicMove &&
+        (config.unlocks.mimicMove || config.bossRuleId === 'abyssal_angler') &&
         next.skills.sonar.activeRemaining <= 0;
-      const feintProb = config.creatureMoves.includes('mimic') ? 0.35 : 0.2;
+      const feintProb =
+        config.bossRuleId === 'abyssal_angler'
+          ? 0.48
+          : config.creatureMoves.includes('mimic')
+            ? 0.35
+            : 0.2;
       next.telegraphKind = canFeint && rng() < feintProb ? 'feint' : 'real';
       next.telegraphRemaining = telegraphDur;
     }
@@ -1244,7 +1326,7 @@ export function toV2ReelLiveState(
   const steamParryReady = isSteamParryReady(state, config);
   const feintExposed = isFeintExposed(state);
   const shockParryReady =
-    config.unlocks.shockMove &&
+    (config.unlocks.shockMove || config.bossRuleId === 'rust_hook') &&
     state.move.activeKind === 'shock' &&
     state.move.phase === 'telegraph';
 

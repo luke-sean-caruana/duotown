@@ -48,8 +48,11 @@ export interface WeakPointRule {
   matchesDecreeFamily?: boolean;
 }
 
+export type BossArchetype = 'rival' | 'beast';
+
 export interface V2BossDef {
   id: V2BossRuleId;
+  archetype: BossArchetype;
   name: string;
   title: string;
   portraitId: string;
@@ -58,6 +61,8 @@ export interface V2BossDef {
   isStoryFinal?: boolean;
   isSecret?: boolean;
   shortDesc: string;
+  mechanicTitle: string;
+  mechanicSummary: string;
   dropHatId?: HatId;
   dropRelicRodId?: RelicRodId;
   creatureMoves: CreatureMoveKind[];
@@ -69,6 +74,7 @@ export interface V2BossDef {
 
 export interface MiniBossDef {
   id: MiniBossId;
+  archetype: BossArchetype;
   name: string;
   title: string;
   actRange: [ActId, ActId];
@@ -141,12 +147,15 @@ const rarityAtLeast = (r: Rarity, min: Rarity): boolean =>
 export const V2_BOSS_LIST: V2BossDef[] = [
   {
     id: 'snag',
+    archetype: 'rival',
     name: 'Barnacle Pete',
     title: 'Snagger of the Shallows',
     portraitId: 'boss_barnacle_pete',
     badgeColor: '#a7793f',
     minTide: 1,
     shortDesc: 'Tangles lines with kelp snags and barnacle-plated flanks.',
+    mechanicTitle: 'Barnacle Crates',
+    mechanicSummary: 'Tighter kelp snag cadence; shattering his barnacle Armor triggers a +15% resolve spike.',
     dropHatId: 'rusty_cap',
     creatureMoves: [],
     weakPoint: {
@@ -160,7 +169,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         name: 'Shallow Reef',
         thresholdRatio: 1.0,
         desc: 'Periodic kelp snags lock the line.',
-        physicsPatch: { snagIntervalMult: 0.9 },
+        physicsPatch: { snagIntervalMult: 0.85 },
         armorPlates: 1,
         armorPctPerPlate: 0.15,
         weakPointDesc: 'Shoreline, Crustacean, or Perfect Hook',
@@ -170,7 +179,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         name: 'Tangled Pilings',
         thresholdRatio: 0.65,
         desc: 'Snag cadence tightens and fish dart harder.',
-        physicsPatch: { snagIntervalMult: 0.75, speedMult: 1.08 },
+        physicsPatch: { snagIntervalMult: 0.72, speedMult: 1.08 },
         armorPlates: 2,
         armorPctPerPlate: 0.15,
         weakPointDesc: 'Shoreline, Crustacean, or Perfect Hook',
@@ -180,7 +189,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         name: 'Anchor Reef',
         thresholdRatio: 0.3,
         desc: 'Dense snags and heavier tension drain.',
-        physicsPatch: { snagIntervalMult: 0.65, drainMult: 1.12 },
+        physicsPatch: { snagIntervalMult: 0.62, drainMult: 1.12 },
         armorPlates: 2,
         armorPctPerPlate: 0.18,
         weakPointDesc: 'Shoreline, Crustacean, or Perfect Hook',
@@ -210,12 +219,15 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'murk',
+    archetype: 'rival',
     name: 'Old Foggy',
     title: 'Warden of the Murk',
     portraitId: 'boss_old_foggy',
     badgeColor: '#5c7a4a',
     minTide: 1,
-    shortDesc: 'Shrouds shadows in marsh fog and ink.',
+    shortDesc: 'Shrouds shadows in marsh fog and periodic ink wisps.',
+    mechanicTitle: 'Marsh Phantom',
+    mechanicSummary: 'Sends periodic ink wisps across the lane even at low Tides; Bioluminescent catches and Sonar pierce the murk.',
     dropHatId: 'lantern_beanie',
     dropRelicRodId: 'bog_witch_reed',
     creatureMoves: ['ink'],
@@ -247,7 +259,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
       },
       {
         phaseIndex: 3,
-        name: 'Blind Mire',
+        name: 'Shroud Mire',
         thresholdRatio: 0.3,
         desc: 'Thick murk obscures the lane.',
         physicsPatch: { ghostFlickerAmp: 0.4, speedMult: 1.1 },
@@ -280,12 +292,15 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'undertow',
+    archetype: 'rival',
     name: 'Riptide Rita',
     title: 'Queen of the Undertow',
     portraitId: 'boss_riptide_rita',
     badgeColor: '#2f7fb8',
     minTide: 2,
-    shortDesc: 'Drags lines with relentless undertow currents.',
+    shortDesc: 'Drags lines with relentless undertow and reversing cross-currents.',
+    mechanicTitle: 'Reversing Cross-Current Wake',
+    mechanicSummary: 'Sweeps a cross-current wake that reverses every 3.5s alongside heavy undertow drag.',
     dropHatId: 'storm_souwester',
     dropRelicRodId: 'clockwork_winch',
     creatureMoves: [],
@@ -350,12 +365,15 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'famine',
+    archetype: 'rival',
     name: 'Famine Jack',
     title: 'The Empty Net',
     portraitId: 'boss_famine_jack',
     badgeColor: '#c9a24b',
     minTide: 2,
-    shortDesc: 'Starves your casts (-1 Max Cast) and thins the shoal.',
+    shortDesc: 'Starves your casts (-1 Max Cast) and punishes bailed casts with hunger drain.',
+    mechanicTitle: 'Lean Shoals',
+    mechanicSummary: 'Cuts -1 Max Cast; bailing a cast in these waters adds +2 hunger drain on your next reel.',
     dropHatId: 'straw_sunhat',
     creatureMoves: [],
     weakPoint: {
@@ -419,12 +437,15 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'kraken_tax',
+    archetype: 'beast',
     name: 'Baron Tentacle',
     title: 'Collector of the Deep',
     portraitId: 'boss_baron_tentacle',
     badgeColor: '#b04ac2',
     minTide: 1,
-    shortDesc: 'Charges $1 toll per catch at $5+ and shields behind sucker plates.',
+    shortDesc: 'Charges $1 toll per catch at $5+ and sweeps ink tentacles behind sucker plates.',
+    mechanicTitle: 'Sucker Vault & Tentacle Ink',
+    mechanicSummary: 'Sweeps tentacle ink across the water and collects a $1 sucker toll on catches while holding $5+.',
     dropHatId: 'gilded_tricorne',
     creatureMoves: ['ink'],
     weakPoint: {
@@ -488,12 +509,15 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'heavy_swell',
+    archetype: 'rival',
     name: 'Captain Swellbeard',
     title: 'Terror of the Heavy Swell',
     portraitId: 'boss_swellbeard',
     badgeColor: '#4a64d8',
     minTide: 1,
-    shortDesc: 'Narrows the sweet zone and slams rollers across the deck.',
+    shortDesc: 'Narrows the sweet zone and slams rogue rollers after every reversal.',
+    mechanicTitle: 'Rogue Roller',
+    mechanicSummary: 'Triggers a brief speed surge right after each direction reversal; steady the deck with Brake or Parries.',
     dropHatId: 'diving_helm',
     dropRelicRodId: 'captains_harpoon',
     creatureMoves: [],
@@ -558,12 +582,15 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'rust_hook',
+    archetype: 'rival',
     name: 'Tetanus Ned',
     title: 'The Rusted Hook',
     portraitId: 'boss_tetanus_ned',
     badgeColor: '#c85a32',
     minTide: 3,
-    shortDesc: 'Corrodes Mult (×0.75) and wears down your line faster.',
+    shortDesc: 'Corrodes Surge (×0.75), sparks shock, and wears down your line faster.',
+    mechanicTitle: 'Rust Overload',
+    mechanicSummary: 'Sparks periodic shock and adds +15% pump heat past 70% heat unless feathered with Brake [Shift].',
     dropHatId: 'tinfoil_bucket',
     creatureMoves: ['shock'],
     weakPoint: {
@@ -576,7 +603,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         phaseIndex: 1,
         name: 'Salt Corrosion',
         thresholdRatio: 1.0,
-        desc: 'Catches lose 25% Mult; rusted gear bites back.',
+        desc: 'Catches lose 25% Surge; rusted gear bites back.',
         physicsPatch: { drainMult: 1.06 },
         armorPlates: 2,
         armorPctPerPlate: 0.15,
@@ -633,12 +660,15 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'leviathan',
+    archetype: 'beast',
     name: 'Choog Sovereign',
     title: 'Crowned Horror of the Abyss',
     portraitId: 'boss_choog_sovereign',
     badgeColor: '#e23b5a',
     minTide: 4,
-    shortDesc: 'Halves Mult on Common/Uncommon catches and commands deep terrors.',
+    shortDesc: 'Halves Surge on Common/Uncommon catches while elevating Bog & Leviathan tribute (×1.25 Surge).',
+    mechanicTitle: 'Swamp Crown Tithe',
+    mechanicSummary: 'Curses Common/Uncommon catches (×0.5 Surge) while elevating Bog and Leviathan tribute (×1.25 Surge).',
     dropHatId: 'choog_crown',
     dropRelicRodId: 'prismglass_rod',
     creatureMoves: ['shock', 'ink'],
@@ -652,7 +682,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         phaseIndex: 1,
         name: 'Royal Decree',
         thresholdRatio: 1.0,
-        desc: 'Common/Uncommon fish score half Mult.',
+        desc: 'Common/Uncommon fish score half Surge; Bog & Leviathan tribute surges ×1.25.',
         physicsPatch: { speedMult: 1.06 },
         armorPlates: 2,
         armorPctPerPlate: 0.16,
@@ -686,6 +716,12 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         when: { kind: 'rarity_at_most', max: 'uncommon' },
         ops: [{ op: 'mult_x', value: 0.5 }],
       },
+      {
+        id: 'boss_leviathan_tribute',
+        phase: 'score_finisher',
+        when: { kind: 'family', in: ['bog', 'leviathan'] },
+        ops: [{ op: 'mult_x', value: 1.25 }],
+      },
     ],
     taunts: {
       intro: ['CHOOG. (Kneel.)'],
@@ -703,6 +739,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'ledger_audit',
+    archetype: 'rival',
     name: 'Harbor Comptroller Vane',
     title: 'Tide 9 — The Ledger Audit',
     portraitId: 'boss_vane_audit',
@@ -710,7 +747,9 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     minTide: 9,
     isStoryFinal: true,
     shortDesc:
-      'Rotates Harbor Decrees, audits Mult bonuses on non-decreed catches, and enforces debt liens across 4 phases.',
+      'Rotates Harbor Decrees, audits Surge bonuses on non-decreed catches, and enforces debt liens across 4 phases.',
+    mechanicTitle: 'Contraband Decree',
+    mechanicSummary: 'Rotates Harbor Decrees across phases; non-Decree catches strike Audit Armor while Decree catches shred armor for a +15% resolve surge.',
     creatureMoves: ['shock', 'mimic'],
     weakPoint: {
       desc: 'Catching Vane’s active Decree family (or Polychrome) voids his audit seal.',
@@ -783,6 +822,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'last_light',
+    archetype: 'beast',
     name: 'The Drowned Ledger',
     title: 'Tide 10 — Last Light',
     portraitId: 'boss_last_light',
@@ -790,7 +830,9 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     minTide: 10,
     isStoryFinal: true,
     shortDesc:
-      'The Keeper of the Drowned Ledger extinguishes the lantern across 4 phases with ink, shock, and dread pressure.',
+      'The Keeper of the Drowned Ledger cycles the Three Ledger Seals across 4 phases with ink, shock, mimicry, and dread pressure.',
+    mechanicTitle: 'Three Ledger Seals',
+    mechanicSummary: 'Cycles the Three Seals across phases (Ink → Shock → Mimic → All Seals) with escalating abyssal drain.',
     creatureMoves: ['ink', 'shock', 'mimic'],
     weakPoint: {
       desc: 'Bioluminescent, Spectral, or Rare+ catches (or Parries) rekindle the Keeper’s light.',
@@ -803,7 +845,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         phaseIndex: 1,
         name: 'First Wick',
         thresholdRatio: 1.0,
-        desc: 'Steady abyssal drag and guarded ink seals.',
+        desc: 'First Seal (Ink): steady abyssal drag and ink shrouds.',
         physicsPatch: { speedMult: 1.12, undertowDrainAdd: 1.6 },
         armorPlates: 3,
         armorPctPerPlate: 0.14,
@@ -813,8 +855,8 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         phaseIndex: 2,
         name: 'Wax & Salt',
         thresholdRatio: 0.72,
-        desc: 'Ink surges and quicker reversals test depth control.',
-        physicsPatch: { speedMult: 1.18, switchIntervalMult: 0.88, ghostFlickerAmp: 0.25 },
+        desc: 'Second Seal (Shock): arcing line shocks and quicker reversals.',
+        physicsPatch: { speedMult: 1.18, drainMult: 1.1, switchIntervalMult: 0.88, ghostFlickerAmp: 0.25 },
         armorPlates: 3,
         armorPctPerPlate: 0.16,
         weakPointDesc: 'Biolum/Spectral, Rare+, or >= 1 Parry',
@@ -823,8 +865,8 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         phaseIndex: 3,
         name: 'Gutter Flame',
         thresholdRatio: 0.42,
-        desc: 'Electric charges and riptide shifts push heat high.',
-        physicsPatch: { speedMult: 1.24, drainMult: 1.18, snagIntervalMult: 0.78 },
+        desc: 'Third Seal (Mimic): false turns, snags, and heavier abyssal drain.',
+        physicsPatch: { speedMult: 1.24, drainMult: 1.18, undertowDrainAdd: 2.0, snagIntervalMult: 0.78 },
         armorPlates: 4,
         armorPctPerPlate: 0.15,
         weakPointDesc: 'Biolum/Spectral, Rare+, or >= 1 Parry',
@@ -833,8 +875,8 @@ export const V2_BOSS_LIST: V2BossDef[] = [
         phaseIndex: 4,
         name: 'Last Light',
         thresholdRatio: 0.18,
-        desc: 'All lantern light fades; only precision and Steam Parries endure.',
-        physicsPatch: { speedMult: 1.3, drainMult: 1.25, fatigueGainMult: 0.82, surgeSpikeMult: 1.2 },
+        desc: 'All Three Seals break; ink, shock, and mimicry converge in total dark.',
+        physicsPatch: { speedMult: 1.3, drainMult: 1.25, undertowDrainAdd: 2.6, fatigueGainMult: 0.82, surgeSpikeMult: 1.2 },
         armorPlates: 4,
         armorPctPerPlate: 0.15,
         weakPointDesc: 'Biolum/Spectral, Rare+, or >= 1 Parry',
@@ -864,6 +906,7 @@ export const V2_BOSS_LIST: V2BossDef[] = [
   },
   {
     id: 'abyssal_angler',
+    archetype: 'beast',
     name: 'The Angler Below',
     title: 'Secret — Sovereign of the False Sun',
     portraitId: 'boss_abyssal_angler',
@@ -871,7 +914,9 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     minTide: 10,
     isSecret: true,
     shortDesc:
-      'True secret boss lurking beneath the Drowned Ledger. Chains mimic decoys, shock, ink, and 4 thick-plated phases.',
+      'True secret sea monster lurking beneath the Drowned Ledger. Chains mimic feints, piercing deep currents, shock, ink, and 4 thick-plated phases.',
+    mechanicTitle: 'False-Sun Ambush',
+    mechanicSummary: 'Spawns deceptive mimic feints behind a piercing deep-trench current.',
     creatureMoves: ['mimic', 'shock', 'ink'],
     weakPoint: {
       desc: 'Apex, Spectral, or Polychrome catches (or 2+ Parries) shatter the False Sun.',
@@ -956,6 +1001,7 @@ export const V2_BOSS_BY_ID = Object.fromEntries(
 export const MINI_BOSS_LIST: MiniBossDef[] = [
   {
     id: 'mb_gull_gang',
+    archetype: 'beast',
     name: 'Gull Gang',
     title: 'Pier Scavengers',
     actRange: [1, 2],
@@ -983,6 +1029,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_tollbooth_crab',
+    archetype: 'beast',
     name: 'Tollbooth Crab',
     title: 'Claw of the Breakwater',
     actRange: [1, 2],
@@ -1010,6 +1057,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_ledger_clerk',
+    archetype: 'rival',
     name: 'Ledger Clerk',
     title: 'Junior Syndicate Auditor',
     actRange: [2, 3],
@@ -1037,6 +1085,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_puddlemoss_eel',
+    archetype: 'beast',
     name: 'Puddlemoss Eel',
     title: 'Bog-Spark Stalker',
     actRange: [2, 3],
@@ -1064,6 +1113,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_ghost_trawler',
+    archetype: 'rival',
     name: 'Ghost Trawler',
     title: 'Wreck of the Pale Hull',
     actRange: [3, 4],
@@ -1091,6 +1141,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_bottle_imp',
+    archetype: 'beast',
     name: 'Bottle Imp',
     title: 'Corked Trickster',
     actRange: [2, 4],
@@ -1118,6 +1169,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_diver_dan',
+    archetype: 'rival',
     name: 'Diver Dan',
     title: 'Brass-Helm Salvager',
     actRange: [3, 4],
@@ -1145,6 +1197,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_siren_trio',
+    archetype: 'beast',
     name: 'Siren Trio',
     title: 'Harmonic Reef Choir',
     actRange: [3, 5],
@@ -1173,6 +1226,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_iron_lamprey',
+    archetype: 'beast',
     name: 'Iron Lamprey',
     title: 'Hull-Biter of the Trench',
     actRange: [4, 5],
@@ -1200,6 +1254,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
   },
   {
     id: 'mb_mirror_carp',
+    archetype: 'beast',
     name: 'Mirror Carp',
     title: 'Silver-Foil Illusion',
     actRange: [4, 5],
@@ -1239,7 +1294,7 @@ export const HEAT_STEPS: readonly HeatStepSpec[] = [
   {
     level: 1,
     name: 'Choppy Ledger',
-    desc: '+10% blind target scores.',
+    desc: '+10% target scores in these waters.',
     targetScoreMultDelta: 0.1,
   },
   {
@@ -1513,14 +1568,24 @@ export function getEffectiveBossPhysicsMod(
   return applyHeatToPhysicsMod(mod, heat);
 }
 
+const LAST_LIGHT_SEAL_MOVES: readonly CreatureMoveKind[][] = [
+  ['ink'],
+  ['shock'],
+  ['mimic'],
+  ['ink', 'shock', 'mimic'],
+];
+
 export function getEffectiveBossCreatureMoves(
-  fight: Pick<BossFightState, 'bossId' | 'miniBossId'>,
+  fight: Pick<BossFightState, 'bossId' | 'miniBossId'> & { currentPhaseIndex?: number },
   tide?: number,
 ): CreatureMoveKind[] {
   if (fight.miniBossId) {
     return [...MINI_BOSS_BY_ID[fight.miniBossId].creatureMoves];
   }
-  const base = V2_BOSS_BY_ID[fight.bossId].creatureMoves;
+  const base =
+    fight.bossId === 'last_light' && fight.currentPhaseIndex !== undefined
+      ? LAST_LIGHT_SEAL_MOVES[Math.max(0, Math.min(LAST_LIGHT_SEAL_MOVES.length - 1, fight.currentPhaseIndex))]
+      : V2_BOSS_BY_ID[fight.bossId].creatureMoves;
   const extra = tide !== undefined && tide >= 11 ? getEndlessBossScaling(tide).extraMoves : [];
   return [...new Set([...base, ...extra])];
 }
@@ -1671,7 +1736,20 @@ export function evaluateBossCatchHit(
     }
   }
 
-  const afterArmor = Math.max(0, Math.round(params.rawPoints * (1 - armorBlockedPct)));
+  let resolveBonusMult = 1;
+  if (!mini && fight.bossId === 'snag' && brokeArmorPlate) {
+    resolveBonusMult *= 1.15;
+  }
+  if (
+    !mini &&
+    fight.bossId === 'ledger_audit' &&
+    Boolean(fight.currentDecreeFamily) &&
+    params.fish.family === fight.currentDecreeFamily
+  ) {
+    resolveBonusMult *= 1.15;
+  }
+
+  const afterArmor = Math.max(0, Math.round(params.rawPoints * (1 - armorBlockedPct) * resolveBonusMult));
   let cappedPoints = afterArmor;
   let hitBreakbar = false;
   let phaseChanged = false;
