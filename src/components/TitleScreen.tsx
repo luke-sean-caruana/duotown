@@ -512,7 +512,7 @@ export function TitleScreen({
                   '0 5px 0 #b37d00, 0 9px 0 #070e16, 4px 0 0 #070e16, -4px 0 0 #070e16',
               }}
             >
-              BAITRO
+              BAITROO
             </h1>
             <div
               className="font-display"

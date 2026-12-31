@@ -78,7 +78,7 @@ export function TitleScreenV2({
         <div className="v2-title-brand">
           <V2Sprite id="ui_rod_gold" size={44} alt="Drowned Ledger crest" />
           <div>
-            <h1 className="v2-title-heading">Baitro II: The Drowned Ledger</h1>
+            <h1 className="v2-title-heading">Baitroo II: The Drowned Ledger</h1>
             <div className="v2-title-sub">
               Choose an angler, set Heat, and settle your account across ten tides.
             </div>
