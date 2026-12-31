@@ -18,7 +18,8 @@ import {
   type HotkeyActionId,
   type HotkeyMap,
 } from '../../systems/hotkeys';
-import { getDailyChallenge } from '../../systems/seededRng';
+import { getDailyChallenge, getTodayDateKey } from '../../systems/seededRng';
+import type { DailyChallengeConfig } from '../../systems/types';
 import type { ArtSpriteId, CastTier, GachaPullResult } from '../../types/game';
 import { soundEngine, type SoundBus, type SoundCue } from '../audio/soundEngine';
 import { V2_BAIT_BY_ID, V2_FISH_BY_ID, V2_LURE_BY_ID } from '../content/registry';
@@ -35,7 +36,12 @@ import {
   type ReelMechanicKey,
 } from '../fishing/unlocks';
 import { actForTide } from '../narrative/campaign';
-import { loadV2GameState, saveV2GameState } from '../persistence/saveManager';
+import {
+  hasContinuableV2Session,
+  loadV2GameStateWithReport,
+  saveV2GameState,
+  type LoadV2Result,
+} from '../persistence/saveManager';
 import type {
   CharmId,
   CrewId,
@@ -181,7 +187,11 @@ declare global {
 }
 
 export function V2App() {
-  const [gameState, setGameState] = useState<V2GameState>(() => loadV2GameState());
+  const initialLoadRef = useRef<LoadV2Result | null>(null);
+  if (initialLoadRef.current === null) {
+    initialLoadRef.current = loadV2GameStateWithReport();
+  }
+  const [gameState, setGameState] = useState<V2GameState>(() => initialLoadRef.current!.state);
   const [onTitle, setOnTitle] = useState<boolean>(true);
   const [selectedRodId, setSelectedRodId] = useState<RodId>('bamboo');
   const [selectedHeat, setSelectedHeat] = useState<HeatLevel>(0);
@@ -208,9 +218,13 @@ export function V2App() {
 
   const stateRef = useRef(gameState);
   stateRef.current = gameState;
+  const layoutRef = useRef<HTMLDivElement | null>(null);
   const toastIdRef = useRef(1);
   const audioStartedRef = useRef(false);
   const audioStartingRef = useRef(false);
+  const degradedOnLoadRef = useRef(initialLoadRef.current.degraded);
+  const hasUserActionRef = useRef(false);
+  const lastSaveWarnAtRef = useRef(0);
 
   const pushToast = useCallback((text: string, tone: 'gold' | 'red' | 'blue') => {
     const id = toastIdRef.current++;
@@ -219,6 +233,36 @@ export function V2App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4200);
   }, []);
+
+  const persistState = useCallback(
+    (nextState: V2GameState, isPassive = false): boolean => {
+      if (isPassive && degradedOnLoadRef.current && !hasUserActionRef.current) {
+        return false;
+      }
+      const ok = saveV2GameState(nextState);
+      if (ok) {
+        degradedOnLoadRef.current = false;
+      } else if (!isPassive) {
+        const now = Date.now();
+        if (now - lastSaveWarnAtRef.current > 8000) {
+          lastSaveWarnAtRef.current = now;
+          pushToast('Could not save voyage progress to browser storage.', 'red');
+        }
+      }
+      return ok;
+    },
+    [pushToast],
+  );
+
+  // Surface a non-blocking warning toast if both V2 save buffers were corrupt on boot
+  useEffect(() => {
+    if (initialLoadRef.current?.degraded) {
+      pushToast(
+        'Saved voyage data was unreadable; started a fresh ledger. Your next action will save.',
+        'gold',
+      );
+    }
+  }, [pushToast]);
 
   const ensureAudioStarted = useCallback(() => {
     if (audioStartedRef.current || audioStartingRef.current) return;
@@ -288,7 +332,8 @@ export function V2App() {
         const isTick =
           command.type === 'fishing.tick_wait' || command.type === 'fishing.tick_reel';
         if (!isTick) {
-          saveV2GameState(result.state);
+          hasUserActionRef.current = true;
+          persistState(result.state);
 
           // Detect newly unlocked Tide 2..9 mechanics added to profile.seenMechanics
           const newlyUnlocked = MECHANIC_UNLOCK_ORDER.find(
@@ -319,7 +364,7 @@ export function V2App() {
       }
       return result;
     },
-    [ensureAudioStarted, handleEngineEvents],
+    [ensureAudioStarted, handleEngineEvents, persistState],
   );
 
   // Dispose WebAudio resources cleanly on unmount
@@ -331,10 +376,10 @@ export function V2App() {
     };
   }, []);
 
-  // Persist latest state cleanly on tab close / reload
+  // Persist latest state cleanly on tab close / reload (never clobbering degraded buffers before user action)
   useEffect(() => {
     const flushSave = () => {
-      saveV2GameState(stateRef.current);
+      persistState(stateRef.current, true);
     };
     window.addEventListener('beforeunload', flushSave);
     window.addEventListener('pagehide', flushSave);
@@ -342,7 +387,7 @@ export function V2App() {
       window.removeEventListener('beforeunload', flushSave);
       window.removeEventListener('pagehide', flushSave);
     };
-  }, []);
+  }, [persistState]);
 
   // Apply display settings (font scale) on mount and updates
   useEffect(() => {
@@ -360,9 +405,17 @@ export function V2App() {
     soundEngine.setScene(act, dreadTier);
   }, [run?.tide, run?.narrative.dreadTier, run]);
 
-  // Global keyboard shortcuts (Escape for menu/close, M for mute)
+  // Global keyboard shortcuts (Escape for menu/close, M for mute, openAquarium for Library Aquarium)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      const isTyping =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
       if (e.code === 'Escape') {
         if (activeOverlay !== null) {
           e.preventDefault();
@@ -371,15 +424,46 @@ export function V2App() {
           e.preventDefault();
           setActiveOverlay('menu');
         }
-      } else if (matchesHotkey(e.code, hotkeys.toggleMute)) {
+      } else if (!e.repeat && !isTyping && matchesHotkey(e.code, hotkeys.toggleMute)) {
         const nextMuted = !soundEngine.isMuted('sfx');
         soundEngine.setMuted(nextMuted, 'sfx');
         setMuted((prev) => ({ ...prev, sfx: nextMuted }));
+      } else if (
+        !e.repeat &&
+        !isTyping &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        matchesHotkey(e.code, hotkeys.openAquarium)
+      ) {
+        if (activeOverlay === 'library') {
+          e.preventDefault();
+          setActiveOverlay(null);
+          return;
+        }
+        const canOpenAquarium =
+          activeOverlay === null &&
+          (phase.kind === 'title' ||
+            phase.kind === 'shop' ||
+            (phase.kind === 'chart' && !run?.narrative.pendingBeat) ||
+            (phase.kind === 'fishing' && phase.stage.kind === 'idle'));
+        if (canOpenAquarium) {
+          e.preventDefault();
+          setLibraryTab('aquarium');
+          setActiveOverlay('library');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeOverlay, hotkeys.toggleMute, onTitle, run]);
+  }, [activeOverlay, hotkeys.openAquarium, hotkeys.toggleMute, onTitle, phase, run]);
+
+  // Clear stale selectedLureId if the lure was sold, merged, or run changed
+  useEffect(() => {
+    if (selectedLureId && (!run || !run.lures.some((l) => l.instanceId === selectedLureId))) {
+      setSelectedLureId(null);
+    }
+  }, [run, selectedLureId]);
 
   // Expose window.__BAITRO_TEST__ read-only/debug inspection helper
   useEffect(() => {
@@ -410,6 +494,9 @@ export function V2App() {
 
   // Action handlers
   const handleStartRun = () => {
+    if (stateRef.current.session !== null) {
+      dispatchCommand({ type: 'run.abandon' });
+    }
     const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
     const res = dispatchCommand({
       type: 'run.start',
@@ -420,8 +507,11 @@ export function V2App() {
     if (res.ok) setOnTitle(false);
   };
 
-  const handleStartDaily = () => {
-    const daily = getDailyChallenge();
+  const handleStartDaily = (dailyArg?: DailyChallengeConfig) => {
+    if (stateRef.current.session !== null) {
+      dispatchCommand({ type: 'run.abandon' });
+    }
+    const daily = dailyArg ?? getDailyChallenge(getTodayDateKey());
     const res = dispatchCommand({
       type: 'run.start',
       rodId: daily.rodId,
@@ -452,7 +542,8 @@ export function V2App() {
       };
       stateRef.current = nextState;
       setGameState(nextState);
-      saveV2GameState(nextState);
+      hasUserActionRef.current = true;
+      persistState(nextState);
       setLastGachaResults(direct.results);
     }
   };
@@ -467,7 +558,9 @@ export function V2App() {
 
   const handleRebindHotkey = (actionId: HotkeyActionId, code: string) => {
     setHotkeys((prev) => {
-      const res = rebindHotkey(prev, actionId, 'primary', code);
+      const res = rebindHotkey(prev, actionId, 'primary', code, {
+        includeV2Actions: true,
+      });
       if (res.rejectedReason) {
         pushToast(res.rejectedReason, 'red');
         return prev;
@@ -585,17 +678,33 @@ export function V2App() {
       ? formatMechanicCaption(activeMechanicBanner)
       : null;
 
+  const canContinueRun = hasContinuableV2Session(gameState);
+
+  // Sync DOM inert attribute on underlying layout surface while blocking modals are open
+  useEffect(() => {
+    const el = layoutRef.current;
+    if (el) {
+      el.inert = modalBlockingInput;
+    }
+  }, [modalBlockingInput]);
+
   return (
     <div className="v2-root" data-testid="v2-app-root" onPointerDown={ensureAudioStarted}>
-      {/* Title Screen OR Active Voyage Shell */}
+      {/* Title Screen OR Active Voyage Shell (marked inert while blocking modals are open) */}
+      <div
+        ref={layoutRef}
+        className="v2-layout-surface game-layout"
+        inert={modalBlockingInput}
+        aria-hidden={modalBlockingInput || undefined}
+      >
       {phase.kind === 'title' || !run ? (
         <TitleScreenV2
           profile={gameState.profile}
           selectedRodId={selectedRodId}
           selectedHeat={selectedHeat}
-          hasSavedRun={Boolean(session)}
+          hasSavedRun={canContinueRun}
           savedRunSummary={
-            session
+            canContinueRun && session
               ? { tide: session.run.tide, rodId: session.run.rodId, heat: session.run.heat }
               : null
           }
@@ -742,6 +851,7 @@ export function V2App() {
           </div>
         </div>
       )}
+      </div>
 
       {/* Single Active Modal / Phase Overlay (Never Nested) */}
       {activeOverlay === 'library' ? (

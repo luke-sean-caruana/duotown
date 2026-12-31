@@ -39,8 +39,22 @@ export const DEFAULT_HOTKEYS: HotkeyMap = {
   bet1: { primary: 'Digit1', alt: null },
   bet2: { primary: 'Digit2', alt: null },
   bet3: { primary: 'Digit3', alt: null },
-  openAquarium: { primary: 'KeyA', alt: null },
+  openAquarium: { primary: 'KeyB', alt: null },
   toggleMute: { primary: 'KeyM', alt: null },
+};
+
+/** Fixed V2 reeling action keys checked for conflicts in Baitro II settings. */
+export const V2_RESERVED_REEL_KEYS: Readonly<Record<string, string>> = {
+  KeyW: 'Depth Up (W)',
+  ArrowUp: 'Depth Up (↑)',
+  KeyS: 'Depth Down (S)',
+  ArrowDown: 'Depth Down (↓)',
+  ShiftLeft: 'Brake (Shift)',
+  ShiftRight: 'Brake (Shift)',
+  KeyQ: 'Anchor (Q)',
+  KeyE: 'Sonar (E)',
+  KeyR: 'Harpoon (R)',
+  KeyF: 'Parry (F)',
 };
 
 export const HOTKEY_DEFS: HotkeyActionDef[] = [
@@ -233,15 +247,30 @@ function groupsConflict(
   return a === 'global' || b === 'global' || a === b;
 }
 
+export function findV2ActionConflict(
+  actionId: HotkeyActionId,
+  code: string,
+): string | null {
+  const def = HOTKEY_DEF_BY_ID[actionId];
+  if (!def || !groupsConflict(def.conflictGroup, 'reeling')) return null;
+  return V2_RESERVED_REEL_KEYS[code] ?? null;
+}
+
+export interface RebindHotkeyOptions {
+  includeV2Actions?: boolean;
+}
+
 export function rebindHotkey(
   map: HotkeyMap,
   actionId: HotkeyActionId,
   slot: 'primary' | 'alt',
   newCode: string,
+  options?: RebindHotkeyOptions,
 ): {
   nextMap: HotkeyMap;
   swappedFrom?: HotkeyActionId;
   rejectedReason?: string;
+  v2Conflict?: string;
 } {
   if (!newCode) {
     return { nextMap: map, rejectedReason: 'Key could not be read.' };
@@ -258,6 +287,15 @@ export function rebindHotkey(
     return {
       nextMap: map,
       rejectedReason: 'This action only uses one key.',
+    };
+  }
+
+  const v2Conflict = findV2ActionConflict(actionId, newCode) ?? undefined;
+  if (options?.includeV2Actions && v2Conflict) {
+    return {
+      nextMap: map,
+      rejectedReason: `Conflicts with ${v2Conflict}. Choose another key.`,
+      v2Conflict,
     };
   }
 
@@ -328,7 +366,7 @@ export function rebindHotkey(
     nextMap[actionId] = { primary: current.primary, alt: newCode };
   }
 
-  return { nextMap, swappedFrom };
+  return { nextMap, swappedFrom, v2Conflict };
 }
 
 export function clearAltHotkey(
@@ -399,6 +437,19 @@ export function loadHotkeys(): HotkeyMap {
       merged.toggleMute.primary !== 'MouseLeft'
     ) {
       merged.reelPump.alt = 'MouseLeft';
+    }
+    // Migrate old default openAquarium=KeyA off Pull Left [A] to KeyB when KeyB is free
+    if (
+      merged.openAquarium.primary === 'KeyA' &&
+      merged.pullLeft.primary === 'KeyA' &&
+      !HOTKEY_DEFS.some(
+        (d) =>
+          d.id !== 'openAquarium' &&
+          groupsConflict(d.conflictGroup, 'idle') &&
+          matchesHotkey('KeyB', merged[d.id]),
+      )
+    ) {
+      merged.openAquarium.primary = 'KeyB';
     }
     return merged;
   } catch {

@@ -11,14 +11,23 @@ import { makeLocalRng } from '../core/rng';
 import { createV2Game, dispatchV2, generateSeaChart, validateV2State } from '../engine';
 import { lure } from '../engine/economy';
 import { getTideBeat } from '../narrative/campaign';
-import type { V2GameState } from '../types/state';
+import type { V2GameState, V2Phase } from '../types/state';
 
 const prefix = 'baitro_save_v2_',
   head = prefix + 'head',
   commitKey = prefix + 'commit';
 
+const NON_CONTINUABLE_PHASES = new Set<V2Phase['kind']>(['title', 'victory', 'gameover']);
+
 export interface SaveV2Options {
   force?: boolean;
+}
+
+export interface LoadV2Result {
+  state: V2GameState;
+  degraded: boolean;
+  reason: 'corrupt_v2_buffers' | 'storage_error' | null;
+  canContinue: boolean;
 }
 
 interface CheckpointIdentity {
@@ -30,7 +39,20 @@ interface CheckpointIdentity {
 }
 
 const lastCommittedByStore = new WeakMap<Storage, CheckpointIdentity>();
+const degradedByStore = new WeakMap<Storage, boolean>();
 let commitSeq = 0;
+
+export function hasContinuableV2Session(state: V2GameState): boolean {
+  return Boolean(state.session && !NON_CONTINUABLE_PHASES.has(state.session.phase.kind));
+}
+
+function hasPersistedV2Keys(store: Storage): boolean {
+  return (
+    store.getItem(head) !== null ||
+    store.getItem(prefix + 'a') !== null ||
+    store.getItem(prefix + 'b') !== null
+  );
+}
 
 function sessionFingerprint(state: V2GameState): string {
   return state.session
@@ -193,26 +215,67 @@ function current(store: Storage) {
     .filter((x) => x.state && !validateV2State(x.state).length);
   return slots.find((x) => x.slot === first) ?? slots.sort((a, b) => b.state.revision - a.state.revision)[0];
 }
-export function loadV2GameState(): V2GameState {
+export function loadV2GameStateWithReport(): LoadV2Result {
   try {
     const store = storage();
+    if (!store) {
+      const fresh = createV2Game();
+      return { state: fresh, degraded: false, reason: 'storage_error', canContinue: false };
+    }
     const loaded = current(store);
     if (loaded) {
+      degradedByStore.delete(store);
       recordCheckpoint(store, loaded.state, store.getItem(commitKey));
-      return loaded.state;
+      return {
+        state: loaded.state,
+        degraded: false,
+        reason: null,
+        canContinue: hasContinuableV2Session(loaded.state),
+      };
     }
-    return migrate(store);
+    const hadV2Data = hasPersistedV2Keys(store);
+    const fallback = migrate(store);
+    if (hadV2Data) {
+      degradedByStore.set(store, true);
+      return {
+        state: fallback,
+        degraded: true,
+        reason: 'corrupt_v2_buffers',
+        canContinue: hasContinuableV2Session(fallback),
+      };
+    }
+    degradedByStore.delete(store);
+    return {
+      state: fallback,
+      degraded: false,
+      reason: null,
+      canContinue: hasContinuableV2Session(fallback),
+    };
   } catch {
-    return createV2Game();
+    return {
+      state: createV2Game(),
+      degraded: true,
+      reason: 'storage_error',
+      canContinue: false,
+    };
   }
+}
+export function loadV2GameState(): V2GameState {
+  return loadV2GameStateWithReport().state;
 }
 export function saveV2GameState(state: V2GameState, options?: SaveV2Options): boolean {
   try {
     if (validateV2State(state).length) return false;
-    const store = storage(),
-      prev = current(store),
+    const store = storage();
+    if (!store) return false;
+    const prev = current(store),
       json = exportV2SaveJson(state),
       force = options?.force === true;
+    // After a degraded load where both V2 buffers were corrupt, do not silently clobber
+    // storage on passive revision-0 flushes before an explicit user action or forced reset.
+    if (!force && degradedByStore.get(store) && state.revision === 0) {
+      return false;
+    }
     if (prev && !force) {
       if (prev.state.revision >= state.revision) return JSON.stringify(prev.state) === json;
       const prevRunId = prev.state.session?.run.runId ?? null;
@@ -246,6 +309,7 @@ export function saveV2GameState(state: V2GameState, options?: SaveV2Options): bo
     } catch {
       /* Commit token is best-effort once head slot is safely persisted. */
     }
+    degradedByStore.delete(store);
     recordCheckpoint(store, state, store.getItem(commitKey));
     return true;
   } catch {
@@ -255,10 +319,14 @@ export function saveV2GameState(state: V2GameState, options?: SaveV2Options): bo
 export function resetV2Save(): void {
   try {
     const store = storage();
-    for (const key of [head, commitKey, prefix + 'a', prefix + 'b']) store.removeItem(key);
-    lastCommittedByStore.delete(store);
-    // A fresh checkpoint prevents reimporting a dormant v1 profile on reset.
-    saveV2GameState(createV2Game(), { force: true });
+    if (!store) return;
+    // Write and commit the fresh checkpoint FIRST so a failed write never destroys the backup.
+    const saved = saveV2GameState(createV2Game(), { force: true });
+    if (!saved) return;
+    const activeSlot = store.getItem(head);
+    const backupSlot = activeSlot === 'a' ? 'b' : 'a';
+    store.removeItem(prefix + backupSlot);
+    degradedByStore.delete(store);
   } catch {
     /* Private mode can deny storage. */
   }

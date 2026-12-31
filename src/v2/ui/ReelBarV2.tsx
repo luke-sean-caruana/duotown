@@ -1,6 +1,6 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { formatKeyCode, type HotkeyMap } from '../../systems/hotkeys';
-import { HOT_DRAG_MAX, HOT_DRAG_MIN } from '../fishing/reelPhysics';
+import { HOT_DRAG_MAX, HOT_DRAG_MIN, INK_WIPE_FLIP_GAIN } from '../fishing/reelPhysics';
 import type { TackleSkillId } from '../types/ids';
 import type { V2ReelLiveState } from '../types/ui';
 
@@ -99,6 +99,28 @@ export function ReelBarV2({
         : 'var(--v2-gold)';
 
   const showInkOverlay = unlocks.inkAndHarpoon && move.inkRemaining > 0;
+  const wipeCount = Math.min(3, Math.round((live.inkWipeBoost ?? 0) / INK_WIPE_FLIP_GAIN));
+  const isParryStunned = unlocks.lungeParryAndSonar && lunge.phase === 'stunned';
+  const isParryReady = live.parryWindowOpen || Boolean(live.steamParryReady);
+  const markerDir = live.fishDir === 1 ? '>' : '<';
+  const markerSymbol = isShockActive
+    ? '⚡'
+    : live.telegraphing
+      ? live.feintExposed
+        ? '?~'
+        : '!⇄'
+      : isParryReady || isParryStunned
+        ? `◆${markerDir}`
+        : markerDir;
+  const laneStatusBadge = live.telegraphing
+    ? live.feintExposed
+      ? { text: '?~ Exposed Feint', tone: 'v2-tag-parry' }
+      : { text: '!⇄ Turn', tone: 'v2-tag-cursed' }
+    : isParryStunned
+      ? { text: '◆ Stunned', tone: 'v2-tag-parry' }
+      : isParryReady
+        ? { text: '◆ Parry', tone: 'v2-tag-evolved' }
+        : null;
   const effectiveInkOpacity = showInkOverlay
     ? Math.max(
         0.28,
@@ -125,6 +147,7 @@ export function ReelBarV2({
                 left: `${Math.round(live.mimicDecoyX * 100)}%`,
                 background: markerBg,
               }}
+              aria-hidden="true"
             >
               {live.fishDir === 1 ? '<' : '>'}
             </div>
@@ -135,16 +158,36 @@ export function ReelBarV2({
               left: `${Math.round(live.fishX * 100)}%`,
               background: markerBg,
             }}
+            aria-label={
+              live.telegraphing
+                ? live.feintExposed
+                  ? 'Exposed feint'
+                  : 'Turn warning'
+                : isParryStunned
+                  ? 'Fish stunned'
+                  : isParryReady
+                    ? 'Parry window open'
+                    : isShockActive
+                      ? 'Shock active'
+                      : live.fishDir === 1
+                        ? 'Fish swimming right'
+                        : 'Fish swimming left'
+            }
           >
-            {live.fishDir === 1 ? '>' : '<'}
+            {markerSymbol}
           </div>
+          {!showInkOverlay && laneStatusBadge && (
+            <span className={`v2-tag v2-reel-lane-pill ${laneStatusBadge.tone}`}>
+              {laneStatusBadge.text}
+            </span>
+          )}
           {showInkOverlay && (
             <div
               className="v2-reel-ink-overlay"
               style={{ opacity: effectiveInkOpacity }}
               data-testid="v2-reel-ink-overlay"
             >
-              Inked: Sonar [E] or wiggle A/D
+              ● Ink {wipeCount}/3 · Sonar [E] or wiggle A/D
             </div>
           )}
         </div>
@@ -223,10 +266,10 @@ export function ReelBarV2({
           {unlocks.heatAndSlack && (
             <div
               className="v2-mech-slot"
-              title="Hold Shift to Brake. Keep Heat in 60-90% for Hot Drag bonus."
+              title="Hold Shift to Brake. Keep Heat in 60-90% for ★ Hot Drag bonus."
             >
               <span className={live.overheated ? 'v2-crimson' : inHotDrag ? 'v2-gold' : 'v2-muted'}>
-                {live.overheated ? 'Overheat' : `Heat ${heatPct}%`}
+                {live.overheated ? 'Overheat' : inHotDrag ? '★ Hot Drag' : `Heat ${heatPct}%`}
               </span>
               <span className="v2-mini-bar">
                 <span className="v2-mini-bar-hot" />
@@ -245,8 +288,7 @@ export function ReelBarV2({
               </span>
               <button
                 type="button"
-                className={`v2-btn v2-btn-sm ${live.brakeActive ? 'v2-btn-active' : 'v2-btn-ghost'}`}
-                style={{ padding: '0.1rem 0.36rem', fontSize: '0.84rem' }}
+                className={`v2-btn v2-btn-sm v2-mech-btn ${live.brakeActive ? 'v2-btn-active' : 'v2-btn-ghost'}`}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   tryCapture(e);
@@ -267,14 +309,13 @@ export function ReelBarV2({
           {unlocks.currentsAndAnchor && (
             <div className="v2-mech-slot">
               <span className={live.riptideTelegraphing ? 'v2-crimson' : 'v2-teal'}>
-                {live.riptideTelegraphing ? 'Riptide' : currentArrow}
+                {live.riptideTelegraphing ? '!⇄ Riptide' : currentArrow}
               </span>
               <button
                 type="button"
-                className={`v2-btn v2-btn-sm ${
+                className={`v2-btn v2-btn-sm v2-mech-btn ${
                   skills.anchor.activeRemaining > 0 ? 'v2-btn-blue' : ''
                 }`}
-                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={skills.anchor.cooldownRemaining > 0}
                 onClick={() => onTriggerSkill('anchor')}
                 title="Anchor [Q]: Lock progress floor and cancel current drift"
@@ -294,26 +335,26 @@ export function ReelBarV2({
             <div className="v2-mech-slot">
               <button
                 type="button"
-                className={`v2-btn v2-btn-sm ${
-                  live.parryWindowOpen || live.steamParryReady ? 'v2-btn-gold' : ''
+                className={`v2-btn v2-btn-sm v2-mech-btn ${
+                  isParryReady ? 'v2-btn-gold' : isParryStunned ? 'v2-btn-blue' : ''
                 }`}
-                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={lunge.parryWhiffRemaining > 0}
                 onClick={onTriggerParry}
                 title="Parry [F / Right-Click]: Stun Lunges, deflect Shocks, or vent Steam at Tide 9+"
               >
-                {live.steamParryReady
-                  ? 'Steam Parry [F]'
-                  : live.parryWindowOpen
-                    ? 'Parry Now [F]'
-                    : 'Parry [F]'}
+                {isParryStunned
+                  ? '◆ Stunned'
+                  : live.steamParryReady
+                    ? '◆ Steam [F]'
+                    : live.parryWindowOpen
+                      ? '◆ Parry [F]'
+                      : 'Parry [F]'}
               </button>
               <button
                 type="button"
-                className={`v2-btn v2-btn-sm ${
+                className={`v2-btn v2-btn-sm v2-mech-btn ${
                   skills.sonar.activeRemaining > 0 ? 'v2-btn-blue' : ''
                 }`}
-                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={skills.sonar.cooldownRemaining > 0}
                 onClick={() => onTriggerSkill('sonar')}
                 title="Sonar [E]: Clear Ink, reveal Mimic decoys, widen Parry window"
@@ -331,20 +372,23 @@ export function ReelBarV2({
           {/* Tide 6+: Shock Status */}
           {isShockActive && (
             <span className="v2-tag v2-tag-cursed" data-testid="v2-shock-tag">
-              {move.shockStunRemaining > 0 ? 'Shocked' : 'Shock: Release!'}
+              {move.shockStunRemaining > 0 ? '⚡ Shocked' : '⚡ Shock: Release!'}
             </span>
           )}
 
           {/* Tide 7+: Ink Status & Harpoon [R] */}
           {unlocks.inkAndHarpoon && (
             <div className="v2-mech-slot">
-              {showInkOverlay && <span className="v2-tag v2-tag-cursed">Inked</span>}
+              {showInkOverlay && (
+                <span className="v2-tag v2-tag-cursed" data-testid="v2-ink-tag">
+                  ● Ink {wipeCount}/3
+                </span>
+              )}
               <button
                 type="button"
-                className={`v2-btn v2-btn-sm ${
+                className={`v2-btn v2-btn-sm v2-mech-btn ${
                   skills.harpoon.activeRemaining > 0 ? 'v2-btn-blue' : ''
                 }`}
-                style={{ padding: '0.1rem 0.38rem', fontSize: '0.84rem' }}
                 disabled={skills.harpoon.cooldownRemaining > 0}
                 onClick={() => onTriggerSkill('harpoon')}
                 title="Harpoon [R]: Pin fish in place and burst progress"
