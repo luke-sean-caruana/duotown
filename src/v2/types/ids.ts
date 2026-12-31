@@ -5,6 +5,7 @@ import type {
   BaitId as V1BaitId,
   BossRuleId as V1BossRuleId,
   CharmId,
+  ComboId,
   Edition,
   FishFamily as V1FishFamily,
   FishSpeciesId as V1FishSpeciesId,
@@ -17,6 +18,14 @@ import type {
 import type { HatId, LocationId as V1LocationId, RelicRodId } from '../../expansion/types';
 
 export type { CharmId, Edition, HatId, Rarity, RelicRodId, RodId, TideTagId };
+
+export type V2ComboId =
+  | ComboId
+  | 'biolum_harmony'
+  | 'spectral_echo'
+  | 'apex_chain'
+  | 'trait_pack'
+  | 'abyssal_tithe';
 
 export type V2FishFamily = V1FishFamily | 'pelagic' | 'phantom';
 

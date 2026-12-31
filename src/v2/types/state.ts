@@ -37,6 +37,7 @@ import type {
   TideTagId,
   V2BaitId,
   V2BossRuleId,
+  V2ComboId,
   V2EventId,
   V2FishFamily,
   V2FishId,
@@ -503,7 +504,10 @@ export interface V2CaughtFish {
   moneyEarned: number;
   pearlsEarned: number;
   caughtAtTide: number;
+  isChampion?: boolean;
 }
+
+export type V2ComboResult = Omit<ComboResult, 'id'> & { id: V2ComboId };
 
 export interface V2ScoringBreakdown {
   steps: ScoringStep[];
@@ -513,7 +517,7 @@ export interface V2ScoringBreakdown {
   cappedPoints: number;
   moneyEarned: number;
   pearlsEarned: number;
-  combos: ComboResult[];
+  combos: V2ComboResult[];
   updatedLures: OwnedV2Lure[];
   armorBlockedPct: number;
   weakPointHit: boolean;
@@ -877,8 +881,10 @@ export interface LastRunSummary {
   reason?: string;
 }
 
+export type V2CollectionEntry = Omit<CollectionEntry, 'speciesId'> & { speciesId: V2FishId };
+
 export interface V2MetaProfile extends MetaProfile {
-  v2Collection: Partial<Record<V2FishId, CollectionEntry & { speciesId: V2FishId }>>;
+  v2Collection: Partial<Record<V2FishId, V2CollectionEntry>>;
   v2AquariumSlots: (V2FishId | null)[];
   equippedCharms: CharmId[]; // max 3 notch points total
   unlockedEndings: EndingId[];
@@ -909,14 +915,23 @@ export interface V2GameState {
 // ---------------------------------------------------------------------------
 
 export type V2Command =
-  | { type: 'run.start'; rodId: RodId; seed: number; heat?: HeatLevel; dailyTargetMult?: number }
+  | {
+      type: 'run.start';
+      rodId: RodId;
+      seed: number;
+      heat?: HeatLevel;
+      dailyTargetMult?: number;
+      startingMoneyBonus?: number;
+      startingPearlsBonus?: number;
+      startingLureId?: V2LureId;
+    }
   | { type: 'run.abandon' }
   | { type: 'run.enter_endless' }
   | { type: 'chart.select_location'; locationId: V2LocationId }
   | { type: 'chart.enter_node'; nodeId: string }
   | { type: 'chart.skip_node'; nodeId: string }
   | { type: 'fishing.use_chum' }
-  | { type: 'fishing.use_bait'; slotIdx: number }
+  | { type: 'fishing.use_bait'; slotIdx: number; targetInstanceId?: string }
   | { type: 'fishing.use_crew'; crewIdx: number }
   | { type: 'fishing.start_cast'; tier: CastTier; bobberX: number; bobberY: number; spotBonus: boolean; headSweetSpot: boolean; targetedSpeciesId?: V2FishId }
   | { type: 'fishing.jig_tap' }
@@ -931,6 +946,7 @@ export type V2Command =
       brakeHeld: boolean;
       parryPressed: boolean;
       pumpPressed: boolean;
+      holdToPump?: boolean;
       skillPressed?: TackleSkillId | null;
     }
   | { type: 'fishing.bail_cast' }
@@ -966,10 +982,13 @@ export type V2Command =
   | { type: 'drydock.respool'; paidUpgrade: boolean }
   | { type: 'drydock.shore_leave' }
   | { type: 'drydock.expand_hold' }
+  | { type: 'drydock.cleanse_salt_mark' }
   | { type: 'drydock.leave' }
   | { type: 'story.advance_beat' }
   | { type: 'story.skip_beat' }
+  | { type: 'narrative.mark_log_read' }
   | { type: 'meta.set_aquarium'; slotIdx: number; speciesId: V2FishId | null }
+  | { type: 'meta.equip_charm'; charmId: CharmId; slotIdx: number }
   | { type: 'meta.pull_gacha'; count: 1 | 3 };
 
 export type V2Event =

@@ -245,10 +245,11 @@ export function collect(r: V2RunState, p: V2MetaProfile, stage: Extract<FishingS
     bestScore: Math.max(b.totalPoints, prev?.bestScore ?? 0),
     firstCaughtAt: prev?.firstCaughtAt ?? Math.floor(p.totalSimTimeSec * 1000),
   };
-  // CollectionEntry still narrows speciesId to v1 in the frozen schema.
-  p.v2Collection[id] = entry as NonNullable<typeof prev>;
-  if (Object.hasOwn(V1_FISH, id))
-    p.collection[id as keyof typeof p.collection] = entry as NonNullable<typeof prev>;
+  p.v2Collection[id] = entry;
+  if (Object.hasOwn(V1_FISH, id)) {
+    const v1Id = id as keyof typeof p.collection;
+    p.collection[v1Id] = { ...entry, speciesId: v1Id };
+  }
   p.totalCatches++;
   p.bestSingleCatchScore = Math.max(p.bestSingleCatchScore, b.totalPoints);
   r.totalFishCaught++;
