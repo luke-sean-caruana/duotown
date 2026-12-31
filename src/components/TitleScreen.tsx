@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { TitleScreenProps } from '../types/components';
 import type { HatId } from '../expansion/types';
 import { ROD_LIST } from '../data/catalog';
@@ -19,7 +20,8 @@ export interface ExtendedTitleScreenProps extends TitleScreenProps {
   unlockedBadgesCount?: number;
 }
 
-const headingShadow = '0 2px 0 #070e16, 0 -1px 0 #070e16, 2px 0 0 #070e16, -2px 0 0 #070e16';
+const headingShadow =
+  '0 2px 0 #070e16, 0 -1px 0 #070e16, 2px 0 0 #070e16, -2px 0 0 #070e16';
 
 export function TitleScreen({
   selectedRodId,
@@ -27,6 +29,7 @@ export function TitleScreen({
   meta,
   onSelectRod,
   onStartNewRun,
+  onStartTutorial,
   onContinueRun,
   onOpenAquarium,
   dailyTitle,
@@ -38,117 +41,65 @@ export function TitleScreen({
   unlockedHatsCount = 0,
   unlockedBadgesCount = 0,
 }: ExtendedTitleScreenProps) {
+  const [view, setView] = useState<'home' | 'rod_select'>('home');
   const caughtCount = Object.keys(meta.collection).length;
 
-  return (
-    <div
-      style={{
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px 28px',
-        gap: 18,
-        overflow: 'hidden',
-      }}
-    >
-      {/* Hero Header with Flanking Trophy Fish */}
+  if (view === 'rod_select') {
+    return (
       <div
         style={{
+          width: '100%',
+          height: '100%',
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 28,
+          padding: '24px 28px',
+          gap: 24,
+          overflow: 'hidden',
         }}
       >
-        <div className="anim-float">
-          <PixelSprite id="choogfish" size={76} animate />
-        </div>
-
+        {/* Header Row: Back + Centered Title + Spacer */}
         <div
           style={{
-            display: 'flex',
-            flexDirection: 'column',
+            width: 'min(1080px, 96%)',
+            display: 'grid',
+            gridTemplateColumns: '1fr auto 1fr',
             alignItems: 'center',
-            gap: 6,
+            gap: 12,
           }}
         >
-          <h1
+          <div style={{ justifySelf: 'start' }}>
+            <button
+              type="button"
+              className="pixel-btn"
+              onClick={() => setView('home')}
+              style={{ padding: '10px 18px', fontSize: 13 }}
+            >
+              Back
+            </button>
+          </div>
+
+          <h2
             className="font-display"
             style={{
-              fontSize: 64,
-              letterSpacing: '0.08em',
+              fontSize: 24,
               color: 'var(--gold)',
-              lineHeight: 1,
-              textShadow:
-                '0 5px 0 #b37d00, 0 9px 0 #070e16, 4px 0 0 #070e16, -4px 0 0 #070e16',
-            }}
-          >
-            BAITRO
-          </h1>
-          <div
-            className="font-display"
-            style={{
-              fontSize: 14,
-              letterSpacing: '0.16em',
-              color: 'var(--text-muted)',
+              letterSpacing: '0.06em',
+              textAlign: 'center',
               textShadow: headingShadow,
             }}
           >
-            Fishing Roguelike
-          </div>
+            Choose Your Rod
+          </h2>
+
+          <div aria-hidden="true" />
         </div>
 
-        <div className="anim-float" style={{ animationDelay: '0.6s' }}>
-          <PixelSprite id="crimson_koi" size={76} animate />
-        </div>
-      </div>
-
-      {/* Compact Live Aquarium Peek */}
-      <div
-        className="pixel-panel-deep"
-        style={{
-          padding: 4,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: '#081726',
-        }}
-      >
-        <AquariumCanvas
-          compact
-          fishIds={meta.aquariumSlots}
-          width={400}
-          height={96}
-        />
-      </div>
-
-      {/* Starter Rod Selector */}
-      <div
-        style={{
-          width: 'min(1080px, 96%)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-        }}
-      >
-        <div
-          className="font-display"
-          style={{
-            fontSize: 13,
-            color: 'var(--text-muted)',
-            textAlign: 'center',
-            letterSpacing: '0.08em',
-            textShadow: headingShadow,
-          }}
-        >
-          Choose Your Rod
-        </div>
-
+        {/* 4-Card Starter Rod Grid */}
         <div
           style={{
+            width: 'min(1080px, 96%)',
             display: 'grid',
             gridTemplateColumns: 'repeat(4, 1fr)',
             gap: 12,
@@ -277,101 +228,239 @@ export function TitleScreen({
             );
           })}
         </div>
-      </div>
 
-      {/* Primary Actions */}
+        {/* Bottom Action Bar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <button
+            type="button"
+            className="pixel-btn pixel-btn-primary"
+            onClick={onStartNewRun}
+            style={{ padding: '14px 36px', fontSize: 16 }}
+          >
+            <PixelSprite id="ui_hook" size={20} />
+            Cast Off
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 28px',
+        gap: 28,
+        overflow: 'hidden',
+      }}
+    >
+      {/* Hero Header with Flanking Trophy Fish */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 12,
-          flexWrap: 'wrap',
+          gap: 32,
         }}
       >
-        <button
-          type="button"
-          className="pixel-btn pixel-btn-primary"
-          onClick={onStartNewRun}
-          style={{ padding: '14px 32px', fontSize: 16 }}
+        <div className="anim-float">
+          <PixelSprite id="choogfish" size={84} animate />
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 8,
+          }}
         >
-          <PixelSprite id="ui_hook" size={20} />
-          Cast Off
-        </button>
-
-        {hasSavedRun && (
-          <button
-            type="button"
-            className="pixel-btn pixel-btn-gold"
-            onClick={onContinueRun}
-            style={{ padding: '14px 24px', fontSize: 15 }}
+          <h1
+            className="font-display"
+            style={{
+              fontSize: 72,
+              letterSpacing: '0.08em',
+              color: 'var(--gold)',
+              lineHeight: 1,
+              textShadow:
+                '0 5px 0 #b37d00, 0 9px 0 #070e16, 4px 0 0 #070e16, -4px 0 0 #070e16',
+            }}
           >
-            Continue Run
-          </button>
-        )}
-
-        {onStartDaily && (
-          <button
-            type="button"
-            className="pixel-btn pixel-btn-blue"
-            onClick={onStartDaily}
-            title={dailyTitle}
-            style={{ padding: '14px 20px', fontSize: 13 }}
+            BAITRO
+          </h1>
+          <div
+            className="font-display"
+            style={{
+              fontSize: 14,
+              letterSpacing: '0.16em',
+              color: 'var(--text-muted)',
+              textShadow: headingShadow,
+            }}
           >
-            <PixelSprite id="ui_star" size={16} />
-            Daily Challenge
-          </button>
-        )}
+            Fishing Roguelike
+          </div>
+        </div>
 
-        <button
-          type="button"
-          className="pixel-btn"
-          onClick={onOpenAquarium}
-          style={{ padding: '14px 18px', fontSize: 13 }}
+        <div className="anim-float" style={{ animationDelay: '0.6s' }}>
+          <PixelSprite id="crimson_koi" size={84} animate />
+        </div>
+      </div>
+
+      {/* Compact Live Aquarium Peek */}
+      <div
+        className="pixel-panel-deep"
+        style={{
+          padding: 6,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#081726',
+        }}
+      >
+        <AquariumCanvas
+          compact
+          fishIds={meta.aquariumSlots}
+          width={460}
+          height={112}
+        />
+      </div>
+
+      {/* Home Action Group + Utility Strip */}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 14,
+        }}
+      >
+        {/* Primary Home Actions */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
         >
-          <PixelSprite id="ui_trophy" size={18} />
-          Aquarium ({caughtCount}/{FISH_LIST.length})
-        </button>
+          <button
+            type="button"
+            className="pixel-btn pixel-btn-primary"
+            onClick={() => setView('rod_select')}
+            style={{ padding: '14px 36px', fontSize: 16 }}
+          >
+            <PixelSprite id="ui_hook" size={20} />
+            Play
+          </button>
 
-        {onOpenLocker && (
+          {onStartTutorial && (
+            <button
+              type="button"
+              className="pixel-btn pixel-btn-gold"
+              onClick={onStartTutorial}
+              style={{ padding: '14px 26px', fontSize: 15 }}
+            >
+              <PixelSprite id="ui_star" size={18} />
+              Tutorial
+            </button>
+          )}
+
+          {hasSavedRun && (
+            <button
+              type="button"
+              className="pixel-btn pixel-btn-blue"
+              onClick={onContinueRun}
+              style={{ padding: '14px 24px', fontSize: 15 }}
+            >
+              Continue Run
+            </button>
+          )}
+
+          {onStartDaily && (
+            <button
+              type="button"
+              className="pixel-btn"
+              onClick={onStartDaily}
+              title={dailyTitle}
+              style={{ padding: '14px 22px', fontSize: 14 }}
+            >
+              Daily Challenge
+            </button>
+          )}
+        </div>
+
+        {/* Utility Strip */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
           <button
             type="button"
             className="pixel-btn"
-            onClick={onOpenLocker}
-            style={{ padding: '14px 18px', fontSize: 13 }}
+            onClick={onOpenAquarium}
+            style={{ padding: '10px 16px', fontSize: 12 }}
           >
-            {equippedStartHatId ? (
-              <ExpansionSprite id={equippedStartHatId} size={18} />
-            ) : (
-              <PixelSprite id="ui_bobber" size={16} />
-            )}
-            {equippedStartHatId
-              ? HAT_BY_ID[equippedStartHatId].name
-              : `Locker (${unlockedHatsCount}/8)`}
+            <PixelSprite id="ui_trophy" size={16} />
+            Aquarium ({caughtCount}/{FISH_LIST.length})
           </button>
-        )}
 
-        {onOpenHandbook && (
-          <button
-            type="button"
-            className="pixel-btn"
-            onClick={onOpenHandbook}
-            style={{ padding: '14px 18px', fontSize: 13 }}
-          >
-            Guide
-          </button>
-        )}
+          {onOpenLocker && (
+            <button
+              type="button"
+              className="pixel-btn"
+              onClick={onOpenLocker}
+              style={{ padding: '10px 16px', fontSize: 12 }}
+            >
+              {equippedStartHatId ? (
+                <ExpansionSprite id={equippedStartHatId} size={16} />
+              ) : (
+                <PixelSprite id="ui_bobber" size={16} />
+              )}
+              {equippedStartHatId
+                ? HAT_BY_ID[equippedStartHatId].name
+                : `Locker (${unlockedHatsCount}/8)`}
+            </button>
+          )}
 
-        {onOpenBadges && (
-          <button
-            type="button"
-            className="pixel-btn"
-            onClick={onOpenBadges}
-            style={{ padding: '14px 18px', fontSize: 13 }}
-          >
-            Badges ({unlockedBadgesCount}/18)
-          </button>
-        )}
+          {onOpenHandbook && (
+            <button
+              type="button"
+              className="pixel-btn"
+              onClick={onOpenHandbook}
+              style={{ padding: '10px 16px', fontSize: 12 }}
+            >
+              Guide
+            </button>
+          )}
+
+          {onOpenBadges && (
+            <button
+              type="button"
+              className="pixel-btn"
+              onClick={onOpenBadges}
+              style={{ padding: '10px 16px', fontSize: 12 }}
+            >
+              Badges ({unlockedBadgesCount}/18)
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

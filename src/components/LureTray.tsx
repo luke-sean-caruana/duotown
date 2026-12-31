@@ -61,6 +61,7 @@ export function LureTray({
 
   return (
     <section
+      data-tour="lure-tray"
       className="pixel-panel"
       aria-label="Lures and baits"
       style={{

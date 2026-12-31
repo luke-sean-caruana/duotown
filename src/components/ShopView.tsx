@@ -130,6 +130,7 @@ export function ShopView({
 
   return (
     <div
+      data-tour="harbor-shop"
       style={{
         position: 'relative',
         width: '100%',

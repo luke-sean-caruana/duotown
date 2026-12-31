@@ -91,6 +91,7 @@ export function BlindSelectView({
 
       {/* 3-Column Water Selector */}
       <div
+        data-tour="blind-grid"
         style={{
           flex: 1,
           minHeight: 0,

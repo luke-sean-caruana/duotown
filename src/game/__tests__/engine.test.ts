@@ -722,6 +722,60 @@ describe('fishing', () => {
   });
 });
 
+describe('head sweet-spot', () => {
+  it('raises the hook chance on the aimed fish from 82% to 94%', () => {
+    const meta = createDefaultMeta();
+    const run = { ...createInitialRun('bamboo', meta, seeded(1)), pondFish: [] };
+    // The first roll decides the hook. Later rolls would pick a different species.
+    const hooks = (roll: number, spotBonus: boolean, headSweetSpot?: boolean) => {
+      let first = true;
+      const rng = () => {
+        if (!first) return 0;
+        first = false;
+        return roll;
+      };
+      return rollFishForCast(run, meta, spotBonus, 1, rng, { targetedSpeciesId: 'harbor_carp', headSweetSpot })
+        .species.id === 'harbor_carp';
+    };
+    expect([hooks(0.81, true), hooks(0.83, true), hooks(0.83, true, false)]).toEqual([true, false, false]);
+    expect([hooks(0.93, true, true), hooks(0.95, true, true)]).toEqual([true, false]);
+    // Without a spot bonus there is no aimed fish to hook.
+    expect(hooks(0.1, false, true)).toBe(false);
+  });
+
+  it('adds rarity luck when the aimed fish gets away', () => {
+    const meta = createDefaultMeta();
+    const run = { ...createInitialRun('bamboo', meta, seeded(1)), pondFish: [] };
+    const rarePlus = (headSweetSpot: boolean) => {
+      const inner = seeded(9);
+      return Array.from({ length: 6000 }, () => {
+        let first = true;
+        const rng = () => {
+          if (!first) return inner();
+          first = false;
+          return 0.99; // always miss the aimed fish
+        };
+        return rollFishForCast(run, meta, true, 1, rng, { targetedSpeciesId: 'harbor_carp', headSweetSpot });
+      }).filter((fish) => rank(fish.species.rarity) >= rank('rare')).length;
+    };
+    expect(rarePlus(true)).toBeGreaterThan(rarePlus(false));
+  });
+
+  it('scores +20 Score and +1 Mult in place of On Target', () => {
+    const skillSteps = (over: Partial<CatchPerformance>) =>
+      score('bass', [], { performance: { ...NO_SKILL, ...over } }).steps.filter((s) => s.sourceType === 'skill');
+    const head = skillSteps({ spotBonus: true, headSweetSpot: true });
+    expect(head).toHaveLength(1);
+    expect(head[0]).toMatchObject({
+      sourceId: 'head_sweet_spot', label: 'Head Sweet-Spot', scoreDelta: 20, multDelta: 1,
+    });
+    const plain = skillSteps({ spotBonus: true, headSweetSpot: false });
+    expect(plain).toHaveLength(1);
+    expect(plain[0]).toMatchObject({ sourceId: 'spot_bonus', label: 'On Target', scoreDelta: 10 });
+    expect(skillSteps({})).toEqual([]);
+  });
+});
+
 describe('blinds, shop and progression', () => {
   it('pays reward, capped interest and unused casts on a clear', () => {
     const { run, meta } = fishingRun({ money: 60, pearls: 0, castsRemaining: 4, roundScore: 410, lures: [] });

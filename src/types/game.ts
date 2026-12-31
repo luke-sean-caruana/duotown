@@ -289,6 +289,7 @@ export interface CatchPerformance {
   perfectHook: boolean;
   sweetStreak: number; // consecutive full-sweet ticks or catches
   spotBonus: boolean; // landed near a fish shadow
+  headSweetSpot?: boolean; // landed in the sweet-spot right in front of a fish's head
   castTier: CastTier;
 }
 

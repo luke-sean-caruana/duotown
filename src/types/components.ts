@@ -38,6 +38,18 @@ export interface BackgroundCanvasProps {
   className?: string;
 }
 
+export interface ReelLiveState {
+  fishDir: -1 | 1;          // -1 = pulling left, +1 = pulling right
+  playerPull: -1 | 0 | 1;   // -1 = pulling left, 0 = neutral, +1 = pulling right
+  fishX: number;            // 0..1 horizontal fish position in fight lane
+  progress: number;         // 0..100 vertical catch bar progress
+  fatigue: number;          // 0..1 fish tiredness (reduces speed & switch frequency)
+  counterPulling: boolean;  // true iff playerPull === -fishDir && !snagged
+  pumpSeq: number;          // increments on every valid Space pump (drives PondCanvas splash)
+  snagged: boolean;
+  telegraphing: boolean;    // brief ~0.18s cue before fish reverses pull direction
+}
+
 export interface PondCanvasProps {
   tide: number;
   isBoss: boolean;
@@ -48,7 +60,14 @@ export interface PondCanvasProps {
   reelTension: number; // 0..1 while reeling (bends rod!)
   hookedFish: FishSpecies | null;
   bobberTarget: { x: number; y: number } | null;
-  onSelectSpot?: (x: number, y: number, hitFish: boolean) => void;
+  reelLiveState?: ReelLiveState | null;
+  onSelectSpot?: (
+    x: number,
+    y: number,
+    hitFish: boolean,
+    hitSpeciesId?: FishSpeciesId,
+    headSweetSpot?: boolean,
+  ) => void;
   className?: string;
 }
 
@@ -67,9 +86,11 @@ export interface ReelBarProps {
   turboActive: boolean;
   isMuted: boolean;
   onTensionChange: (tension: number) => void;
+  onReelStateChange?: (state: ReelLiveState) => void;
   onSuccess: (sweetStreak: number) => void;
   onSnap: () => void;
   onTickSound?: (inSweet: boolean, progress: number) => void;
+  onPumpSound?: (valid: boolean, progress: number) => void;
 }
 
 export interface CatchBannerProps {
@@ -77,6 +98,7 @@ export interface CatchBannerProps {
   breakdown: ScoringBreakdown;
   lures: OwnedLure[];
   skipHint?: boolean;
+  paused?: boolean;
   onActiveLureHighlight: (instanceId: string | null) => void;
   onScoreStep?: (stepIndex: number, totalSteps: number, isMultX: boolean) => void;
   onCollect: () => void;
@@ -113,6 +135,7 @@ export interface TitleScreenProps {
   meta: MetaProfile;
   onSelectRod: (rodId: RodId) => void;
   onStartNewRun: () => void;
+  onStartTutorial?: () => void;
   onContinueRun: () => void;
   onOpenAquarium: () => void;
 }
@@ -126,6 +149,7 @@ export interface SynthAPI {
   playSplash: () => void;
   playBite: () => void;
   playReelTick: (inSweet: boolean, progress: number) => void;
+  playPump?: (valid: boolean, progress: number) => void;
   playCatchHook: () => void;
   playSnap: () => void;
   playScoreStep: (stepIndex: number, isMultX?: boolean) => void;
