@@ -86,10 +86,10 @@ export const ORIGIN_FLAG_BY_ROD: Record<RodId, StoryFlag> = {
 };
 
 export const ORIGIN_TITLE_BY_ROD: Record<RodId, string> = {
-  bamboo: 'The Heir',
-  deep_carbon: 'The Diver',
-  gacha_angler: 'The Surveyor',
-  high_roller: 'The Broker',
+  bamboo: 'The Dockside Heir',
+  deep_carbon: 'The Bell Diver',
+  gacha_angler: 'The Trench Surveyor',
+  high_roller: 'The Margin Broker',
 };
 
 export const BOSS_NAMES: Record<V2BossRuleId, string> = {
@@ -207,16 +207,22 @@ function redactLongestWord(sentence: string): string {
   return words.join(' ');
 }
 
+/** "Act III: " style headings stay readable at every tier. */
+const ACT_HEADER = /^Act [IVX]+:\s*/;
+
 /**
  * Dread-mutated text formatter. Deterministic for a given (text, tier, salt).
  * Tier 0 returns the text unchanged. Higher tiers swap words, stutter, and redact.
+ * A leading Act header is never altered.
  */
 export function mutateByDread(text: string, tier: DreadTier, salt = 0): string {
   if (tier <= 0 || text.trim().length === 0) return text;
-  let out = applySwaps(text, SWAPS_T1);
+  const header = text.match(ACT_HEADER)?.[0] ?? '';
+  const body = text.slice(header.length);
+  let out = applySwaps(body, SWAPS_T1);
   if (tier >= 2) {
     out = applySwaps(out, SWAPS_T2);
-    const h = hashText(text, salt);
+    const h = hashText(body, salt);
     if (h % 2 === 0) {
       out = out.replace(/^(\W*)([A-Za-z]+)/, (_m, pre: string, w: string) => `${pre}${w}—${w.toLowerCase()}`);
     }
@@ -228,7 +234,7 @@ export function mutateByDread(text: string, tier: DreadTier, salt = 0): string {
       .map((p, i) => ((hashText(p, salt + i) & 1) === 0 ? redactLongestWord(p.trimEnd()) + (p.match(/\s*$/)?.[0] ?? '') : p))
       .join('');
   }
-  return out;
+  return header + out;
 }
 
 // ---------------------------------------------------------------------------
@@ -264,13 +270,13 @@ export interface NpcBark {
 
 export const ORIGIN_BARKS: Record<NpcId, Record<RodId, string>> = {
   vane: {
-    bamboo: "Your father's bamboo. His signature is still wet in my book.",
+    bamboo: "Your grandfather's bamboo. His signature is still wet in my book.",
     deep_carbon: 'A diver. You know how deep the interest goes, then.',
     gacha_angler: 'Surveyors chart everything except their own liabilities.',
     high_roller: 'A broker. How nice to meet someone who reads the fine print.',
   },
   marrow: {
-    bamboo: 'Bamboo! Sold your old man that rod. Cheaper than his coffin.',
+    bamboo: 'Bamboo! Sold your grandfather that rod. Cheaper than his coffin.',
     deep_carbon: 'Carbon rod, wet boots. You came up from somewhere bad.',
     gacha_angler: "Spin-to-win rod, eh? I've got a drawer you'll love.",
     high_roller: 'Gold trim. Lovely. Pays for itself, until it does not.',
@@ -294,7 +300,7 @@ export const ORIGIN_BARKS: Record<NpcId, Record<RodId, string>> = {
     high_roller: 'Tip like a broker and I will forget your face.',
   },
   the_ink: {
-    bamboo: 'Your father wrote here too. His hand shook at the end.',
+    bamboo: 'Your grandfather wrote here too. His hand shook at the end.',
     deep_carbon: 'You held your breath once and saw my pages. Remember?',
     gacha_angler: 'You chart the sea. I chart you. We are colleagues.',
     high_roller: 'Every broker signs twice. Once for coin, once for me.',
@@ -498,9 +504,12 @@ export function getNpcBark(npcId: NpcId, ctx: NpcBarkContext, topic: BarkTopic):
   return collectBarks(npcId, ctx).find((c) => c.bark.topic === topic)?.bark ?? null;
 }
 
-/** Weighted pick across all applicable topics. Pass the narrative stream's `next` as rng. */
-export function pickNpcBark(npcId: NpcId, ctx: NpcBarkContext, rng: () => number): NpcBark {
-  const pool = collectBarks(npcId, ctx);
+/**
+ * Weighted pick across all applicable topics. Pass the narrative stream's `next` as rng.
+ * Pass the topic this NPC used last as `lastTopic` so it never repeats back to back.
+ */
+export function pickNpcBark(npcId: NpcId, ctx: NpcBarkContext, rng: () => number, lastTopic?: BarkTopic): NpcBark {
+  const pool = collectBarks(npcId, ctx).filter((c) => c.bark.topic !== lastTopic);
   const total = pool.reduce((s, c) => s + c.weight, 0);
   let roll = rng() * total;
   for (const c of pool) {

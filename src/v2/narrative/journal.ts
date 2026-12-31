@@ -2,7 +2,7 @@
 // Each entry stores a clear reading, a Dread reading, and optional crimson marginalia from the Ink.
 // Entry #0 carries memory across runs from MetaProfile.lastRunSummary.
 
-import type { AmendmentId, EndingId, RodId, StoryFlag, V2BossRuleId, V2EventId } from '../types/ids';
+import type { AmendmentId, EndingId, FactionId, RodId, StoryFlag, V2BossRuleId, V2EventId } from '../types/ids';
 import type { CaptainLogEntry, LastRunSummary, NarrativeRunState, V2MetaProfile } from '../types/state';
 import { ENDINGS } from './campaign';
 import { BOSS_NAMES, DREAD_TIER_NAMES, dreadTierFor, hashText, mutateByDread, ORIGIN_TITLE_BY_ROD } from './npcs';
@@ -268,4 +268,31 @@ export function buildEntryZeroFromProfile(profile: Pick<V2MetaProfile, 'lastRunS
 export function seedLog(narrative: NarrativeRunState, lastRun: LastRunSummary | null): NarrativeRunState {
   if (narrative.log.some((e) => e.id === ENTRY_ZERO_ID)) return narrative;
   return { ...narrative, log: [buildEntryZero(lastRun, narrative.originId), ...narrative.log] };
+}
+
+// ---------------------------------------------------------------------------
+// Ledger status
+// ---------------------------------------------------------------------------
+
+const LEDGER_PAGE_FLAGS: readonly StoryFlag[] = ['page_1', 'page_2', 'page_3'];
+
+export interface LedgerStatus {
+  pagesFound: number;
+  totalPages: number;
+  saltMarks: number;
+  krakenMarks: number;
+  amendments: number;
+  factions: Record<FactionId, number>;
+}
+
+/** The run's standing with the Ledger, for the Captain's Log tracker. */
+export function summarizeLedgerStatus(narrative: NarrativeRunState): LedgerStatus {
+  return {
+    pagesFound: LEDGER_PAGE_FLAGS.filter((f) => narrative.flags.includes(f)).length,
+    totalPages: LEDGER_PAGE_FLAGS.length,
+    saltMarks: narrative.saltMarks,
+    krakenMarks: narrative.markOfKrakenCount,
+    amendments: narrative.amendments.length,
+    factions: { ...narrative.factionStanding },
+  };
 }

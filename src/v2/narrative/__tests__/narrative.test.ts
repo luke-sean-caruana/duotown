@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { V2_ORIGIN_BY_ID } from '../../content/relicsAndCurses';
 import type { DreadTier, FactionId, HatId, NpcId, RodId, StoryFlag, V2EventId } from '../../types/ids';
 import type { LastRunSummary, NarrativeRunState, V2RunState } from '../../types/state';
 import {
@@ -16,8 +17,10 @@ import {
   NPC_IDS,
   NPCS,
   ORIGIN_BARKS,
+  ORIGIN_TITLE_BY_ROD,
   pickNpcBark,
   wordCount,
+  type BarkTopic,
   type NpcBarkContext,
 } from '../npcs';
 import {
@@ -33,6 +36,7 @@ import {
   ORIGIN_OPENERS,
   pickWhisper,
   resolveEnding,
+  SMUGGLER_COUP_LINES,
   WHISPER_LINES,
   type EndingContext,
 } from '../campaign';
@@ -61,6 +65,7 @@ import {
   MAX_EVENT_LOG_WORDS,
   MAX_LOG_WORDS,
   seedLog,
+  summarizeLedgerStatus,
   type LogInput,
   type LogTrigger,
 } from '../journal';
@@ -255,6 +260,17 @@ describe('Dread tiers', () => {
     const t = 'Marrow sells lanterns. Finch sells charts. Vane sells forgiveness. Oona sells absolution. Mags sells whiskey.';
     expect(mutateByDread(t, 3, 1)).toContain('▓');
   });
+
+  it('never alters an Act header', () => {
+    const body = 'The Counterweight. Vane bolts a brass scale to the pier.';
+    for (const tier of [2, 3] as const) {
+      for (let salt = 0; salt < 20; salt++) {
+        const out = mutateByDread(`Act III: ${body}`, tier, salt);
+        expect(out.startsWith('Act III: '), out).toBe(true);
+        expect(out.slice('Act III: '.length)).toBe(mutateByDread(body, tier, salt));
+      }
+    }
+  });
 });
 
 describe('NPC barks', () => {
@@ -328,6 +344,28 @@ describe('NPC barks', () => {
     expect(counts.dread).toBeGreaterThan(counts.origin);
     expect(collectBarks('mags', barkCtx({ hatId: 'straw_sunhat' })).some((b) => b.bark.topic === 'hat')).toBe(true);
   });
+
+  it('every NPC rotates through all five topics without back-to-back repeats', () => {
+    const lastRun: LastRunSummary = { endedAtTide: 6, won: false, killerBossId: 'snag', rodId: 'bamboo' };
+    for (const npc of NPC_IDS) {
+      const hatId = HATS.find((h) => HAT_BARKS[npc][h])!;
+      const c = barkCtx({ hatId, lastRun, dread: 80, debtOwed: 40 });
+      const rng = seqRng(11);
+      const seen = new Set<string>();
+      let last: BarkTopic | undefined;
+      for (let i = 0; i < 100; i++) {
+        const topic = pickNpcBark(npc, c, rng, last).topic;
+        expect(topic).not.toBe(last);
+        seen.add(topic);
+        last = topic;
+      }
+      expect([...seen].sort(), npc).toEqual(['debt', 'dread', 'hat', 'memory', 'origin']);
+    }
+  });
+
+  it('uses the same origin titles as the title screen', () => {
+    for (const rod of RODS) expect(ORIGIN_TITLE_BY_ROD[rod]).toBe(V2_ORIGIN_BY_ID[rod].title);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -359,6 +397,23 @@ describe('Campaign spine', () => {
     }
   });
 
+  it('Tide 10 names the Abyssal Angler only on the secret route', () => {
+    const narration = (flags: StoryFlag[]): string => getTideBeat(10, 'open', { originId: 'bamboo', dread: 0, flags })!.lines[0].text;
+    for (const flags of [[], ['page_1', 'page_2', 'page_3']] as StoryFlag[][]) {
+      expect(narration(flags)).toContain('The Drowned Ledger');
+      expect(narration(flags)).toContain('Last Light');
+      expect(narration(flags)).not.toContain('Abyssal Angler');
+    }
+    expect(narration(['page_1', 'page_2', 'page_3', 'tagged_fish_burned'])).toContain('Abyssal Angler');
+  });
+
+  it('keeps Act headers intact in haunted tide beats', () => {
+    for (const [tide, header] of [[1, 'Act I: '], [3, 'Act II: '], [5, 'Act III: '], [7, 'Act IV: '], [9, 'Act V: ']] as const) {
+      const beat = getTideBeat(tide, 'open', { originId: 'bamboo', dread: 80 })!;
+      expect(beat.lines[0].text.startsWith(header), beat.lines[0].text).toBe(true);
+    }
+  });
+
   it('the Ink interrupts and text warps at high dread', () => {
     const calm = getTideBeat(3, 'open', { originId: 'bamboo', dread: 0 })!;
     const haunted = getTideBeat(3, 'open', { originId: 'bamboo', dread: 80 })!;
@@ -370,9 +425,23 @@ describe('Campaign spine', () => {
 
 describe('Endings', () => {
   it('requires a clear account for Paid in Full', () => {
-    expect(resolveEnding(endingCtx({ saltMarks: 1 })).endingId).toBeNull();
+    expect(resolveEnding(endingCtx({ debtPrincipal: 1 })).endingId).toBeNull();
     expect(resolveEnding(endingCtx({ bloodLienActive: true })).endingId).toBeNull();
     expect(resolveEnding(endingCtx()).endingId).toBe('paid_in_full');
+  });
+
+  it('salt marks never block a debt-free Tide 10 clear', () => {
+    for (const saltMarks of [1, 2, 3]) {
+      expect(resolveEnding(endingCtx({ saltMarks, debtPrincipal: 0, bloodLienActive: false })).endingId).toBe('paid_in_full');
+    }
+  });
+
+  it('tells a smuggler coup differently from a Syndicate handover', () => {
+    const coup = getEndingBeat('new_harbormaster', { flags: ['vane_insulted'], factionStanding: factions(0, 3) });
+    expect(coup.lines).toEqual(SMUGGLER_COUP_LINES);
+    expect(coup.lines.some((l) => l.speaker === 'finch')).toBe(true);
+    const handover = getEndingBeat('new_harbormaster', { flags: [], factionStanding: factions(3, 3) });
+    expect(handover.lines).toEqual(ENDINGS.new_harbormaster.lines);
   });
 
   it('priority order is burn > choir > harbormaster > paid', () => {
@@ -423,6 +492,12 @@ describe('Endings', () => {
 });
 
 describe('Whispers', () => {
+  it('has ambient harbor whispers at tier 0', () => {
+    for (const r of [0, 0.5, 0.999, 1]) {
+      expect(WHISPER_LINES[0]).toContain(pickWhisper(0, fixedRng(r)).text);
+    }
+  });
+
   it('pick from the current tier with the right tone', () => {
     expect(pickWhisper(0, fixedRng(0)).tone).toBe('blue');
     expect(pickWhisper(30, fixedRng(0)).tone).toBe('gold');
@@ -533,6 +608,11 @@ describe('Event catalog', () => {
       'angler_clues_seen',
     ];
     for (const f of expected) expect(earned.has(f), f).toBe(true);
+  });
+
+  it("Marrow's false bottom also unlocks cursed stock", () => {
+    const o = resolveV2EventChoice('marrows_back_drawer', 'bottom', ctx({ flags: ['page_1'] }), fixedRng(0));
+    expect(o?.addFlags).toEqual(['page_2', 'marrow_cursed_unlocked']);
   });
 
   it('origin choices appear only for their rod', () => {
@@ -814,6 +894,28 @@ describe("Captain's Log entries", () => {
       const e = buildEntryZero(lr, 'high_roller');
       expect(wordCount(e.clearText), e.clearText).toBeLessThanOrEqual(MAX_LOG_WORDS);
     }
+  });
+});
+
+describe('summarizeLedgerStatus', () => {
+  it('counts pages, marks and amendments and copies faction standing', () => {
+    const n = narrative({
+      flags: ['page_1', 'page_3', 'angler_clues_seen'],
+      saltMarks: 2,
+      markOfKrakenCount: 1,
+      amendments: ['pawn_slot', 'ink_in_veins'],
+      factionStanding: factions(2, -1, 3),
+    });
+    const status = summarizeLedgerStatus(n);
+    expect(status).toEqual({
+      pagesFound: 2,
+      totalPages: 3,
+      saltMarks: 2,
+      krakenMarks: 1,
+      amendments: 2,
+      factions: factions(2, -1, 3),
+    });
+    expect(status.factions).not.toBe(n.factionStanding);
   });
 });
 

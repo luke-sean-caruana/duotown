@@ -140,16 +140,28 @@ export const TIDE_BEATS: Record<number, TideBeatScript> = {
   },
   10: {
     open: [
-      narrate('Tide 10. The Abyssal Angler casts from below. You are the bait.'),
+      narrate('Tide 10. The Drowned Ledger opens. Last Light burns low. You are the bait.'),
       say('the_ink', "Settle the account. Any way you like. I'll write it down."),
     ],
     clear: [narrate('The line goes slack. The sea exhales. The Ledger turns its final page.')],
   },
 };
 
+/** The pages and the burned tag that open the secret route (Burn the Ledger, and its Tide 10 boss). */
+export const SECRET_ROUTE_FLAGS: readonly StoryFlag[] = ['page_1', 'page_2', 'page_3', 'tagged_fish_burned'];
+
+export function isSecretRouteActive(flags: readonly StoryFlag[] = []): boolean {
+  return SECRET_ROUTE_FLAGS.every((f) => flags.includes(f));
+}
+
+/** Replaces the Tide 10 opening narration when the secret boss is waiting. */
+export const SECRET_TIDE_10_NARRATION: StoryBeatLine = narrate(
+  'Tide 10. The Abyssal Angler casts from below. You are the bait.',
+);
+
 /** Tide 1 opener: why this Origin owes the sea. Inserted after the first narrator line. */
 export const ORIGIN_OPENERS: Record<RodId, string> = {
-  bamboo: "You inherited your father's bamboo rod. His debt came with it, compounding.",
+  bamboo: "You inherited your grandfather's bamboo rod. His debt came with it, compounding.",
   deep_carbon: 'You surfaced from a salvage dive owing more than the wreck was worth.',
   gacha_angler: 'You charted every reef for the Syndicate. They billed you for the ink.',
   high_roller: 'You brokered one deal too many. The Ledger brokered you back.',
@@ -185,6 +197,7 @@ export function getTideBeat(tide: number, kind: 'open' | 'clear', ctx: BeatConte
   const tier = dreadTierFor(ctx.dread);
   const act = actForTide(tide);
   const lines = [...script[kind]];
+  if (tide === 10 && kind === 'open' && isSecretRouteActive(ctx.flags)) lines[0] = SECRET_TIDE_10_NARRATION;
   if (tide === 1 && kind === 'open') lines.splice(1, 0, narrate(ORIGIN_OPENERS[ctx.originId]));
   if (tier >= 2 && kind === 'open') lines.push(say('the_ink', INK_INTERJECTIONS[act]));
   return {
@@ -276,15 +289,14 @@ export const FACTION_ENDING_THRESHOLD = 3;
 export const CHOIR_DREAD_THRESHOLD = 75;
 
 export const ENDING_REQUIREMENTS: Record<EndingId, (ctx: EndingContext) => boolean> = {
-  burn_the_ledger: (c) =>
-    c.flags.includes('page_1') && c.flags.includes('page_2') && c.flags.includes('page_3') && c.flags.includes('tagged_fish_burned'),
+  burn_the_ledger: (c) => isSecretRouteActive(c.flags),
   choog_choir: (c) =>
     c.flags.includes('choir_blessed') && (c.dread >= CHOIR_DREAD_THRESHOLD || c.factionStanding.choir >= FACTION_ENDING_THRESHOLD),
   new_harbormaster: (c) =>
     c.debtPrincipal <= 0 &&
     ((c.factionStanding.syndicate >= FACTION_ENDING_THRESHOLD && !c.flags.includes('vane_insulted')) ||
       (c.factionStanding.smugglers >= FACTION_ENDING_THRESHOLD && c.flags.includes('vane_insulted'))),
-  paid_in_full: (c) => c.debtPrincipal === 0 && !c.bloodLienActive && !c.saltMarks,
+  paid_in_full: (c) => c.debtPrincipal === 0 && !c.bloodLienActive,
 };
 
 export interface EndingResolution {
@@ -300,9 +312,22 @@ export function resolveEnding(ctx: EndingContext): EndingResolution {
   return { endingId, secret: endingId !== null && ENDINGS[endingId].secret, qualified };
 }
 
-export function getEndingBeat(endingId: EndingId): StoryBeat {
+/** New Harbormaster lines when Finch's crew takes the chair by force instead of the Syndicate handing it over. */
+export const SMUGGLER_COUP_LINES: StoryBeatLine[] = [
+  say('finch', 'Vane is locked in the bait shed. My crew insisted. Chair is yours.'),
+  narrate('Smugglers haul the Ledger up the pier. Nobody asked the Syndicate.'),
+  say('the_ink', 'A coup, then. Welcome, Harbormaster. Who do we collect from first?'),
+];
+
+export function getEndingBeat(endingId: EndingId, ctx?: Pick<EndingContext, 'flags' | 'factionStanding'>): StoryBeat {
   const def = ENDINGS[endingId];
-  return { id: `ending-${endingId}`, title: def.title, lines: def.lines.map((l) => ({ ...l })) };
+  const coup =
+    endingId === 'new_harbormaster' &&
+    !!ctx &&
+    ctx.flags.includes('vane_insulted') &&
+    ctx.factionStanding.smugglers >= FACTION_ENDING_THRESHOLD;
+  const lines = coup ? SMUGGLER_COUP_LINES : def.lines;
+  return { id: `ending-${endingId}`, title: def.title, lines: lines.map((l) => ({ ...l })) };
 }
 
 // ---------------------------------------------------------------------------
@@ -354,5 +379,6 @@ export function allCampaignLines(): StoryBeatLine[] {
   for (const o of Object.values(ORIGIN_OPENERS)) out.push(narrate(o));
   for (const i of Object.values(INK_INTERJECTIONS)) out.push(say('the_ink', i));
   for (const e of Object.values(ENDINGS)) out.push(...e.lines);
+  out.push(SECRET_TIDE_10_NARRATION, ...SMUGGLER_COUP_LINES);
   return out;
 }
