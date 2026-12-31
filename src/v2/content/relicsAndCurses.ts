@@ -158,7 +158,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     rarity: 'epic',
     price: 10,
     source: 'boss',
-    shortDesc: '+1 Retrigger depth and ×1.2 Mult on Echo casts',
+    shortDesc: '+1 Retrigger depth and ×1.2 Surge on Echo casts',
     rules: [
       {
         id: 'rel_echo_bell_passive',
@@ -215,7 +215,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     rarity: 'epic',
     price: 9,
     source: 'pact',
-    shortDesc: '×1.35 Mult while Dread is 30 or higher; +1 Pearl on Epic+ catches',
+    shortDesc: '×1.35 Surge while Dread is 30 or higher; +1 Pearl on Epic+ catches',
     rules: [
       {
         id: 'rel_pact_chalice_xmult',
@@ -265,7 +265,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     rarity: 'epic',
     price: 10,
     source: 'boss',
-    shortDesc: '×1.3 Mult on Phantom fish or Astral water; +4% sweet zone width',
+    shortDesc: '×1.3 Surge on Phantom fish or Astral water; +4% sweet zone width',
     rules: [
       {
         id: 'rel_ghost_compass_xmult',
@@ -315,7 +315,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     rarity: 'uncommon',
     price: 12,
     source: 'shop',
-    shortDesc: '+2 starting Chum each blind and +15 Score per Chum held',
+    shortDesc: '+2 starting Chum each stretch and +15 Score per Chum held',
     rules: [
       {
         id: 'rel_chum_engine_passive',
@@ -337,7 +337,7 @@ export const V2_RELIC_BY_ID: Record<RelicId, RelicDef> = {
     rarity: 'legendary',
     price: 12,
     source: 'pact',
-    shortDesc: '+1 Lure slot and ×1.5 Mult on Epic+ fish, but +20% Dread gain',
+    shortDesc: '+1 Lure slot and ×1.5 Surge on Epic+ fish, but +20% Dread gain',
     rules: [
       {
         id: 'rel_crown_of_barbs_passive',
@@ -408,7 +408,7 @@ export const V2_CURSE_BY_ID: Record<CurseId, CurseDef> = {
   },
   cur_blind_fog: {
     id: 'cur_blind_fog',
-    name: 'Blind Fog',
+    name: 'Sea Fog',
     severity: 'medium',
     shortDesc: 'Adds ghost flicker and trims 0.15s off reel telegraphs',
     rules: [
@@ -489,7 +489,7 @@ export const V2_CURSE_BY_ID: Record<CurseId, CurseDef> = {
     id: 'cur_sinking_heart',
     name: 'Sinking Heart',
     severity: 'severe',
-    shortDesc: '×0.85 Mult on Common/Uncommon fish and +2 Dread per catch',
+    shortDesc: '×0.85 Surge on Common/Uncommon fish and +2 Dread per catch',
     rules: [
       {
         id: 'cur_sinking_heart_mult',
@@ -546,7 +546,7 @@ export const V2_AMENDMENT_BY_ID: Record<AmendmentId, AmendmentDef> = {
   ink_in_veins: {
     id: 'ink_in_veins',
     name: 'Ink in the Veins',
-    shortDesc: 'Sign in ledger-ink: clears $24 debt and pays $10, but +25% Dread gain (+15 Dread). ×1.15 Mult at Dread 40+.',
+    shortDesc: 'Sign in ledger-ink: clears $24 debt and pays $10, but +25% Dread gain (+15 Dread). ×1.15 Surge at Dread 40+.',
     dreadCost: 15,
     debtRelief: 24,
     cashGain: 10,
@@ -584,7 +584,7 @@ export const V2_AMENDMENT_BY_ID: Record<AmendmentId, AmendmentDef> = {
   short_the_tide: {
     id: 'short_the_tide',
     name: 'Short the Tide',
-    shortDesc: 'Lose 1 Max Cast per blind to wipe $28 of debt and take $16 cash (+12 Dread).',
+    shortDesc: 'Lose 1 Max Cast per stretch to wipe $28 of debt and take $16 cash (+12 Dread).',
     dreadCost: 12,
     debtRelief: 28,
     cashGain: 16,
@@ -624,7 +624,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 3,
     scoreBonus: 12,
     multBonus: 1,
-    shortDesc: 'Shoreline fish: +12 Score, +1 Mult',
+    shortDesc: 'Shoreline fish: +12 Score, +1 Surge',
   },
   {
     id: 'ui_chart_reef',
@@ -634,7 +634,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 3,
     scoreBonus: 15,
     multBonus: 1,
-    shortDesc: 'Reef fish: +15 Score, +1 Mult',
+    shortDesc: 'Reef fish: +15 Score, +1 Surge',
   },
   {
     id: 'ui_chart_crustacean',
@@ -644,7 +644,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 3,
     scoreBonus: 15,
     multBonus: 1,
-    shortDesc: 'Crustaceans: +15 Score, +1 Mult',
+    shortDesc: 'Crustaceans: +15 Score, +1 Surge',
   },
   {
     id: 'ui_chart_deepwater',
@@ -654,7 +654,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 4,
     scoreBonus: 20,
     multBonus: 2,
-    shortDesc: 'Deepwater fish: +20 Score, +2 Mult',
+    shortDesc: 'Deepwater fish: +20 Score, +2 Surge',
   },
   {
     id: 'ui_chart_bog',
@@ -664,7 +664,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 3,
     scoreBonus: 8,
     multBonus: 2,
-    shortDesc: 'Bog fish: +8 Score, +2 Mult',
+    shortDesc: 'Bog fish: +8 Score, +2 Surge',
   },
   {
     id: 'ui_chart_leviathan',
@@ -674,7 +674,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 5,
     scoreBonus: 60,
     multBonus: 4,
-    shortDesc: 'Leviathans: +60 Score, +4 Mult',
+    shortDesc: 'Leviathans: +60 Score, +4 Surge',
   },
   {
     id: 'ui_chart_pelagic',
@@ -684,7 +684,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 4,
     scoreBonus: 18,
     multBonus: 2,
-    shortDesc: 'Pelagic fish: +18 Score, +2 Mult',
+    shortDesc: 'Pelagic fish: +18 Score, +2 Surge',
   },
   {
     id: 'ui_chart_phantom',
@@ -694,7 +694,7 @@ export const V2_TIDE_CHART_LIST: V2TideChartDef[] = [
     price: 4,
     scoreBonus: 24,
     multBonus: 2,
-    shortDesc: 'Phantom fish: +24 Score, +2 Mult',
+    shortDesc: 'Phantom fish: +24 Score, +2 Surge',
   },
 ];
 
@@ -880,7 +880,7 @@ export const V2_ORIGIN_BY_ID: Record<RodId, OriginDef> = {
     startingDebt: 100,
     startingDread: 5,
     originFlag: 'origin_broker',
-    perkDesc: "Starts with $12, 6 Lure slots, and Gambler's Dice (4 casts), plus high-stakes broker deals.",
+    perkDesc: "Starts with $12, 6 Lure slots, and Loaded Bone Dice (4 casts), plus high-stakes Syndicate broker deals.",
   },
 };
 

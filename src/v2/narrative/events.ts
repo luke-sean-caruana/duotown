@@ -242,28 +242,28 @@ export const V2_EVENT_LIST: V2EventDef[] = [
   },
   {
     id: 'old_mans_wager',
-    title: "Old Man's Wager",
+    title: "Old Man's Haul",
     kind: 'harbor',
     speakerNpc: 'marrow',
-    prompt: "Old Marrow flips a coin with two heads. 'Call it. Honest odds. Mostly.'",
+    prompt: "Old Marrow hefts a knotted haul-bag. 'Six bucks buys the catch inside. Ambergris, or rotted kelp.'",
     spriteId: 'gamblers_dice',
     minTide: 1,
     choices: [
       {
         id: 'bet',
-        label: 'Take the bet',
+        label: 'Buy the haul',
         costText: '$6',
-        riskText: '50% chance to win nothing',
-        rewardText: 'Win $15',
+        riskText: '50% chance of rotted kelp',
+        rewardText: '$15 ambergris haul',
         canAfford: cash(6),
         resolve: (_c, rng) =>
           rng() < 0.5
-            ? { summary: 'You won $15 on a $6 bet. Marrow checks the coin twice.', moneyDelta: 9 }
-            : { summary: 'You lost $6. The coin landed on its other head.', moneyDelta: -6 },
+            ? { summary: 'Ambergris! Worth $15 on the dock. Marrow checks the bag twice.', moneyDelta: 9 }
+            : { summary: 'Rotted kelp and mud. Six dollars gone. Marrow wheezes his apologies.', moneyDelta: -6 },
       },
       {
         id: 'short',
-        label: 'Bet against the tide',
+        label: 'Short the next tide',
         badge: 'DEBT',
         riskText: 'Signs an Amendment',
         rewardText: 'Amendment: Short the Tide',
@@ -274,7 +274,7 @@ export const V2_EVENT_LIST: V2EventDef[] = [
           grantAmendment: 'short_the_tide',
         }),
       },
-      leave('Walk away', 'You kept your money. Marrow kept his coin.'),
+      leave('Walk away', 'You kept your silver. Marrow dragged the net back inside.'),
     ],
   },
   {
@@ -468,9 +468,9 @@ export const V2_EVENT_LIST: V2EventDef[] = [
       },
       {
         id: 'capsule',
-        label: 'Ask for luck',
+        label: 'Ask for a capsule',
         costText: '$5',
-        rewardText: '1 free Gacha pull',
+        rewardText: '1 free Pearl Capsule',
         canAfford: cash(5),
         resolve: () => ({ summary: 'A capsule rolls out of its mouth. Do not ask how.', moneyDelta: -5, freeGachaPulls: 1 }),
       },

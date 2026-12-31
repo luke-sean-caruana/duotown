@@ -6,6 +6,7 @@ import { getHeatModifiers, HEAT_STEPS } from '../bosses/bosses';
 import { V2_ORIGIN_LIST } from '../content/registry';
 import type { HeatLevel, RodId } from '../types/ids';
 import type { V2MetaProfile } from '../types/state';
+import { toNauticalCopy } from './nauticalCopy';
 import { V2Sprite } from './V2Sprite';
 
 const HEAT_LEVELS: readonly HeatLevel[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -134,7 +135,7 @@ export function TitleScreenV2({
                 </div>
               </div>
 
-              <div className="v2-origin-perk">{origin.perkDesc}</div>
+              <div className="v2-origin-perk">{toNauticalCopy(origin.perkDesc)}</div>
               <div className="v2-origin-story">{origin.backstory}</div>
             </button>
           );
@@ -160,7 +161,9 @@ export function TitleScreenV2({
                     title={
                       lvl === 0
                         ? 'Standard voyage (no Heat modifiers)'
-                        : `Heat ${lvl} (${HEAT_STEPS[lvl - 1].name}): ${HEAT_STEPS[lvl - 1].desc}`
+                        : toNauticalCopy(
+                            `Heat ${lvl} (${HEAT_STEPS[lvl - 1].name}): ${HEAT_STEPS[lvl - 1].desc}`,
+                          )
                     }
                   >
                     {lvl}
@@ -171,11 +174,15 @@ export function TitleScreenV2({
           </div>
           <div
             className="v2-heat-desc"
-            title={activeHeatStep?.desc ?? 'Standard targets and 100 line durability.'}
+            title={toNauticalCopy(
+              activeHeatStep?.desc ?? 'Standard targets and 100 line durability.',
+            )}
           >
             {selectedHeat === 0
               ? 'Standard voyage: 100% targets, 100 Line, baseline debt.'
-              : `${activeHeatStep?.name}: ${activeHeatStep?.desc} (Targets ×${heatMods.targetScoreMult.toFixed(2)}, Max Line ${heatMods.maxLineDurability})`}
+              : toNauticalCopy(
+                  `${activeHeatStep?.name}: ${activeHeatStep?.desc} (Targets ×${heatMods.targetScoreMult.toFixed(2)}, Max Line ${heatMods.maxLineDurability})`,
+                )}
           </div>
         </div>
 
@@ -185,7 +192,9 @@ export function TitleScreenV2({
             className="v2-btn"
             onClick={handleClickDaily}
             data-testid="btn-daily-challenge"
-            title={`${daily.title}: ${daily.ruleDesc} (${formatSeedCode(daily.seed)})`}
+            title={toNauticalCopy(
+              `${daily.title}: ${daily.ruleDesc} (${formatSeedCode(daily.seed)})`,
+            )}
           >
             Daily: {daily.title} ({formatSeedCode(daily.seed)})
           </button>

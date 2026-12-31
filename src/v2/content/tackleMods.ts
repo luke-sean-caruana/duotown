@@ -35,7 +35,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'hook',
     rarity: 'uncommon',
     price: 5,
-    shortDesc: '+5 Mult; +20 Score on Schooling fish',
+    shortDesc: '+5 Surge; +20 Score on Schooling fish',
     rules: [
       {
         id: 'hook_treble_mult',
@@ -117,7 +117,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'hook',
     rarity: 'epic',
     price: 8,
-    shortDesc: 'Grants Spectral trait; ×1.2 Mult on Phantom or Spectral fish',
+    shortDesc: 'Grants Spectral trait; ×1.2 Surge on Phantom or Spectral fish',
     rules: [
       {
         id: 'hook_spectral_trait',
@@ -145,7 +145,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'hook',
     rarity: 'epic',
     price: 9,
-    shortDesc: '×1.25 Mult on Apex fish or >=20 kg catches; +15% pump gain',
+    shortDesc: '×1.25 Surge on Apex fish or >=20 kg catches; +15% pump gain',
     rules: [
       {
         id: 'hook_harpoon_xmult',
@@ -174,7 +174,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     rarity: 'rare',
     price: 6,
     isCursed: true,
-    shortDesc: '×1.35 Mult on all catches, but +3 Dread per catch',
+    shortDesc: '×1.35 Surge on all catches, but +3 Dread per catch',
     rules: [
       {
         id: 'hook_cursed_claw_xmult',
@@ -257,7 +257,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'sinker',
     rarity: 'rare',
     price: 6,
-    shortDesc: '+6 Mult on Deepwater fish; +0.15s telegraph window',
+    shortDesc: '+6 Surge on Deepwater fish; +0.15s telegraph window',
     rules: [
       {
         id: 'sink_bell_mult',
@@ -394,7 +394,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'coating',
     rarity: 'uncommon',
     price: 5,
-    shortDesc: '+20% Rare+ luck and +3 Mult',
+    shortDesc: '+20% Rare+ luck and +3 Surge',
     rules: [
       {
         id: 'coat_scent_oil_passive',
@@ -416,7 +416,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'coating',
     rarity: 'rare',
     price: 6,
-    shortDesc: 'Grants Electric trait and +7 Mult on Electric fish',
+    shortDesc: 'Grants Electric trait and +7 Surge on Electric fish',
     rules: [
       {
         id: 'coat_electric_trait',
@@ -482,7 +482,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'coating',
     rarity: 'epic',
     price: 9,
-    shortDesc: '×1.25 Mult on Foil, Holo and Polychrome fish',
+    shortDesc: '×1.25 Surge on Foil, Holo and Polychrome fish',
     rules: [
       {
         id: 'coat_prismatic_xmult',
@@ -498,7 +498,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     kind: 'coating',
     rarity: 'rare',
     price: 7,
-    shortDesc: '-2 Dread per catch and +6 Mult on Phantom fish',
+    shortDesc: '-2 Dread per catch and +6 Surge on Phantom fish',
     rules: [
       {
         id: 'coat_soul_ash_dread',
@@ -521,7 +521,7 @@ export const V2_TACKLE_MOD_BY_ID: Record<TackleModId, TackleModDef> = {
     rarity: 'epic',
     price: 7,
     isCursed: true,
-    shortDesc: '×1.3 Mult on Rare+ fish, but +15% line wear and +3 Dread per catch',
+    shortDesc: '×1.3 Surge on Rare+ fish, but +15% line wear and +3 Dread per catch',
     rules: [
       {
         id: 'coat_ichor_xmult',

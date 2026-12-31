@@ -2,9 +2,11 @@ import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react
 import type { PondFishEntity } from '../../types/game';
 import type { ChampionId } from '../art/fishMatrices';
 import { renderPondV2, type PondV2Fish, type PondV2RenderState } from '../art/pondV2Renderer';
+import { V2_BOSS_BY_ID } from '../bosses/bosses';
 import type { ActId, DreadTier, V2FishId, V2LocationId } from '../types/ids';
 import type { BossFightState, FishingStage } from '../types/state';
 import type { V2ReelLiveState } from '../types/ui';
+import { getBossArchetype } from './nauticalCopy';
 
 export interface PondCanvasV2Props {
   act: ActId;
@@ -22,6 +24,8 @@ export interface PondCanvasV2Props {
     headSweetSpot: boolean,
     targetedSpeciesId?: V2FishId,
   ) => void;
+  onClickJig?: () => void;
+  onClickHookBite?: () => void;
   onPointerDepthY?: (y: number | null) => void;
   onReelPumpDown?: () => void;
   onReelPumpUp?: () => void;
@@ -43,6 +47,8 @@ export function PondCanvasV2({
   bossFight,
   canCast,
   onClickCast,
+  onClickJig,
+  onClickHookBite,
   onPointerDepthY,
   onReelPumpDown,
   onReelPumpUp,
@@ -50,6 +56,10 @@ export function PondCanvasV2({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverRef = useRef<{ x: number; y: number } | null>(null);
+  const castSplashRef = useRef<{ prevStage: FishingStage['kind']; atSec: number | null }>({
+    prevStage: fishingStage.kind,
+    atSec: null,
+  });
   const bossArrivalRef = useRef<{ key: string | null; arrivedAtSec: number | null }>({
     key: null,
     arrivedAtSec: null,
@@ -185,6 +195,42 @@ export function PondCanvasV2({
         );
         const reducedMotion = reducedMotionRef.current;
 
+        // Track cast splash timestamp on idle -> casting/waiting transitions
+        if (stage.kind !== castSplashRef.current.prevStage) {
+          if (
+            (stage.kind === 'casting' || stage.kind === 'waiting') &&
+            castSplashRef.current.prevStage === 'idle'
+          ) {
+            castSplashRef.current.atSec = t;
+          } else if (stage.kind === 'idle') {
+            castSplashRef.current.atSec = null;
+          }
+          castSplashRef.current.prevStage = stage.kind;
+        }
+
+        // Track hover position & snout sweet-spot lock during idle
+        let hoverPos: { x: number; y: number } | null = null;
+        let hoverSnoutLock = false;
+        if (stage.kind === 'idle' && cur.canCast && hoverRef.current) {
+          const hxNorm = hoverRef.current.x;
+          const hyNorm = clamp(hoverRef.current.y, SURFACE_RATIO + 0.04, 0.92);
+          hoverPos = { x: hxNorm, y: hyNorm };
+          let bestDist = Infinity;
+          for (const f of cur.pondFish) {
+            const dist = Math.hypot(hxNorm - f.x, hyNorm - f.y);
+            if (dist < 0.12 && dist < bestDist) {
+              bestDist = dist;
+              const headX = f.x + f.dir * 0.055;
+              hoverSnoutLock = Math.hypot(hxNorm - headX, hyNorm - f.y) < 0.06;
+            }
+          }
+        }
+
+        const bossArchetype = cur.bossFight ? getBossArchetype(cur.bossFight.bossId) : undefined;
+        const bossBadgeColor = cur.bossFight
+          ? V2_BOSS_BY_ID[cur.bossFight.bossId]?.badgeColor
+          : undefined;
+
         const renderState: PondV2RenderState = {
           act: cur.act,
           locationId: cur.locationId,
@@ -200,6 +246,15 @@ export function PondCanvasV2({
           bossArrivedAtSec: bossArrivalRef.current.arrivedAtSec,
           bossPhaseIndex: cur.bossFight?.currentPhaseIndex,
           bossArmorRemaining: cur.bossFight?.armorPlatesRemaining,
+          bossArchetype,
+          bossRuleId: cur.bossFight?.bossId ?? null,
+          bossMiniId: cur.bossFight?.miniBossId ?? null,
+          bossBadgeColor,
+          bossDecreeFamily: cur.bossFight?.currentDecreeFamily ?? null,
+          hoverPos,
+          hoverSnoutLock,
+          castSplashAtSec: castSplashRef.current.atSec,
+          biteActive: stage.kind === 'bite',
           reducedMotion,
         };
 
@@ -255,16 +310,21 @@ export function PondCanvasV2({
           ctx.restore();
         }
 
-        // Idle cast reticle
-        if (stage.kind === 'idle' && cur.canCast && hoverRef.current) {
-          const hx = Math.round(hoverRef.current.x * w);
-          const hy = Math.round(Math.max(surfaceY + 4, hoverRef.current.y * h));
+        // Idle cast reticle (lights up teal with +20 snout lock)
+        if (stage.kind === 'idle' && cur.canCast && hoverPos) {
+          const hx = Math.round(hoverPos.x * w);
+          const hy = Math.round(Math.max(surfaceY + 4, hoverPos.y * h));
           ctx.save();
-          ctx.fillStyle = '#f0b824';
-          ctx.fillRect(hx - 6, hy, 4, 1);
-          ctx.fillRect(hx + 3, hy, 4, 1);
-          ctx.fillRect(hx, hy - 6, 1, 4);
-          ctx.fillRect(hx, hy + 3, 1, 4);
+          ctx.fillStyle = hoverSnoutLock ? '#7ef9e8' : '#f0b824';
+          ctx.fillRect(hx - 7, hy, 4, 1);
+          ctx.fillRect(hx + 4, hy, 4, 1);
+          ctx.fillRect(hx, hy - 7, 1, 4);
+          ctx.fillRect(hx, hy + 4, 1, 4);
+          if (hoverSnoutLock) {
+            ctx.strokeStyle = '#7ef9e8';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(hx - 5, hy - 5, 11, 11);
+          }
           ctx.restore();
         }
       }
@@ -307,7 +367,7 @@ export function PondCanvasV2({
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
 
-    // LMB click on pond during reeling triggers Pump (matching Hotkeys menu)
+    // LMB click/hold on pond during reeling triggers Pump (and Hold-to-Pump when enabled)
     if (fishingStage.kind === 'reeling') {
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -315,6 +375,20 @@ export function PondCanvasV2({
         // Ignore capture errors on synthetic events
       }
       onReelPumpDown?.();
+      return;
+    }
+
+    // LMB click on pond during waiting jigs the ripple
+    if (fishingStage.kind === 'waiting') {
+      e.preventDefault();
+      onClickJig?.();
+      return;
+    }
+
+    // LMB click on pond during bite sets the hook immediately
+    if (fishingStage.kind === 'bite') {
+      e.preventDefault();
+      onClickHookBite?.();
       return;
     }
 
@@ -346,22 +420,26 @@ export function PondCanvasV2({
   };
 
   const handlePointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (e.button === 0 && fishingStage.kind === 'reeling') {
+    if (e.button === 0) {
       onReelPumpUp?.();
     }
   };
 
   const handlePointerCancel = () => {
-    if (fishingStage.kind === 'reeling') {
-      onReelPumpUp?.();
-    }
+    onReelPumpUp?.();
   };
+
+  const isClickablePond =
+    (canCast && fishingStage.kind === 'idle') ||
+    fishingStage.kind === 'waiting' ||
+    fishingStage.kind === 'bite' ||
+    fishingStage.kind === 'reeling';
 
   return (
     <div ref={wrapRef} className="v2-pond-wrap" data-testid="v2-pond-canvas-wrap">
       <canvas
         ref={canvasRef}
-        className={`v2-pond-canvas ${canCast && fishingStage.kind === 'idle' ? 'castable' : ''}`}
+        className={`v2-pond-canvas ${canCast && fishingStage.kind === 'idle' ? 'castable' : isClickablePond ? 'interactive' : ''}`}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onPointerDown={handlePointerDown}

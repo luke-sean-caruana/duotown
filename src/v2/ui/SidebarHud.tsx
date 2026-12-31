@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { ROD_BY_ID } from '../../data/catalog';
 import { HAT_BY_ID, RELIC_ROD_BY_ID } from '../../expansion/bossUnlocks';
 import {
@@ -7,6 +8,7 @@ import {
 import { ACTS, actForTide } from '../narrative/campaign';
 import { DREAD_TIER_NAMES } from '../narrative/npcs';
 import type { V2Phase, V2RunState } from '../types/state';
+import { toNauticalCopy } from './nauticalCopy';
 import { V2Sprite } from './V2Sprite';
 
 export interface SidebarHudProps {
@@ -57,6 +59,140 @@ export function SidebarHud({
   const filledDreadPips = Math.max(0, Math.min(5, Math.ceil(run.narrative.dread / 20)));
   const lineRatio = run.line.maxDurability > 0 ? run.line.durability / run.line.maxDurability : 1;
 
+  // Reactive animation triggers on score/surge/line/dread changes
+  const prevStatsRef = useRef({
+    roundScore: run.roundScore,
+    displayScore,
+    displayMult,
+    lineDurability: run.line.durability,
+    dread: run.narrative.dread,
+  });
+  const [pulse, setPulse] = useState<{
+    haulSeq: number;
+    haulActive: boolean;
+    baseSeq: number;
+    baseActive: boolean;
+    surgeSeq: number;
+    surgeActive: boolean;
+    lineSeq: number;
+    lineDir: 'none' | 'drop' | 'heal';
+    dreadSeq: number;
+    dreadActive: boolean;
+  }>({
+    haulSeq: 0,
+    haulActive: false,
+    baseSeq: 0,
+    baseActive: false,
+    surgeSeq: 0,
+    surgeActive: false,
+    lineSeq: 0,
+    lineDir: 'none',
+    dreadSeq: 0,
+    dreadActive: false,
+  });
+  const timersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    return () => {
+      for (const id of Object.values(timersRef.current)) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevStatsRef.current;
+    const haulChanged = run.roundScore > prev.roundScore;
+    const baseChanged = displayScore !== prev.displayScore && displayScore > 0;
+    const surgeChanged = displayMult !== prev.displayMult;
+    const lineDiff = run.line.durability - prev.lineDurability;
+    const lineChanged = Math.abs(lineDiff) >= 0.5;
+    const dreadChanged = run.narrative.dread !== prev.dread;
+
+    prevStatsRef.current = {
+      roundScore: run.roundScore,
+      displayScore,
+      displayMult,
+      lineDurability: run.line.durability,
+      dread: run.narrative.dread,
+    };
+
+    if (!haulChanged && !baseChanged && !surgeChanged && !lineChanged && !dreadChanged) return;
+
+    setPulse((cur) => ({
+      haulSeq: haulChanged ? cur.haulSeq + 1 : cur.haulSeq,
+      haulActive: haulChanged ? true : cur.haulActive,
+      baseSeq: baseChanged ? cur.baseSeq + 1 : cur.baseSeq,
+      baseActive: baseChanged ? true : cur.baseActive,
+      surgeSeq: surgeChanged ? cur.surgeSeq + 1 : cur.surgeSeq,
+      surgeActive: surgeChanged ? true : cur.surgeActive,
+      lineSeq: lineChanged ? cur.lineSeq + 1 : cur.lineSeq,
+      lineDir: lineChanged ? (lineDiff < 0 ? 'drop' : 'heal') : cur.lineDir,
+      dreadSeq: dreadChanged ? cur.dreadSeq + 1 : cur.dreadSeq,
+      dreadActive: dreadChanged ? true : cur.dreadActive,
+    }));
+
+    const scheduleClear = (key: string, updater: () => void) => {
+      if (timersRef.current[key]) window.clearTimeout(timersRef.current[key]);
+      timersRef.current[key] = window.setTimeout(() => {
+        delete timersRef.current[key];
+        updater();
+      }, 340);
+    };
+
+    if (haulChanged) {
+      scheduleClear('haul', () => setPulse((c) => ({ ...c, haulActive: false })));
+    }
+    if (baseChanged) {
+      scheduleClear('base', () => setPulse((c) => ({ ...c, baseActive: false })));
+    }
+    if (surgeChanged) {
+      scheduleClear('surge', () => setPulse((c) => ({ ...c, surgeActive: false })));
+    }
+    if (lineChanged) {
+      scheduleClear('line', () => setPulse((c) => ({ ...c, lineDir: 'none' })));
+    }
+    if (dreadChanged) {
+      scheduleClear('dread', () => setPulse((c) => ({ ...c, dreadActive: false })));
+    }
+  }, [run.roundScore, displayScore, displayMult, run.line.durability, run.narrative.dread]);
+
+  const haulBarAnim = pulse.haulActive
+    ? pulse.haulSeq % 2 === 0
+      ? 'v2-bar-flash-a'
+      : 'v2-bar-flash-b'
+    : '';
+  const haulTextAnim = pulse.haulActive
+    ? pulse.haulSeq % 2 === 0
+      ? 'v2-chip-pop-a'
+      : 'v2-chip-pop-b'
+    : '';
+  const baseChipAnim = pulse.baseActive
+    ? pulse.baseSeq % 2 === 0
+      ? 'v2-chip-pop-a'
+      : 'v2-chip-pop-b'
+    : '';
+  const surgeChipAnim = pulse.surgeActive
+    ? pulse.surgeSeq % 2 === 0
+      ? 'v2-chip-pop-a'
+      : 'v2-chip-pop-b'
+    : '';
+  const lineAnim =
+    pulse.lineDir === 'drop'
+      ? pulse.lineSeq % 2 === 0
+        ? 'v2-line-drop-a'
+        : 'v2-line-drop-b'
+      : pulse.lineDir === 'heal'
+        ? pulse.lineSeq % 2 === 0
+          ? 'v2-line-heal-a'
+          : 'v2-line-heal-b'
+        : '';
+  const dreadAnim = pulse.dreadActive
+    ? pulse.dreadSeq % 2 === 0
+      ? 'v2-chip-pop-a'
+      : 'v2-chip-pop-b'
+    : '';
+
   return (
     <aside className="v2-panel v2-sidebar" aria-label="Run status" data-testid="v2-sidebar-hud">
       {/* 1. Tide & Water Header */}
@@ -77,7 +213,7 @@ export function SidebarHud({
         </div>
       </div>
 
-      {/* 2. Single Quota Progress Row (Charting status when on Sea Chart / no active target) */}
+      {/* 2. Single Haul Goal Progress Row (Charting status when on Sea Chart / no active target) */}
       {phaseKind === 'chart' || run.targetScore <= 0 ? (
         <div className="v2-well v2-progress-row">
           <div className="v2-progress-meta">
@@ -94,8 +230,8 @@ export function SidebarHud({
       ) : (
         <div className="v2-well v2-progress-row">
           <div className="v2-progress-meta">
-            <span className="v2-dim">Quota</span>
-            <span className="v2-display" style={{ fontSize: '1rem' }}>
+            <span className="v2-dim">Haul Goal</span>
+            <span className={`v2-display ${haulTextAnim}`} style={{ fontSize: '1rem' }}>
               {formatCompact(run.roundScore)} / {formatCompact(run.targetScore)}
             </span>
           </div>
@@ -106,25 +242,32 @@ export function SidebarHud({
             aria-valuemin={0}
             aria-valuemax={100}
           >
-            <div className="v2-bar-fill" style={{ width: `${progressPct}%` }} />
+            <div
+              className={`v2-bar-fill ${haulBarAnim}`}
+              style={{ width: `${progressPct}%` }}
+            />
           </div>
         </div>
       )}
 
-      {/* 3. Balatro Score x Mult Readout */}
-      <div className="v2-score-mult" aria-label="Catch score multiplier">
-        <div className="v2-chip v2-chip-score" title="Score">
-          {formatCompact(displayScore)}
+      {/* 3. Nautical Base x Surge Readout */}
+      <div className="v2-score-mult" aria-label="Catch Base times Surge">
+        <div className={`v2-chip v2-chip-score ${baseChipAnim}`} title="Base Haul Points">
+          <span className="v2-chip-label">Base</span>
+          <span className="v2-chip-value">{formatCompact(displayScore)}</span>
         </div>
         <span className="v2-chip-x">×</span>
-        <div className="v2-chip v2-chip-mult" title="Multiplier">
-          {Number.isInteger(displayMult) ? displayMult : displayMult.toFixed(1)}
+        <div className={`v2-chip v2-chip-mult ${surgeChipAnim}`} title="Surge Multiplier">
+          <span className="v2-chip-label">Surge</span>
+          <span className="v2-chip-value">
+            {Number.isInteger(displayMult) ? displayMult : displayMult.toFixed(1)}
+          </span>
         </div>
       </div>
 
       {/* 4. 2x2 Resources Grid */}
       <div className="v2-res-grid">
-        <div className="v2-res-cell" title="Remaining casts in this blind">
+        <div className="v2-res-cell" title="Remaining casts in these waters">
           <span className="v2-res-label">Casts</span>
           <span className={`v2-res-val ${run.castsRemaining <= 1 ? 'v2-crimson' : ''}`}>
             {run.castsRemaining} / {run.maxCasts}
@@ -132,7 +275,7 @@ export function SidebarHud({
         </div>
 
         <div
-          className="v2-res-cell"
+          className={`v2-res-cell ${lineAnim}`}
           title={
             run.line.temperedBuffer > 0
               ? `Line durability (+${run.line.temperedBuffer} tempered shield)`
@@ -185,7 +328,10 @@ export function SidebarHud({
           <div className="v2-res-label">
             Dread {run.narrative.dreadTier > 0 ? DREAD_TIER_NAMES[run.narrative.dreadTier] : ''}
           </div>
-          <div className="v2-dread-pips" aria-label={`Dread ${run.narrative.dread} of 100`}>
+          <div
+            className={`v2-dread-pips ${dreadAnim}`}
+            aria-label={`Dread ${run.narrative.dread} of 100`}
+          >
             {[0, 1, 2, 3, 4].map((pip) => (
               <span
                 key={pip}
@@ -198,13 +344,20 @@ export function SidebarHud({
 
       {/* 6. Equipped Rod & Hat */}
       <div className="v2-well v2-gear-row">
-        <div className="v2-gear-item" title={relicRod ? relicRod.shortDesc : rod.shortDesc}>
-          <V2Sprite id={relicRod ? relicRod.id : rod.spriteId} size={22} />
+        <div
+          className="v2-gear-item"
+          title={toNauticalCopy(relicRod ? relicRod.shortDesc : rod.shortDesc)}
+        >
+          <V2Sprite id={relicRod ? relicRod.id : rod.spriteId} size={28} />
           <span className="v2-gear-name">{relicRod ? relicRod.name : rod.name}</span>
         </div>
         {hat && (
           <div className="v2-gear-item">
-            <V2Sprite id={hat.id} size={20} title={`${hat.name}: ${hat.upside}`} />
+            <V2Sprite
+              id={hat.id}
+              size={28}
+              title={toNauticalCopy(`${hat.name}: ${hat.upside}`)}
+            />
           </div>
         )}
       </div>
@@ -216,11 +369,11 @@ export function SidebarHud({
           <span className="v2-muted">{run.livewell.length}</span>
         </div>
         <div className="v2-livewell-sprites" aria-label={`Livewell catches: ${run.livewell.length}`}>
-          {run.livewell.slice(-8).map((fish) => (
+          {run.livewell.slice(-7).map((fish) => (
             <V2Sprite
               key={fish.uid}
               id={fish.speciesId}
-              size={22}
+              size={28}
               edition={fish.edition}
               title={`${fish.name} (${fish.weightKg.toFixed(1)} kg, ${fish.scoreValue.toLocaleString()} pts)`}
             />

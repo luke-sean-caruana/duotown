@@ -3,6 +3,7 @@ import { V2_ORIGIN_BY_ID } from '../../content/relicsAndCurses';
 import type { DreadTier, FactionId, HatId, NpcId, RodId, StoryFlag, V2EventId } from '../../types/ids';
 import type { LastRunSummary, NarrativeRunState, V2RunState } from '../../types/state';
 import {
+  BOSS_ARCHETYPES,
   BOSS_NAMES,
   collectBarks,
   debtBandFor,
@@ -12,6 +13,7 @@ import {
   getNpcBark,
   HAT_BARKS,
   hashText,
+  isRivalBoss,
   MEMORY_BARKS,
   mutateByDread,
   NPC_IDS,
@@ -60,6 +62,7 @@ import {
   createLogEntry,
   displayLogEntry,
   ENTRY_ZERO_ID,
+  EVENT_MARGINALIA,
   LOG_TEMPLATES,
   markLogRead,
   MAX_EVENT_LOG_WORDS,
@@ -219,8 +222,13 @@ describe('NPC cast', () => {
     }
   });
 
-  it('names every boss rule', () => {
+  it('names and classifies every boss rule as rival or abyssal beast', () => {
     expect(Object.keys(BOSS_NAMES)).toHaveLength(11);
+    expect(Object.keys(BOSS_ARCHETYPES)).toHaveLength(11);
+    expect(isRivalBoss('snag')).toBe(true);
+    expect(isRivalBoss('ledger_audit')).toBe(true);
+    expect(isRivalBoss('kraken_tax')).toBe(false);
+    expect(isRivalBoss('abyssal_angler')).toBe(false);
   });
 });
 
@@ -867,6 +875,23 @@ describe("Captain's Log entries", () => {
     expect(displayLogEntry(marked, 0).marginalia).toBe(marked.marginalia);
   });
 
+  it('distinguishes rival fishermen from abyssal sea monsters in boss logs', () => {
+    const rival = createLogEntry(base({ trigger: 'boss_defeated', bossId: 'undertow', dread: 70 }), 0);
+    expect(rival.clearText).toContain('Outfished Riptide Rita');
+    expect(rival.dreadText).toContain('They grinned');
+    expect(rival.marginalia).toBe('They let you win. Ask why.');
+
+    const beast = createLogEntry(base({ trigger: 'boss_defeated', bossId: 'leviathan', dread: 70 }), 1);
+    expect(beast.clearText).toContain('Drove back the Choog Sovereign');
+    expect(beast.dreadText).toContain('rose smiling from the deep');
+    expect(beast.marginalia).toBe('It let you win. Ask why.');
+
+    const rivalFled = createLogEntry(base({ trigger: 'limp_home', bossId: 'snag', dread: 70 }), 2);
+    expect(rivalFled.dreadText).toContain('Their lantern trailed');
+    const beastFled = createLogEntry(base({ trigger: 'limp_home', bossId: 'abyssal_angler', dread: 70 }), 3);
+    expect(beastFled.dreadText).toContain('It followed my wake');
+  });
+
   it('every template stays within the word budget', () => {
     const triggers = Object.keys(LOG_TEMPLATES) as LogTrigger[];
     for (const trigger of triggers) {
@@ -949,5 +974,70 @@ describe('Word budgets', () => {
 
   it(`every whisper is <= ${MAX_WHISPER_WORDS} words`, () => {
     for (const tier of TIERS) for (const w of WHISPER_LINES[tier]) expect(wordCount(w), w).toBeLessThanOrEqual(MAX_WHISPER_WORDS);
+  });
+
+  it('keeps narrative prose free of poker and gambling jargon', () => {
+    const forbidden = /\b(blind|blinds|chips|mult|ante|antes|bet|bets|poker|gambler|gamblers|wager|odds|joker|casino|spin-to-win|gacha|jackpot|bluff|blackjack)\b/i;
+    const prose: string[] = [
+      ...Object.values(ACTS).flatMap((a) => [a.title, a.logline]),
+      ...allCampaignLines().map((l) => l.text),
+      ...Object.values(ENDINGS).flatMap((e) => [e.title, e.epitaph, e.hint]),
+      ...TIERS.flatMap((t) => WHISPER_LINES[t]),
+      ...NPC_IDS.flatMap((id) => [
+        NPCS[id].name,
+        NPCS[id].title,
+        NPCS[id].voice,
+        ...Object.values(ORIGIN_BARKS[id]),
+        ...Object.values(HAT_BARKS[id]).filter((s): s is string => typeof s === 'string'),
+        ...Object.values(DREAD_BARKS[id]),
+        ...Object.values(DEBT_BARKS[id]),
+        ...Object.values(MEMORY_BARKS[id]),
+      ]),
+      ...V2_EVENT_LIST.flatMap((e) => [
+        e.title,
+        e.prompt,
+        ...e.choices.flatMap((c) => [c.label, c.costText ?? '', c.riskText ?? '', c.rewardText]),
+      ]),
+      ...Object.values(EVENT_MARGINALIA).filter((s): s is string => typeof s === 'string'),
+      ...allOutcomes().map((o) => o.outcome.summary),
+    ];
+    for (const trigger of Object.keys(LOG_TEMPLATES) as LogTrigger[]) {
+      if (trigger === 'event') continue;
+      const entry = createLogEntry(
+        {
+          trigger,
+          tide: 5,
+          dread: 80,
+          originId: 'bamboo',
+          bossId: 'abyssal_angler',
+          amendmentId: 'short_the_tide',
+          endingId: 'paid_in_full',
+          amount: 20,
+          pageNumber: 1,
+        },
+        0,
+      );
+      prose.push(entry.clearText, entry.dreadText, entry.marginalia ?? '');
+    }
+    for (const lr of [
+      null,
+      { endedAtTide: 10, won: true, endingId: 'paid_in_full' as const, rodId: 'bamboo' as const },
+      { endedAtTide: 6, won: false, killerBossId: 'snag' as const, rodId: 'bamboo' as const },
+      { endedAtTide: 3, won: false, reason: 'quota_shortfall', rodId: 'bamboo' as const },
+    ]) {
+      const e0 = buildEntryZero(lr, 'high_roller');
+      prose.push(e0.clearText, e0.dreadText, e0.marginalia ?? '');
+    }
+    for (const bossId of Object.keys(BOSS_NAMES) as Array<keyof typeof BOSS_NAMES>) {
+      for (const trigger of ['boss_defeated', 'limp_home'] as const) {
+        const entry = createLogEntry({ trigger, tide: 5, dread: 80, originId: 'bamboo', bossId }, 0);
+        prose.push(entry.clearText, entry.dreadText, entry.marginalia ?? '');
+        expect(wordCount(entry.clearText), entry.clearText).toBeLessThanOrEqual(MAX_LOG_WORDS);
+        expect(wordCount(entry.dreadText), entry.dreadText).toBeLessThanOrEqual(MAX_LOG_WORDS);
+      }
+    }
+    for (const line of prose) {
+      expect(line, `Found forbidden poker/gambling term in: "${line}"`).not.toMatch(forbidden);
+    }
   });
 });

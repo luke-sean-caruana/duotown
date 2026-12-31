@@ -116,7 +116,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 4,
     sellValue: 2,
     category: 'mult',
-    shortDesc: '+4 Mult',
+    shortDesc: '+4 Surge',
     maxSockets: 2,
     rules: [
       {
@@ -134,7 +134,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'mult',
-    shortDesc: '+8 Mult if the catch triggers a Livewell Combo',
+    shortDesc: '+8 Surge if the catch triggers a Livewell Combo',
     maxSockets: 2,
     rules: [
       {
@@ -152,7 +152,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 5,
     sellValue: 2,
     category: 'mult',
-    shortDesc: '+14 Mult on your final cast',
+    shortDesc: '+14 Surge on your final cast',
     maxSockets: 2,
     rules: [
       {
@@ -170,7 +170,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 5,
     sellValue: 2,
     category: 'mult',
-    shortDesc: '+10 Mult on Bog fish',
+    shortDesc: '+10 Surge on Bog fish',
     maxSockets: 2,
     rules: [
       {
@@ -188,7 +188,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 7,
     sellValue: 3,
     category: 'mult',
-    shortDesc: '+2 Mult per sweet-zone streak (max +16)',
+    shortDesc: '+2 Surge per sweet-zone streak (max +16)',
     maxSockets: 2,
     rules: [
       {
@@ -207,7 +207,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 9,
     sellValue: 4,
     category: 'scaling',
-    shortDesc: 'Gains ×0.05 Mult for every Rare+ fish caught (max ×2.75)',
+    shortDesc: 'Gains ×0.05 Surge for every Rare+ fish caught (max ×2.75)',
     maxSockets: 3,
     maxScalable: true,
     rules: [
@@ -232,7 +232,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 8,
     sellValue: 4,
     category: 'scaling',
-    shortDesc: 'Gains ×0.08 Mult for every species weight record this run (max ×2.60)',
+    shortDesc: 'Gains ×0.08 Surge for every species weight record this run (max ×2.60)',
     maxSockets: 2,
     maxScalable: true,
     rules: [
@@ -257,7 +257,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 12,
     sellValue: 6,
     category: 'xmult',
-    shortDesc: '×1.5 Mult. Retriggers Epic, Legendary and Mythic fish',
+    shortDesc: '×1.5 Surge. Retriggers Epic, Legendary and Mythic fish',
     maxSockets: 3,
     rules: [
       {
@@ -282,7 +282,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 9,
     sellValue: 4,
     category: 'xmult',
-    shortDesc: '×0.2 more Mult for each fish in your Aquarium (max ×2.6)',
+    shortDesc: '×0.2 more Surge for each fish in your Aquarium (max ×2.6)',
     maxSockets: 3,
     rules: [
       {
@@ -300,7 +300,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 7,
     sellValue: 3,
     category: 'xmult',
-    shortDesc: '×1.5 Mult on Foil, Holo and Polychrome fish',
+    shortDesc: '×1.5 Surge on Foil, Holo and Polychrome fish',
     maxSockets: 2,
     rules: [
       {
@@ -318,7 +318,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 10,
     sellValue: 5,
     category: 'xmult',
-    shortDesc: 'Retriggers your first Lure. ×1.25 Mult on Echo casts',
+    shortDesc: 'Retriggers your first Lure. ×1.25 Surge on Echo casts',
     maxSockets: 3,
     rules: [
       {
@@ -398,7 +398,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'economy',
-    shortDesc: '+1 Chum each blind. Catches pay $1 per Chum left (max $3)',
+    shortDesc: '+1 Chum each stretch. Catches pay $1 per Chum left (max $3)',
     maxSockets: 2,
     rules: [
       {
@@ -478,12 +478,12 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
 
   gamblers_dice: {
     id: 'gamblers_dice',
-    name: "Gambler's Dice",
+    name: "Loaded Bone Dice",
     rarity: 'rare',
     price: 7,
     sellValue: 3,
     category: 'xmult',
-    shortDesc: '1 in 3 chance of ×3 Mult, otherwise +20 Score',
+    shortDesc: '1 in 3 chance of ×3 Surge, otherwise +20 Score',
     maxSockets: 2,
     rules: [
       {
@@ -529,7 +529,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 4,
     sellValue: 2,
     category: 'utility',
-    shortDesc: 'Saves 1 snapped line per blind, reduces line wear 15%, repairs 15% on save',
+    shortDesc: 'Saves 1 snapped line per stretch, reduces line wear 15%, repairs 15% on save',
     maxSockets: 2,
     rules: [
       {
@@ -572,7 +572,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'scaling',
-    shortDesc: '+2 Mult per Bait held. Gains +2 Mult per Bait used (max +36)',
+    shortDesc: '+2 Surge per Bait held. Gains +2 Surge per Bait used (max +36)',
     maxSockets: 2,
     maxScalable: true,
     rules: [
@@ -629,7 +629,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'mult',
-    shortDesc: '+12 Mult on Phantom or Spectral fish',
+    shortDesc: '+12 Surge on Phantom or Spectral fish',
     maxSockets: 2,
     rules: [
       {
@@ -653,7 +653,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 7,
     sellValue: 3,
     category: 'mult',
-    shortDesc: '+40 Score and +10 Mult on Electric fish; retriggers them in Saltwater or Abyssal',
+    shortDesc: '+40 Score and +10 Surge on Electric fish; retriggers them in Saltwater or Abyssal',
     maxSockets: 2,
     rules: [
       {
@@ -686,7 +686,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'score',
-    shortDesc: '+65 Score and +5 Mult on Biolum fish; +4% sweet zone in Abyssal water',
+    shortDesc: '+65 Score and +5 Surge on Biolum fish; +4% sweet zone in Abyssal water',
     maxSockets: 2,
     rules: [
       {
@@ -737,7 +737,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 7,
     sellValue: 3,
     category: 'xmult',
-    shortDesc: '×1.4 Mult on Venomous fish; +6 Mult on Bog fish',
+    shortDesc: '×1.4 Surge on Venomous fish; +6 Surge on Bog fish',
     maxSockets: 2,
     rules: [
       {
@@ -761,7 +761,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'utility',
-    shortDesc: 'Retriggers Schooling fish once; +4 Mult when a School combo triggers',
+    shortDesc: 'Retriggers Schooling fish once; +4 Surge when a School combo triggers',
     maxSockets: 2,
     rules: [
       {
@@ -785,7 +785,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 9,
     sellValue: 4,
     category: 'xmult',
-    shortDesc: '×1.6 Mult on Apex fish; +50 Score on difficulty 7+ fights',
+    shortDesc: '×1.6 Surge on Apex fish; +50 Score on difficulty 7+ fights',
     maxSockets: 3,
     rules: [
       {
@@ -809,7 +809,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 9,
     sellValue: 4,
     category: 'utility',
-    shortDesc: 'Copies the Lure to its left; +8 Mult on Mimic fish',
+    shortDesc: 'Copies the Lure to its left; +8 Surge on Mimic fish',
     maxSockets: 3,
     rules: [
       {
@@ -833,7 +833,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 8,
     sellValue: 4,
     category: 'scaling',
-    shortDesc: 'Has 3 sockets. +30 Score and +3 Mult per Tackle Mod socketed across all Lures',
+    shortDesc: 'Has 3 sockets. +30 Score and +3 Surge per Tackle Mod socketed across all Lures',
     maxSockets: 3,
     rules: [
       {
@@ -854,7 +854,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 7,
     sellValue: 3,
     category: 'xmult',
-    shortDesc: '×0.35 more Mult per empty Lure slot (max ×2.75)',
+    shortDesc: '×0.35 more Surge per empty Lure slot (max ×2.75)',
     maxSockets: 2,
     rules: [
       {
@@ -872,7 +872,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 8,
     sellValue: 4,
     category: 'mult',
-    shortDesc: '+5 Mult per recruited Crew member; +35 Score if max Crew Bond is 2+',
+    shortDesc: '+5 Surge per recruited Crew member; +35 Score if max Crew Bond is 2+',
     maxSockets: 2,
     rules: [
       {
@@ -896,7 +896,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'mult',
-    shortDesc: '+12 Mult on even catches, +80 Score on odd catches',
+    shortDesc: '+12 Surge on even catches, +80 Score on odd catches',
     maxSockets: 2,
     rules: [
       {
@@ -920,7 +920,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 6,
     sellValue: 3,
     category: 'utility',
-    shortDesc: '+45 Score and +4 Mult on Tidal fish; +0.2s reel telegraph window',
+    shortDesc: '+45 Score and +4 Surge on Tidal fish; +0.2s reel telegraph window',
     maxSockets: 2,
     rules: [
       {
@@ -947,7 +947,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 7,
     sellValue: 3,
     category: 'economy',
-    shortDesc: '+20% Fish Market prices; +1 Mult per $5 held (max +18)',
+    shortDesc: '+20% Fish Market prices; +1 Surge per $5 held (max +18)',
     maxSockets: 2,
     rules: [
       {
@@ -971,7 +971,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 9,
     sellValue: 4,
     category: 'utility',
-    shortDesc: 'Snag-immune while reeling; ×1.45 Mult in Abyssal or Astral waters',
+    shortDesc: 'Snag-immune while reeling; ×1.45 Surge in Abyssal or Astral waters',
     maxSockets: 3,
     rules: [
       {
@@ -995,7 +995,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 8,
     sellValue: 4,
     category: 'xmult',
-    shortDesc: '×1.6 Mult on Head Sweet-Spot casts; +35 Score on Perfect Hook',
+    shortDesc: '×1.6 Surge on Head Sweet-Spot casts; +35 Score on Perfect Hook',
     maxSockets: 2,
     rules: [
       {
@@ -1043,7 +1043,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 10,
     sellValue: 5,
     category: 'xmult',
-    shortDesc: '×0.25 more Mult per distinct rarity caught this blind (max ×2.25)',
+    shortDesc: '×0.25 more Surge per distinct rarity caught in these waters (max ×2.25)',
     maxSockets: 3,
     rules: [
       {
@@ -1061,7 +1061,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     price: 9,
     sellValue: 4,
     category: 'scaling',
-    shortDesc: '+6 Mult per Curse or Cursed Lure. Gains +2 Mult per Curse cleansed (max +30)',
+    shortDesc: '+6 Surge per Curse or Cursed Lure. Gains +2 Surge per Curse cleansed (max +30)',
     maxSockets: 3,
     maxScalable: true,
     rules: [
@@ -1096,7 +1096,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     sellValue: 2,
     category: 'cursed',
     isCursed: true,
-    shortDesc: '×1.75 Mult, but costs $2 and +3 Dread per catch',
+    shortDesc: '×1.75 Surge, but costs $2 and +3 Dread per catch',
     maxSockets: 2,
     rules: [
       {
@@ -1181,7 +1181,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     sellValue: 3,
     category: 'cursed',
     isCursed: true,
-    shortDesc: '×1.85 Mult on Rare+ fish, but wears line 25% faster',
+    shortDesc: '×1.85 Surge on Rare+ fish, but wears line 25% faster',
     maxSockets: 2,
     rules: [
       {
@@ -1206,7 +1206,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     sellValue: 2,
     category: 'cursed',
     isCursed: true,
-    shortDesc: '+$5 and +10 Mult per catch, but 25% chance of a random Curse on Rare+ catches',
+    shortDesc: '+$5 and +10 Surge per catch, but 25% chance of a random Curse on Rare+ catches',
     maxSockets: 2,
     rules: [
       {
@@ -1240,7 +1240,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     sellValue: 3,
     category: 'cursed',
     isCursed: true,
-    shortDesc: '×0.3 more Mult per Cursed Lure held (max ×2.6), but -5% sweet zone width',
+    shortDesc: '×0.3 more Surge per Cursed Lure held (max ×2.6), but -5% sweet zone width',
     maxSockets: 2,
     rules: [
       {
@@ -1318,7 +1318,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     sellValue: 2,
     category: 'cursed',
     isCursed: true,
-    shortDesc: '50% chance for ×2.8 Mult, otherwise -$3 and +6 Dread',
+    shortDesc: '50% chance for ×2.8 Surge, otherwise -$3 and +6 Dread',
     maxSockets: 2,
     rules: [
       {
@@ -1349,7 +1349,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     sellValue: 3,
     category: 'cursed',
     isCursed: true,
-    shortDesc: '×2.2 Mult on all catches, but +15% Dread gain and +5 Dread per catch',
+    shortDesc: '×2.2 Surge on all catches, but +15% Dread gain and +5 Dread per catch',
     maxSockets: 2,
     rules: [
       {
@@ -1383,7 +1383,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['heavy_lead', 'carapace_anvil'],
     mergePearlCost: 4,
-    shortDesc: '+10 Score per kg (max +360) and ×1.6 Mult on Armored or >=25 kg fish',
+    shortDesc: '+10 Score per kg (max +360) and ×1.6 Surge on Armored or >=25 kg fish',
     maxSockets: 3,
     rules: [
       {
@@ -1416,7 +1416,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['spark_plug', 'power_reel'],
     mergePearlCost: 5,
-    shortDesc: '+4 Mult per sweet streak (max +32); retriggers Electric fish and ×1.6 Mult on Electric/Tidal fish',
+    shortDesc: '+4 Surge per sweet streak (max +32); retriggers Electric fish and ×1.6 Surge on Electric/Tidal fish',
     maxSockets: 3,
     rules: [
       {
@@ -1450,7 +1450,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     maxScalable: true,
     mergeRecipe: ['prism_feather', 'gilded_scale'],
     mergePearlCost: 6,
-    shortDesc: 'Gains ×0.08 Mult per Rare+ or Edition fish (max ×3.2). ×1.5 Mult on Edition fish',
+    shortDesc: 'Gains ×0.08 Surge per Rare+ or Edition fish (max ×3.2). ×1.5 Surge on Edition fish',
     maxSockets: 3,
     rules: [
       {
@@ -1489,7 +1489,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['abyssal_choir', 'schooling_net'],
     mergePearlCost: 5,
-    shortDesc: 'Retriggers Shoreline, Reef and Pelagic fish with Edition bonus. ×0.35 Mult per rarity in blind (max ×2.75)',
+    shortDesc: 'Retriggers Shoreline, Reef and Pelagic fish with Edition bonus. ×0.35 Surge per rarity in these waters (max ×2.75)',
     maxSockets: 3,
     rules: [
       {
@@ -1516,7 +1516,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['choog_idol', 'apex_fang'],
     mergePearlCost: 6,
-    shortDesc: '×2.0 Mult. Retriggers Epic, Legendary, Mythic and Apex fish',
+    shortDesc: '×2.0 Surge. Retriggers Epic, Legendary, Mythic and Apex fish',
     maxSockets: 3,
     rules: [
       {
@@ -1550,7 +1550,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['echo_lure', 'blueprint_jig'],
     mergePearlCost: 7,
-    shortDesc: 'Copies the Lure to its right and retriggers your first Lure. ×1.5 Mult on Echo casts',
+    shortDesc: 'Copies the Lure to its right and retriggers your first Lure. ×1.5 Surge on Echo casts',
     maxSockets: 3,
     rules: [
       {
@@ -1585,7 +1585,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['golden_hook', 'market_ticker'],
     mergePearlCost: 4,
-    shortDesc: '+$4 per catch, +35% Fish Market prices, +2 Mult per $5 held (max +36)',
+    shortDesc: '+$4 per catch, +35% Fish Market prices, +2 Surge per $5 held (max +36)',
     maxSockets: 3,
     rules: [
       {
@@ -1615,7 +1615,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['lantern_cluster', 'spectral_anchor'],
     mergePearlCost: 5,
-    shortDesc: 'Snag-immune, +6% sweet zone, +100 Score on Biolum/Phantom fish, ×1.75 Mult in Abyssal/Astral water',
+    shortDesc: 'Snag-immune, +6% sweet zone, +100 Score on Biolum/Phantom fish, ×1.75 Surge in Abyssal/Astral water',
     maxSockets: 3,
     rules: [
       {
@@ -1654,7 +1654,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['tide_pendulum', 'drowned_clock'],
     mergePearlCost: 6,
-    shortDesc: 'Retriggers the Lure to its left, +16 Mult on even catches, +140 Score on odd catches, +0.3s telegraph',
+    shortDesc: 'Retriggers the Lure to its left, +16 Surge on even catches, +140 Score on odd catches, +0.3s telegraph',
     maxSockets: 3,
     rules: [
       {
@@ -1694,7 +1694,7 @@ export const V2_LURE_BY_ID: Record<V2LureId, V2LureDef> = {
     isEvolved: true,
     mergeRecipe: ['bone_harvester', 'blood_treble'],
     mergePearlCost: 6,
-    shortDesc: '×2.5 Mult and +1 Pearl on Rare+ fish, but +4 Dread per catch',
+    shortDesc: '×2.5 Surge and +1 Pearl on Rare+ fish, but +4 Dread per catch',
     maxSockets: 3,
     rules: [
       {

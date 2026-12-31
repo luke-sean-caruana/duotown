@@ -7,6 +7,7 @@ import {
 } from '../content/registry';
 import type { CrewId, V2BaitId } from '../types/ids';
 import type { V2RunState } from '../types/state';
+import { toNauticalCopy } from './nauticalCopy';
 import { V2Sprite } from './V2Sprite';
 
 const LURE_TARGET_BAITS = new Set<V2BaitId>(['polishing_cloth', 'forge_spark', 'corrupt_ichor']);
@@ -138,7 +139,9 @@ export function LureAndCrewTray({
               lure.sockets.length > 0
                 ? ` Mods: ${lure.sockets.map((m) => V2_TACKLE_MOD_BY_ID[m].name).join(', ')}`
                 : '';
-            const tooltip = `${def.name}: ${def.shortDesc}${lure.scalingValue > 0 ? ` (Current: +${lure.scalingValue})` : ''}${modSummary}${isBaitTarget ? ' [Active bait target]' : ''}`;
+            const tooltip = toNauticalCopy(
+              `${def.name}: ${def.shortDesc}${lure.scalingValue > 0 ? ` (Current: +${lure.scalingValue})` : ''}${modSummary}${isBaitTarget ? ' [Active bait target]' : ''}`,
+            );
             const badgeText = def.isEvolved
               ? 'Evo'
               : def.isCursed || lure.corrupted
@@ -158,7 +161,7 @@ export function LureAndCrewTray({
                 aria-pressed={isSelected}
               >
                 {badgeText && <span className={`v2-slot-corner ${badgeTone}`}>{badgeText}</span>}
-                <V2Sprite id={lure.id} size={22} edition={lure.edition} alt={def.name} />
+                <V2Sprite id={lure.id} size={38} edition={lure.edition} alt={def.name} />
                 <span className="v2-slot-name">{def.name}</span>
                 {lure.maxSockets > 0 && (
                   <span
@@ -212,10 +215,11 @@ export function LureAndCrewTray({
             const targetName = activeTargetLure
               ? V2_LURE_BY_ID[activeTargetLure.id].name
               : null;
-            const tooltip =
+            const tooltip = toNauticalCopy(
               targetsLure && targetName
                 ? `${bait.name}: ${bait.shortDesc} (Target: ${targetName} — select a lure first to switch target)`
-                : `${bait.name}: ${bait.shortDesc}`;
+                : `${bait.name}: ${bait.shortDesc}`,
+            );
             return (
               <button
                 key={`${baitId}-${idx}`}
@@ -227,7 +231,7 @@ export function LureAndCrewTray({
                 }
                 title={tooltip}
               >
-                <V2Sprite id={baitId} size={22} alt={bait.name} />
+                <V2Sprite id={baitId} size={38} alt={bait.name} />
                 <span className="v2-slot-name">{bait.name}</span>
               </button>
             );
@@ -254,11 +258,13 @@ export function LureAndCrewTray({
             const allowedByPhase =
               typeof canUseCrew === 'function' ? canUseCrew(member.id) : canUseCrew;
             const activeReady = allowedByPhase && !member.activeUsedThisBlind;
-            const tooltip = `${def.name} (${def.station}): ${def.shortDesc}. Active (${def.activeName}): ${def.activeDesc}${pairActive ? ` Pair bonus active: ${def.pairBonusDesc}` : ''}`;
+            const tooltip = toNauticalCopy(
+              `${def.name} (${def.station}): ${def.shortDesc}. Active (${def.activeName}): ${def.activeDesc}${pairActive ? ` Mate bonus active: ${def.pairBonusDesc}` : ''}`,
+            );
 
             return (
               <div key={member.id} className="v2-crew-slot" title={tooltip}>
-                <V2Sprite id={member.id} size={24} alt={def.name} />
+                <V2Sprite id={member.id} size={38} alt={def.name} />
                 <div className="v2-crew-info">
                   <span className="v2-slot-name" style={{ color: 'var(--v2-ink-main)' }}>
                     {def.name.split(' ')[0]}
@@ -272,7 +278,7 @@ export function LureAndCrewTray({
                     ))}
                     {pairActive && (
                       <span className="v2-teal" style={{ fontSize: '0.72rem', marginLeft: 3 }}>
-                        Pair
+                        Mate
                       </span>
                     )}
                   </div>

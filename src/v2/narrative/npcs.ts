@@ -92,6 +92,8 @@ export const ORIGIN_TITLE_BY_ROD: Record<RodId, string> = {
   high_roller: 'The Margin Broker',
 };
 
+export type BossArchetype = 'rival' | 'beast';
+
 export const BOSS_NAMES: Record<V2BossRuleId, string> = {
   snag: 'Barnacle Pete',
   murk: 'Old Foggy',
@@ -105,6 +107,24 @@ export const BOSS_NAMES: Record<V2BossRuleId, string> = {
   last_light: 'Last Light',
   abyssal_angler: 'the Abyssal Angler',
 };
+
+export const BOSS_ARCHETYPES: Record<V2BossRuleId, BossArchetype> = {
+  snag: 'rival',
+  murk: 'rival',
+  undertow: 'rival',
+  famine: 'rival',
+  kraken_tax: 'beast',
+  heavy_swell: 'rival',
+  rust_hook: 'rival',
+  leviathan: 'beast',
+  ledger_audit: 'rival',
+  last_light: 'beast',
+  abyssal_angler: 'beast',
+};
+
+export function isRivalBoss(bossId?: V2BossRuleId): boolean {
+  return bossId !== undefined && BOSS_ARCHETYPES[bossId] === 'rival';
+}
 
 // ---------------------------------------------------------------------------
 // Dread
@@ -278,7 +298,7 @@ export const ORIGIN_BARKS: Record<NpcId, Record<RodId, string>> = {
   marrow: {
     bamboo: 'Bamboo! Sold your grandfather that rod. Cheaper than his coffin.',
     deep_carbon: 'Carbon rod, wet boots. You came up from somewhere bad.',
-    gacha_angler: "Spin-to-win rod, eh? I've got a drawer you'll love.",
+    gacha_angler: "Surveyor's rod, eh? Sounding deep water? I've got a drawer you'll love.",
     high_roller: 'Gold trim. Lovely. Pays for itself, until it does not.',
   },
   oona: {
@@ -296,7 +316,7 @@ export const ORIGIN_BARKS: Record<NpcId, Record<RodId, string>> = {
   mags: {
     bamboo: 'You have his jaw. Hope you did not get his luck.',
     deep_carbon: 'Dry off before you sit. The stools are older than you.',
-    gacha_angler: 'Charts on my bar again. Buy a drink or fold them.',
+    gacha_angler: 'Charts on my bar again. Buy a drink or roll them.',
     high_roller: 'Tip like a broker and I will forget your face.',
   },
   the_ink: {
@@ -421,7 +441,7 @@ export const MEMORY_BARKS: Record<NpcId, Record<MemoryBucket, string>> = {
     first_voyage: 'Never seen you. Everyone says that. I mean it.',
     won: 'The one who got out! And you came back. Idiot. Welcome.',
     lost_early: 'Lost your shirt by Tide {tide}? Buy a new one. I sell those.',
-    lost_late: 'Heard {killer} nearly ate you. Nearly is a bargain.',
+    lost_late: 'Heard {killer} nearly sank you. Nearly is a bargain.',
   },
   oona: {
     first_voyage: 'The tide brought a new voice. We have been expecting it.',
@@ -432,7 +452,7 @@ export const MEMORY_BARKS: Record<NpcId, Record<MemoryBucket, string>> = {
   finch: {
     first_voyage: 'Fresh face, fresh debts. Want a map? First lie is free.',
     won: 'You beat the Ledger once. Teach me, then forget I asked.',
-    lost_early: 'Tide {tide}? I had money on Tide {tide}. Thanks.',
+    lost_early: 'Sank at Tide {tide}? Good news: I salvaged your tackle box.',
     lost_late: '{killer} got you at Tide {tide}. I sold your boat. Sorry.',
   },
   mags: {

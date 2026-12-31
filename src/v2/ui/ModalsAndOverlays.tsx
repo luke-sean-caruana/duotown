@@ -54,6 +54,7 @@ import type {
   V2RunState,
 } from '../types/state';
 import type { LibraryTab } from '../types/ui';
+import { toNauticalCopy } from './nauticalCopy';
 import { formatCompact } from './SidebarHud';
 import { V2Sprite } from './V2Sprite';
 
@@ -171,11 +172,13 @@ function formatPearls(count: number): string {
 }
 
 function formatGuideCaption(raw: string): string {
-  return raw
-    .replace(/\s*—\s*/g, ': ')
-    .replace(/\[1\]/g, '[Q]')
-    .replace(/\[2\]/g, '[E]')
-    .replace(/\[3\]/g, '[R]');
+  return toNauticalCopy(
+    raw
+      .replace(/\s*—\s*/g, ': ')
+      .replace(/\[1\]/g, '[Q]')
+      .replace(/\[2\]/g, '[E]')
+      .replace(/\[3\]/g, '[R]'),
+  );
 }
 
 /* ========================================================================= */
@@ -245,7 +248,7 @@ export function EncounterClearModal({
             run.livewell.map((fish) => (
               <div key={fish.uid} className="v2-list-row">
                 <div className="v2-list-main">
-                  <V2Sprite id={fish.speciesId} size={28} edition={fish.edition} alt={fish.name} />
+                  <V2Sprite id={fish.speciesId} size={40} edition={fish.edition} alt={fish.name} />
                   <div>
                     <div className="v2-display" style={{ fontSize: '0.98rem' }}>
                       {fish.name}
@@ -270,7 +273,7 @@ export function EncounterClearModal({
                     className="v2-btn v2-btn-sm"
                     disabled={summary.fieldActionUsed}
                     onClick={() => onGutFish(fish.uid)}
-                    title="Gut for bonus Chum on the next blind"
+                    title="Gut for bonus Chum in the next waters"
                   >
                     Gut
                   </button>
@@ -337,7 +340,7 @@ export function TankDraftModal({ options, onPick }: TankDraftModalProps) {
                 onClick={() => onPick(speciesId)}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <V2Sprite id={speciesId} size={36} alt={fish.name} />
+                  <V2Sprite id={speciesId} size={48} alt={fish.name} />
                   <div>
                     <div
                       className="v2-display"
@@ -351,7 +354,7 @@ export function TankDraftModal({ options, onPick }: TankDraftModalProps) {
                   </div>
                 </div>
                 <div className="v2-teal" style={{ fontSize: '0.92rem' }}>
-                  {fish.aquariumBuff.label}
+                  {toNauticalCopy(fish.aquariumBuff.label)}
                 </div>
                 <div className="v2-dim" style={{ fontSize: '0.86rem' }}>
                   {fish.flavor}
@@ -394,7 +397,7 @@ export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props)
     <ModalDialog testId="modal-event-v2" labelledBy={titleId}>
         <div className="v2-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <V2Sprite id={spriteId} size={44} alt={event.speakerName} />
+            <V2Sprite id={spriteId} size={56} alt={event.speakerName} />
             <div>
               <h2 id={titleId} className="v2-modal-title">{event.title}</h2>
               <div className="v2-muted">{event.speakerName}</div>
@@ -530,7 +533,7 @@ export function DebtAuditModal({
     <ModalDialog testId="modal-debt-audit" labelledBy={titleId}>
         <div className="v2-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <V2Sprite id={NPCS.vane.spriteId} size={44} alt={NPCS.vane.name} />
+            <V2Sprite id={NPCS.vane.spriteId} size={56} alt={NPCS.vane.name} />
             <div>
               <h2 id={titleId} className="v2-modal-title">Syndicate Debt Audit</h2>
               <div className="v2-muted">
@@ -567,7 +570,7 @@ export function DebtAuditModal({
                       {am.name}
                     </div>
                     <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
-                      {am.shortDesc}
+                      {toNauticalCopy(am.shortDesc)}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0, fontSize: '0.86rem' }}>
@@ -644,7 +647,13 @@ export function DrydockModal({
   return (
     <ModalDialog testId="modal-drydock" cardClassName="v2-modal-card-sm" labelledBy={titleId}>
         <div className="v2-modal-header">
-          <h2 id={titleId} className="v2-modal-title">Harbor Drydock</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <V2Sprite id={NPCS.marrow.spriteId} size={56} alt={NPCS.marrow.name} />
+            <div>
+              <h2 id={titleId} className="v2-modal-title">Harbor Drydock</h2>
+              <div className="v2-muted">{NPCS.marrow.name}</div>
+            </div>
+          </div>
         </div>
 
         <div className="v2-modal-body">
@@ -977,7 +986,7 @@ export function LibraryModal({
                   >
                     {fish ? (
                       <>
-                        <V2Sprite id={fish.id} size={32} alt={fish.name} />
+                        <V2Sprite id={fish.id} size={48} alt={fish.name} />
                         <span className="v2-slot-name" style={{ color: 'var(--v2-ink-main)' }}>
                           {fish.name}
                         </span>
@@ -996,7 +1005,7 @@ export function LibraryModal({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="v2-teal">
                   Slot {activeSlot + 1}:{' '}
-                  {V2_FISH_BY_ID[profile.v2AquariumSlots[activeSlot]!].aquariumBuff.label}
+                  {toNauticalCopy(V2_FISH_BY_ID[profile.v2AquariumSlots[activeSlot]!].aquariumBuff.label)}
                 </span>
                 <button
                   type="button"
@@ -1010,7 +1019,7 @@ export function LibraryModal({
 
             {auras && auras.activeLabels.length > 0 && (
               <div className="v2-well" style={{ padding: '0.45rem 0.6rem', fontSize: '0.9rem' }}>
-                Active Auras: {auras.activeLabels.map((a) => a.label).join(', ')}
+                Active Auras: {auras.activeLabels.map((a) => toNauticalCopy(a.label)).join(', ')}
               </div>
             )}
 
@@ -1034,7 +1043,7 @@ export function LibraryModal({
                       onClick={() => onSetAquariumSlot(activeSlot, fish.id)}
                     >
                       <div className="v2-list-main">
-                        <V2Sprite id={fish.id} size={28} alt={fish.name} />
+                        <V2Sprite id={fish.id} size={44} alt={fish.name} />
                         <div>
                           <div
                             className="v2-display"
@@ -1043,7 +1052,7 @@ export function LibraryModal({
                             {fish.name}
                           </div>
                           <div className="v2-teal" style={{ fontSize: '0.84rem' }}>
-                            {fish.aquariumBuff.label}
+                            {toNauticalCopy(fish.aquariumBuff.label)}
                           </div>
                           {entry && (
                             <div className="v2-dim" style={{ fontSize: '0.8rem' }}>
@@ -1066,7 +1075,7 @@ export function LibraryModal({
             <div className="v2-well" style={{ padding: '0.5rem 0.65rem', fontSize: '0.92rem' }}>
               Equipped Charm Bonuses: +${charmBonuses.startingMoney} start, +
               {Math.round(charmBonuses.rarityLuck * 100)}% luck, ×{charmBonuses.multX.toFixed(2)}{' '}
-              Mult
+              Surge
             </div>
 
             <div className="v2-grid-3">
@@ -1084,7 +1093,7 @@ export function LibraryModal({
                   >
                     {eqDef ? (
                       <div className="v2-list-main">
-                        <V2Sprite id={eqDef.spriteId} size={24} alt={eqDef.name} />
+                        <V2Sprite id={eqDef.spriteId} size={40} alt={eqDef.name} />
                         <div style={{ minWidth: 0 }}>
                           <div className="v2-display" style={{ fontSize: '0.92rem' }}>
                             {eqDef.name}
@@ -1112,7 +1121,7 @@ export function LibraryModal({
                 return (
                   <div key={charm.id} className="v2-list-row">
                     <div className="v2-list-main">
-                      <V2Sprite id={charm.spriteId} size={28} alt={charm.name} />
+                      <V2Sprite id={charm.spriteId} size={44} alt={charm.name} />
                       <div>
                         <div
                           className="v2-display"
@@ -1121,7 +1130,7 @@ export function LibraryModal({
                           {charm.name} ({rank}/{charm.maxRank})
                         </div>
                         <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
-                          {rank > 0 ? charm.activeDesc(rank) : charm.shortDesc}
+                          {toNauticalCopy(rank > 0 ? charm.activeDesc(rank) : charm.shortDesc)}
                         </div>
                       </div>
                     </div>
@@ -1171,7 +1180,7 @@ export function LibraryModal({
                   style={{ opacity: unlocked ? 1 : 0.55 }}
                 >
                   <div className="v2-list-main">
-                    <V2Sprite id={ach.spriteId} size={26} alt={ach.name} />
+                    <V2Sprite id={ach.spriteId} size={40} alt={ach.name} />
                     <div>
                       <div
                         className="v2-display"
@@ -1202,7 +1211,16 @@ export function LibraryModal({
         {/* GUIDE TAB */}
         {tab === 'guide' && (
           <div className="v2-modal-body v2-scroll">
-            <div className="v2-display v2-teal" style={{ fontSize: '1.02rem' }}>
+            <div className="v2-display v2-gold" style={{ fontSize: '1.02rem' }}>
+              Haul Scoring (Base × Surge)
+            </div>
+            <div className="v2-well" style={{ padding: '0.45rem 0.6rem', fontSize: '0.92rem' }}>
+              Every landed fish scores <strong>Base × Surge</strong> toward the Haul Goal in these
+              waters. Lures, Baits, Mods, and Crew build +N Surge and ×N Surge stacks before you
+              clear each stop.
+            </div>
+
+            <div className="v2-display v2-teal" style={{ fontSize: '1.02rem', marginTop: '0.2rem' }}>
               Progressive Fishing Mechanics (Tides 1 to 9)
             </div>
             {MECHANIC_UNLOCK_ORDER.map((key) => (
@@ -1604,7 +1622,7 @@ export function GachaModalV2({
                       textAlign: 'center',
                     }}
                   >
-                    <V2Sprite id={res.spriteId} size={42} alt={res.title} />
+                    <V2Sprite id={res.spriteId} size={52} alt={res.title} />
                     <div
                       className="v2-display"
                       style={{ fontSize: '1.02rem', color: `var(--rarity-${res.rarity})` }}
@@ -1612,7 +1630,7 @@ export function GachaModalV2({
                       {res.title}
                     </div>
                     <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
-                      {res.subtitle}
+                      {toNauticalCopy(res.subtitle)}
                     </div>
                     {charmId && onEquipCharm && (
                       <button
@@ -1676,8 +1694,8 @@ const GAMEOVER_REASONS: Record<
   { title: string; copy: string }
 > = {
   quota_shortfall: {
-    title: 'Quota Shortfall',
-    copy: 'Your casts ran dry before the harbor quota was met.',
+    title: 'Haul Shortfall',
+    copy: 'Your casts ran dry before the haul goal was met.',
   },
   line_rupture: {
     title: 'Line Rupture',

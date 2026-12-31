@@ -70,13 +70,13 @@ export function detectCombos(
   const beforePrevious = livewell.at(-2);
 
   if (livewell.some((f) => f.speciesId === pendingFish.speciesId)) {
-    combos.push({ id: 'pair', name: 'Pair', scoreBonus: 15, multBonus: 1, multFactor: 1, shortDesc: 'Same species as another catch this blind' });
+    combos.push({ id: 'pair', name: 'Twins', scoreBonus: 15, multBonus: 1, multFactor: 1, shortDesc: 'Same species as another catch in these waters' });
   }
   if (livewell.filter((f) => f.family === pendingFish.family).length >= 2) {
     combos.push({ id: 'school', name: 'School', scoreBonus: 25, multBonus: 2, multFactor: 1, shortDesc: '3 or more fish of one family' });
   }
   if (livewell.length >= 3) {
-    combos.push({ id: 'full_cooler', name: 'Full Cooler', scoreBonus: 20, multBonus: 2, multFactor: 1, shortDesc: '4 or more fish in the Livewell' });
+    combos.push({ id: 'full_cooler', name: 'Brimming Livewell', scoreBonus: 20, multBonus: 2, multFactor: 1, shortDesc: '4 or more fish in the Livewell' });
   }
   if (
     previous &&

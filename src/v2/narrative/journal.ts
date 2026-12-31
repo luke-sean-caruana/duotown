@@ -5,7 +5,7 @@
 import type { AmendmentId, EndingId, FactionId, RodId, StoryFlag, V2BossRuleId, V2EventId } from '../types/ids';
 import type { CaptainLogEntry, LastRunSummary, NarrativeRunState, V2MetaProfile } from '../types/state';
 import { ENDINGS } from './campaign';
-import { BOSS_NAMES, DREAD_TIER_NAMES, dreadTierFor, hashText, mutateByDread, ORIGIN_TITLE_BY_ROD } from './npcs';
+import { BOSS_NAMES, DREAD_TIER_NAMES, dreadTierFor, hashText, isRivalBoss, mutateByDread, ORIGIN_TITLE_BY_ROD } from './npcs';
 import { V2_EVENT_BY_ID } from './events';
 
 export const MAX_LOG_WORDS = 24;
@@ -71,13 +71,22 @@ export const LOG_TEMPLATES: Record<LogTrigger, LogTemplate> = {
     marginalia: () => 'You fed me as well. Thank you.',
   },
   boss_defeated: {
-    clear: (i) => `Tide ${i.tide}. Landed ${boss(i)}. My arms will remember it longer than I will.`,
-    dread: (i) => `Tide ${i.tide}. ${cap(boss(i))} came up smiling. I do not think it lost.`,
-    marginalia: () => 'It let you win. Ask why.',
+    clear: (i) =>
+      isRivalBoss(i.bossId)
+        ? `Tide ${i.tide}. Outfished ${boss(i)} on open water. Their skiff turned back empty.`
+        : `Tide ${i.tide}. Drove back ${boss(i)}. My arms will remember that pull for years.`,
+    dread: (i) =>
+      isRivalBoss(i.bossId)
+        ? `Tide ${i.tide}. Outfished ${boss(i)}. They grinned across the chop like I lost.`
+        : `Tide ${i.tide}. ${cap(boss(i))} rose smiling from the deep. I do not think it lost.`,
+    marginalia: (i) => (isRivalBoss(i.bossId) ? 'They let you win. Ask why.' : 'It let you win. Ask why.'),
   },
   limp_home: {
     clear: (i) => `Tide ${i.tide}. Limped home from ${boss(i)}. Pride costs less than a hull.`,
-    dread: (i) => `Tide ${i.tide}. Fled ${boss(i)}. It followed me to the harbor, then waited.`,
+    dread: (i) =>
+      isRivalBoss(i.bossId)
+        ? `Tide ${i.tide}. Fled ${boss(i)}. Their lantern trailed my stern to the harbor, then waited.`
+        : `Tide ${i.tide}. Fled ${boss(i)}. It followed my wake to the harbor, then waited.`,
     marginalia: () => 'Running is a kind of signature.',
   },
   debt_paid: {

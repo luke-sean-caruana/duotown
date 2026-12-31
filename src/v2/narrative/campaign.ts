@@ -69,7 +69,7 @@ export const TIDE_BEATS: Record<number, TideBeatScript> = {
   2: {
     open: [
       narrate('The first audit falls on Tide 2. The water smells like wet paper.'),
-      say('finch', 'Something big guards the cove. Vane calls it a collection agent.'),
+      say('finch', 'Rival boats and worse guard the cove. Vane calls them collection agents.'),
     ],
     clear: [
       say('vane', 'Your account remains in good standing. For now. Everything is for now.'),
