@@ -19,6 +19,14 @@ export interface SeaChartViewProps {
 
 const CAMPAIGN_PIPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
+function cleanSeparators(text: string): string {
+  return text.replace(/\s*[·—]\s*/g, ': ');
+}
+
+function formatPearls(count: number): string {
+  return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
+}
+
 function nodeCenter(node: ChartNode): { x: number; y: number } {
   return {
     x: 10 + node.col * 20,
@@ -64,10 +72,11 @@ export function SeaChartView({
     }
   }, [chart.nodes, firstReachableId, selectedNodeId]);
 
-  // Keyboard Space/Enter advance and Esc skip for active Story Beats
+  // Keyboard Space/Enter advance and Esc skip for active Story Beats (guarded against key repeat)
   useEffect(() => {
     if (!pendingBeat || modalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
         onAdvanceBeat();
@@ -116,7 +125,11 @@ export function SeaChartView({
 
   const handleEnterSelected = (node: ChartNode) => {
     if (node.state !== 'reachable' || pendingBeat) return;
-    if (node.kind === 'water_choice' && node.locationId && node.locationId !== chart.selectedLocationId) {
+    if (
+      node.kind === 'water_choice' &&
+      node.locationId &&
+      node.locationId !== chart.selectedLocationId
+    ) {
       onSelectLocation(node.locationId);
     }
     onEnterNode(node.id);
@@ -140,9 +153,7 @@ export function SeaChartView({
               </span>
             );
           })}
-          {run.endless && (
-            <span className="v2-tag v2-tag-evolved">Endless {run.tide}</span>
-          )}
+          {run.endless && <span className="v2-tag v2-tag-evolved">Endless {run.tide}</span>}
         </div>
 
         {run.pendingTags.length > 0 && (
@@ -162,7 +173,12 @@ export function SeaChartView({
 
       {/* 5-Col x 3-Row SVG + Grid Sea Chart DAG */}
       <div className="v2-chart-canvas-wrap">
-        <svg className="v2-chart-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <svg
+          className="v2-chart-svg"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
           {edges.map(({ key, from, to }) => {
             const p1 = nodeCenter(from);
             const p2 = nodeCenter(to);
@@ -191,6 +207,7 @@ export function SeaChartView({
           {chart.nodes.map((node) => {
             const isSelected = node.id === selectedNode?.id;
             const spriteId = getNodeSpriteId(node);
+            const displayTitle = cleanSeparators(node.title);
             return (
               <button
                 key={node.id}
@@ -202,13 +219,13 @@ export function SeaChartView({
                 aria-pressed={isSelected}
                 data-testid={`chart-node-${node.id}`}
               >
-                <V2Sprite id={spriteId} size={28} alt={node.title} />
+                <V2Sprite id={spriteId} size={26} alt={displayTitle} />
                 <div className="v2-chart-node-body">
-                  <span className="v2-chart-node-title">{node.title}</span>
+                  <span className="v2-chart-node-title">{displayTitle}</span>
                   <span className="v2-chart-node-sub">
                     {node.targetScore
                       ? `Goal ${node.targetScore.toLocaleString()}`
-                      : node.subtitle}
+                      : cleanSeparators(node.subtitle)}
                   </span>
                 </div>
               </button>
@@ -228,7 +245,7 @@ export function SeaChartView({
                   <span className={currentBeatLine.isInk ? 'v2-crimson' : 'v2-gold'}>
                     {currentBeatLine.speakerName}
                   </span>
-                  <span className="v2-dim" style={{ fontSize: '0.62rem' }}>
+                  <span className="v2-dim" style={{ fontSize: '0.88rem', fontWeight: 400 }}>
                     {pendingBeat.title}
                   </span>
                 </div>
@@ -255,27 +272,31 @@ export function SeaChartView({
         ) : selectedNode ? (
           <>
             <div className="v2-footer-left">
-              <V2Sprite id={getNodeSpriteId(selectedNode)} size={40} alt={selectedNode.title} />
+              <V2Sprite
+                id={getNodeSpriteId(selectedNode)}
+                size={40}
+                alt={cleanSeparators(selectedNode.title)}
+              />
               <div className="v2-footer-copy">
                 <div className="v2-footer-title">
-                  <span>{selectedNode.title}</span>
+                  <span>{cleanSeparators(selectedNode.title)}</span>
                   {selectedNode.targetScore ? (
-                    <span className="v2-emerald" style={{ fontSize: '0.66rem' }}>
+                    <span className="v2-emerald" style={{ fontSize: '0.92rem' }}>
                       Goal {selectedNode.targetScore.toLocaleString()}
                     </span>
                   ) : null}
                   {selectedNode.moneyReward ? (
-                    <span className="v2-gold" style={{ fontSize: '0.66rem' }}>
+                    <span className="v2-gold" style={{ fontSize: '0.92rem' }}>
                       +${selectedNode.moneyReward}
                     </span>
                   ) : null}
                   {selectedNode.pearlReward ? (
-                    <span className="v2-pearl" style={{ fontSize: '0.66rem' }}>
-                      +{selectedNode.pearlReward} Pearls
+                    <span className="v2-pearl" style={{ fontSize: '0.92rem' }}>
+                      +{formatPearls(selectedNode.pearlReward)}
                     </span>
                   ) : null}
                   {selectedNode.dreadDelta && selectedNode.dreadDelta > 0 ? (
-                    <span className="v2-crimson" style={{ fontSize: '0.66rem' }}>
+                    <span className="v2-crimson" style={{ fontSize: '0.92rem' }}>
                       +{selectedNode.dreadDelta} Dread
                     </span>
                   ) : null}
@@ -285,10 +306,10 @@ export function SeaChartView({
                   {selectedLoc
                     ? `${V2_WATER_TYPE_LABELS[selectedLoc.waterType]}: ${selectedLoc.shortDesc}`
                     : selectedBoss
-                      ? `${selectedBoss.title} — ${selectedBoss.shortDesc}`
+                      ? `${cleanSeparators(selectedBoss.title)}. ${selectedBoss.shortDesc}`
                       : selectedMini
-                        ? `${selectedMini.title} — ${selectedMini.shortDesc}`
-                        : selectedNode.subtitle}
+                        ? `${cleanSeparators(selectedMini.title)}. ${selectedMini.shortDesc}`
+                        : cleanSeparators(selectedNode.subtitle)}
                 </div>
               </div>
             </div>

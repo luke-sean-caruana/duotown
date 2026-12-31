@@ -701,26 +701,26 @@ export const V2_EVENT_LIST: V2EventDef[] = [
         id: 'burn',
         label: 'Burn the tag',
         riskText: '+6 Dread, Syndicate -1',
-        rewardText: 'Something remembers',
+        rewardText: 'Reveal the first Ledger page',
         canAfford: always,
         resolve: () => ({
-          summary: 'The tag melts green. The fish stops pretending to be dead.',
-          addFlags: ['tagged_fish_burned'],
+          summary: 'The tag melts green, revealing page one of the Ledger in the ash.',
+          addFlags: ['tagged_fish_burned', 'page_1'],
           dreadDelta: 6,
           factionDelta: { syndicate: -1 },
         }),
       },
       {
         id: 'route',
-        label: "Chart the tag's route",
+        label: 'Chart and burn the tag',
         badge: 'ORIGIN',
         riskText: '+5 Dread',
         rewardText: 'A Ledger page',
         visible: isOrigin('gacha_angler'),
         canAfford: always,
         resolve: () => ({
-          summary: "The tag's route spells a page number. Page one. You find it in the reeds.",
-          addFlags: ['page_1'],
+          summary: 'The route leads to page one in the reeds. You burn the tag.',
+          addFlags: ['page_1', 'tagged_fish_burned'],
           dreadDelta: 5,
         }),
       },
@@ -902,10 +902,11 @@ export const V2_EVENT_LIST: V2EventDef[] = [
         label: 'Answer the singing',
         badge: 'DREAD',
         riskText: '+10 Dread',
-        rewardText: 'Choir blessing, Choir +2',
+        rewardText: 'Crown of Barbs, Choir blessing, Choir +2',
         visible: dreadAtLeast(2),
         canAfford: always,
         resolve: () => ({
+          grantRelic: 'rel_crown_of_barbs',
           summary: 'You sing a note you never learned. Oona weeps. The Mouth smiles.',
           addFlags: ['choir_blessed'],
           factionDelta: { choir: 2 },
@@ -1131,10 +1132,11 @@ export const V2_EVENT_LIST: V2EventDef[] = [
         label: 'Tithe something warmer',
         costText: 'A random Curse',
         riskText: '+5 Dread',
-        rewardText: 'Choir blessing, Choir +1',
+        rewardText: 'Pact Chalice, Choir blessing, Choir +1',
         canAfford: always,
         resolve: () => ({
           summary: 'You bleed into the salt. It turns pink and sings. You are blessed. Mostly.',
+          grantRelic: 'rel_pact_chalice',
           applyCurse: 'random',
           addFlags: ['choir_blessed'],
           factionDelta: { choir: 1 },
@@ -1170,6 +1172,7 @@ export const V2_EVENT_IDS: V2EventId[] = V2_EVENT_LIST.map((e) => e.id);
 // ---------------------------------------------------------------------------
 
 export function eventContextFromRun(run: V2RunState): V2EventContext {
+  const lureSlots = Math.max(0, run.lureSlots - run.debt.lockedLureSlots);
   return {
     tide: run.tide,
     originId: run.narrative.originId,
@@ -1178,8 +1181,8 @@ export function eventContextFromRun(run: V2RunState): V2EventContext {
     dread: run.narrative.dread,
     debtPrincipal: run.debt.principal,
     lineDurability: run.line.durability,
-    lureCount: run.lures.length,
-    lureSlots: run.lureSlots,
+    lureCount: Math.min(run.lures.length, lureSlots),
+    lureSlots,
     baitCount: run.baits.length,
     baitSlots: run.baitSlots,
     curseCount: run.curses.length,

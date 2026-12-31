@@ -16,7 +16,7 @@ import type {
   EffectOp,
 } from '../types/state';
 import { pick } from './seaChart';
-import { passive, refreshSlots } from './rules';
+import { activeLures, lureLimit, passive, refreshSlots } from './rules';
 
 export class IllegalCommand extends Error {}
 export function requireAction(ok: unknown, msg = 'Unavailable action'): asserts ok {
@@ -48,7 +48,7 @@ export function dread(r: V2RunState, delta: number) {
   );
   if (n.dread >= 100) {
     n.markOfKrakenCount++;
-    n.dread = 75;
+    n.dread = 60;
     n.saltMarks = Math.min(3, n.saltMarks + 1);
   }
   n.dreadTier = dreadTierFor(n.dread);
@@ -57,7 +57,7 @@ export function repair(r: V2RunState, value: number) {
   r.line.durability = Math.min(r.line.maxDurability, Math.max(0, r.line.durability + value));
 }
 function grow(r: V2RunState, tag: string) {
-  for (const l of r.lures)
+  for (const l of activeLures(r))
     for (const rule of db.getLure(l.id).rules)
       if (rule.tags?.includes(tag))
         for (const op of rule.ops)
@@ -81,7 +81,9 @@ export function applyEffect(r: V2RunState, op: EffectOp, rng: () => number) {
       r.chumRemaining += op.value;
       break;
     case 'apply_curse': {
-      const id = op.curseId === 'random' ? pick(db.V2_CURSE_LIST, rng).id : op.curseId;
+      const available = db.V2_CURSE_LIST.filter((x) => !r.curses.includes(x.id));
+      if (!available.length) break;
+      const id = op.curseId === 'random' ? pick(available, rng).id : op.curseId;
       if (!r.curses.includes(id)) r.curses.push(id);
       break;
     }
@@ -116,13 +118,15 @@ export function useBait(s: V2SessionState, i: number, rng: () => number) {
   requireAction(Number.isInteger(i) && r.baits[i]);
   const b = db.getBait(r.baits.splice(i, 1)[0]);
   grow(r, 'on_bait_used');
-  if (b.id === 'clone_jar' && r.lures.length && r.lures.length < r.lureSlots - r.debt.lockedLureSlots) {
-    const l = pick(r.lures, rng);
-    r.lures.push({ ...structuredClone(l), instanceId: entity(s) });
+  if (b.id === 'clone_jar') {
+    const pool = activeLures(r).filter((x) => db.getLure(x.id).category !== 'evolved');
+    if (!pool.length || r.lures.length >= lureLimit(r)) r.money += 8;
+    else r.lures.push({ ...lure(entity(s), pick(pool, rng).id), scalingValue: 1 });
+    refreshSlots(r);
     return;
   }
   if (b.targetable === 'lure') {
-    const l = r.lures[0];
+    const l = activeLures(r)[0];
     requireAction(l);
     if (b.id === 'polishing_cloth')
       l.edition = l.edition === 'standard' ? 'foil' : l.edition === 'foil' ? 'holo' : 'polychrome';
@@ -151,11 +155,26 @@ export function useBait(s: V2SessionState, i: number, rng: () => number) {
 export function rerollPrice(n: number) {
   return 4 + (n * (n + 1)) / 2;
 }
+function priceMultiplier(r: V2RunState) {
+  return (
+    getHeatModifiers(r.heat).shopPriceMult *
+    (1 + 0.15 * r.narrative.saltMarks) *
+    (1 - passive(r, 'shopDiscountPct'))
+  );
+}
+export function crewPrice(r: V2RunState, id: V2RunState['crew'][number]['id']) {
+  return Math.ceil(db.getCrew(id).cost * priceMultiplier(r));
+}
+export function canSocket(l: OwnedV2Lure, id: TackleModId) {
+  return (
+    l.sockets.length < l.maxSockets && !l.sockets.some((x) => db.getTackleMod(x).kind === db.getTackleMod(id).kind)
+  );
+}
 export function rollShop(s: V2SessionState, rng: () => number, old?: V2ShopState): V2ShopState {
   const r = s.run,
     offers: V2ShopOffer[] = [],
-    n = old ? old.rerollsUsed + 1 : 0;
-  const priceMult = getHeatModifiers(r.heat).shopPriceMult * (1 - passive(r, 'shopDiscountPct'));
+    n = old ? old.rerollsUsed + (old.freeRerolls ? 0 : 1) : 0;
+  const priceMult = priceMultiplier(r);
   function add(
     kind: V2ShopOffer['kind'],
     items: readonly {
@@ -167,7 +186,9 @@ export function rollShop(s: V2SessionState, rng: () => number, old?: V2ShopState
       isCursed?: boolean;
     }[],
   ) {
-    const pool = items.filter((x) => !offers.some((y) => y.refId === x.id));
+    const pool = items.filter(
+      (x) => (kind !== 'lure' || !r.lures.some((l) => l.id === x.id)) && !offers.some((y) => y.refId === x.id),
+    );
     if (!pool.length) return;
     const d = pick(pool, rng);
     offers.push({
@@ -188,15 +209,25 @@ export function rollShop(s: V2SessionState, rng: () => number, old?: V2ShopState
       'lure',
       i === 2 && r.narrative.flags.includes('marrow_cursed_unlocked') ? db.V2_CURSED_LURES : db.V2_STANDARD_LURES,
     );
+  if (!old && r.pendingTags.includes('poly_next') && offers[0]) offers[0].edition = 'polychrome';
   add('bait', db.V2_BAIT_LIST);
   add('chart', db.V2_TIDE_CHART_LIST);
   add('mod', db.V2_TACKLE_MOD_LIST);
+  if (!old && r.relics.length < 6 && rng() < 0.35)
+    add(
+      'relic',
+      db.V2_RELIC_LIST.filter((x) => x.source === 'shop' && !r.relics.includes(x.id)),
+    );
+  const wildcard = r.tide >= 4 && rng() < 0.25;
+  const unlocked = (x: { bossRuleId: string }) => wildcard || Object.hasOwn(r.bossDurabilityLostMap, x.bossRuleId);
   add(
-    'relic',
-    db.V2_RELIC_LIST.filter((x) => x.source === 'shop' && !r.relics.includes(x.id)),
+    'hat',
+    HAT_LIST.filter((x) => x.id !== r.equippedHatId && unlocked(x)),
   );
-  add('hat', HAT_LIST);
-  add('relic_rod', RELIC_ROD_LIST);
+  add(
+    'relic_rod',
+    RELIC_ROD_LIST.filter((x) => x.id !== r.activeRelicRodId && unlocked(x)),
+  );
   const crewOffers: V2ShopState['crewOffers'] = [];
   for (let i = 0; i < 3; i++) {
     const pool = db.V2_CREW_LIST.filter((x) => !crewOffers.includes(x.id) && !r.crew.some((c) => c.id === x.id));
@@ -207,8 +238,7 @@ export function rollShop(s: V2SessionState, rng: () => number, old?: V2ShopState
     crewOffers,
     rerollsUsed: n,
     rerollCost: rerollPrice(n),
-    freeRerolls:
-      old?.freeRerolls ?? passive(r, 'freeRerolls') + r.pendingTags.filter((x) => x === 'free_rerolls').length * 2,
+    freeRerolls: old ? 0 : Math.min(1, passive(r, 'freeRerolls') + Number(r.pendingTags.includes('free_rerolls'))),
     prepaidDebtThisVisit: old?.prepaidDebtThisVisit ?? false,
   };
 }
@@ -240,7 +270,7 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
         baseSellPrice: 3 + rank * 2 + Math.floor(Math.sqrt(f.weightKg)),
         pearlValue: rank >= 4 ? 1 : 0,
         aberrant: f.aberrant,
-        icePacked: r.activeEffects.some((x) => x.id === 'deck_olga' || x.id === 'ice_pack'),
+        icePacked: r.activeEffects.some((x) => x.id === 'deck_olga'),
       });
     } else if (c.type === 'clear.gut_fish') {
       r.chumRemaining++;
@@ -293,7 +323,7 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
   requireAction(p.kind === 'shop');
   const shop = p.shop;
   function owned(id: string) {
-    const l = r.lures.find((x) => x.instanceId === id);
+    const l = r.lures.slice(0, lureLimit(r)).find((x) => x.instanceId === id);
     requireAction(l);
     return l;
   }
@@ -304,7 +334,7 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
       spend(r, o.price);
       switch (o.kind) {
         case 'lure':
-          requireAction(r.lures.length < r.lureSlots - d.lockedLureSlots);
+          requireAction(r.lures.length < lureLimit(r));
           r.lures.push(lure(entity(s), o.refId as V2LureId, o.edition));
           break;
         case 'bait':
@@ -315,6 +345,7 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
           r.looseMods.push(o.refId as TackleModId);
           break;
         case 'relic':
+          requireAction(r.relics.length < 6 && !r.relics.includes(o.refId as RelicId));
           r.relics.push(o.refId as RelicId);
           break;
         case 'chart':
@@ -332,13 +363,12 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
     }
     case 'shop.recruit_crew':
       requireAction(shop.crewOffers.includes(c.crewId) && r.crew.length < r.crewSlots);
-      spend(r, db.getCrew(c.crewId).cost);
+      spend(r, crewPrice(r, c.crewId));
       r.crew.push({ id: c.crewId, bondLevel: 1, blindsSurvived: 0, activeUsedThisBlind: false });
       shop.crewOffers.splice(shop.crewOffers.indexOf(c.crewId), 1);
       break;
     case 'shop.reroll':
-      if (shop.freeRerolls) shop.freeRerolls--;
-      else spend(r, shop.rerollCost);
+      if (!shop.freeRerolls) spend(r, shop.rerollCost);
       p.shop = rollShop(s, rng, shop);
       break;
     case 'shop.sell_lure': {
@@ -349,12 +379,12 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
       break;
     }
     case 'shop.reorder_lures':
-      requireAction(r.lures[c.fromIdx] && r.lures[c.toIdx]);
+      requireAction(c.fromIdx < lureLimit(r) && c.toIdx < lureLimit(r) && r.lures[c.fromIdx] && r.lures[c.toIdx]);
       r.lures.splice(c.toIdx, 0, ...r.lures.splice(c.fromIdx, 1));
       break;
     case 'shop.socket_mod': {
       const l = owned(c.lureInstanceId);
-      requireAction(l.sockets.length < l.maxSockets && r.looseMods.includes(c.modId));
+      requireAction(canSocket(l, c.modId) && r.looseMods.includes(c.modId));
       l.sockets.push(...r.looseMods.splice(r.looseMods.indexOf(c.modId), 1));
       break;
     }
@@ -372,7 +402,13 @@ export function economy(s: V2SessionState, c: V2Command, rng: () => number) {
       requireAction(recipe && a !== b && r.pearls >= cost);
       r.pearls -= cost;
       r.looseMods.push(...a.sockets, ...b.sockets);
-      r.lures[r.lures.indexOf(a)] = lure(entity(s), recipe.id, a.edition);
+      const editions: Edition[] = ['standard', 'foil', 'holo', 'polychrome'];
+      const edition = editions[Math.max(editions.indexOf(a.edition), editions.indexOf(b.edition))];
+      r.lures[r.lures.indexOf(a)] = {
+        ...lure(entity(s), recipe.id, edition),
+        scalingValue: Math.max(a.scalingValue, b.scalingValue),
+        corrupted: a.corrupted || b.corrupted,
+      };
       r.lures.splice(r.lures.indexOf(b), 1);
       break;
     }

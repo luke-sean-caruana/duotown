@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { HeatLevel, MiniBossId, V2BossRuleId } from '../../types/ids';
+import type { V2ReelConfig, V2ReelState } from '../../types/state';
 import { createDefaultPhysicsMod } from '../../core/modifiers';
+import {
+  PARRY_WHIFF_LOCKOUT,
+  PUMP_HEAT,
+  applyV2Pump,
+  createV2ReelState,
+  isFeintExposed,
+  isSteamParryReady,
+  stepV2Reel,
+  toV2ReelLiveState,
+  triggerTackleSkill,
+} from '../../fishing/reelPhysics';
+import { unlockedMechanicsForTide } from '../../fishing/unlocks';
 import {
   HEAT_STEPS,
   MINI_BOSS_BY_ID,
@@ -252,5 +265,105 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
     expect(snapped.durabilityLostThisFight).toBe(15);
     expect(snapped.taxPaidThisBlind).toBe(1);
     expect(snapped.lastTaunt).toBe(getBossTaunt('snag', 'line_snap', MID));
+  });
+});
+
+describe('boss fights run on the Audit 2 reel physics fixes', () => {
+  const DT = 1 / 60;
+  const bossReelConfig = (bossId: V2BossRuleId, tide: number, miniBossId?: MiniBossId): V2ReelConfig => {
+    const fight = createBossFightState({ bossId, miniBossId, maxResolve: 1000, heat: 5, rng: MID });
+    const def = miniBossId ? MINI_BOSS_BY_ID[miniBossId] : V2_BOSS_BY_ID[bossId];
+    return {
+      difficulty: 6,
+      behavior: 'darting',
+      bossRuleId: bossId,
+      sweetZoneBonus: 0,
+      turboActive: false,
+      tide,
+      dread: 0,
+      lineDurability: 80,
+      unlocks: unlockedMechanicsForTide(tide),
+      initialFatigueBonus: 0,
+      creatureMoves: [...def.creatureMoves],
+      current: { vx: 0, vy: 0, riptideCycleSec: null },
+      physicsMod: getEffectiveBossPhysicsMod(fight, 5),
+    };
+  };
+  const bossState = (config: V2ReelConfig, overrides: Partial<V2ReelState> = {}): V2ReelState => ({
+    ...createV2ReelState(config, MID),
+    ...overrides,
+  });
+
+  it('Brake cools the line and eases drain during a Tide 9 Vane fight', () => {
+    const config = bossReelConfig('ledger_audit', 9);
+    const s = bossState(config, { lineHeat: 0.8, progress: 60 });
+    const braked = stepV2Reel(s, 0.1, { pull: -1, brakeHeld: true }, config, MID);
+    const free = stepV2Reel(s, 0.1, { pull: -1 }, config, MID);
+    expect(braked.lineHeat).toBeLessThan(s.lineHeat);
+    expect(free.lineHeat).toBeGreaterThan(s.lineHeat);
+    expect(s.progress - braked.progress).toBeLessThan(s.progress - free.progress);
+    expect(applyV2Pump(s, -1, config, { brakeHeld: true }).nextState.lineHeat).toBeCloseTo(0.8 + PUMP_HEAT, 5);
+  });
+
+  it('keeps the 0.20s parry whiff short enough to parry a boss lunge after an early press', () => {
+    const config = bossReelConfig('ledger_audit', 9);
+    let s = bossState(config, {
+      lineHeat: 0,
+      lunge: {
+        phase: 'idle',
+        cooldownTimer: 0.05,
+        windupRemaining: 0,
+        stunRemaining: 0,
+        lungeDir: 1,
+        parryWhiffRemaining: 0,
+      },
+    });
+    s = stepV2Reel(s, DT, { pull: -1, parryPressed: true }, config, MID);
+    expect(s.lunge.parryWhiffRemaining).toBeCloseTo(PARRY_WHIFF_LOCKOUT, 5);
+    for (let i = 0; i < 13; i++) s = stepV2Reel(s, DT, { pull: -1 }, config, MID);
+    expect(s.lunge.phase).toBe('windup');
+    const parried = stepV2Reel(s, DT, { pull: -1, parryPressed: true }, config, MID);
+    expect(parried.lunge.phase).toBe('stunned');
+    expect(parried.parryCount).toBe(1);
+  });
+
+  it('never penalizes Hold-to-Pump on a wrong direction, even with boss slip multipliers', () => {
+    const config = bossReelConfig('heavy_swell', 6);
+    const s = bossState(config, { progress: 45, lineHeat: 0.3, elapsed: 3 });
+    const held = applyV2Pump(s, s.fishDir, config, { holdToPump: true });
+    expect(held).toMatchObject({ pumped: false, reason: 'wrong_dir' });
+    expect(held.nextState).toBe(s);
+    expect(held.nextState.wrongPumps).toBe(0);
+    expect(applyV2Pump(s, s.fishDir, config).nextState.wrongPumps).toBe(1);
+  });
+
+  it('Sonar exposes Mirror Carp feints without forcing a real reversal', () => {
+    const config = bossReelConfig('leviathan', 8, 'mb_mirror_carp');
+    expect(config.creatureMoves).toContain('mimic');
+    const feinting = bossState(config, { telegraphRemaining: 0.12, telegraphKind: 'feint' });
+    expect(toV2ReelLiveState(feinting, -1, config).telegraphKind).toBe('real');
+
+    const sonared = triggerTackleSkill(feinting, 'sonar', config).nextState;
+    expect(sonared.telegraphKind).toBe('feint');
+    expect(isFeintExposed(sonared)).toBe(true);
+    expect(toV2ReelLiveState(sonared, -1, config)).toMatchObject({ telegraphKind: 'feint', feintExposed: true });
+
+    let s = sonared;
+    for (let i = 0; i < 12 && s.telegraphRemaining > 0; i++) {
+      s = stepV2Reel(s, DT, { pull: -1 }, config, MID);
+    }
+    expect(s.fishDir).toBe(sonared.fishDir);
+    expect(s.feintReadCount).toBe(1);
+  });
+
+  it('only opens the Steam Parry window in a Tide 10 Keeper fight on a hot lunge or overheat surge', () => {
+    const config = bossReelConfig('last_light', 10);
+    const hotDrag = bossState(config, { lineHeat: 0.8 });
+    expect(isSteamParryReady(hotDrag, config)).toBe(false);
+    expect(toV2ReelLiveState(hotDrag, -1, config).parryWindowOpen).toBe(false);
+    expect(isSteamParryReady({ ...hotDrag, overheatRemaining: 1 }, config)).toBe(true);
+    expect(
+      isSteamParryReady({ ...hotDrag, lunge: { ...hotDrag.lunge, phase: 'windup', windupRemaining: 0.4 } }, config),
+    ).toBe(true);
   });
 });

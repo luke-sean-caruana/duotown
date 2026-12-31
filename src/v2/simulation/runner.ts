@@ -8,6 +8,7 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
   let seconds = 0,
     commands = 0,
     casts = 0,
+    fishingNodes = 0,
     shops = 0,
     bosses = 0,
     invalid = '',
@@ -18,6 +19,8 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     if (phase.kind === 'gameover' || phase.kind === 'victory') break;
     const c = agent.choose(state);
     seconds += agent.seconds(c);
+    if (c.type === 'chart.enter_node' && run.chart.nodes.find((n) => n.id === c.nodeId)?.targetScore)
+      fishingNodes++;
     if (c.type === 'fishing.start_cast') casts++;
     if (c.type === 'shop.leave') shops++;
     if (c.type === 'clear.continue' && phase.kind === 'encounter_clear' && phase.summary.nodeKind === 'tide_boss')
@@ -41,6 +44,8 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
   const { phase, run } = state.session!;
   return {
     seed,
+    rodId,
+    fishingNodes,
     policy,
     commands,
     casts,

@@ -9,6 +9,8 @@ const runsPerPolicy = Number(process.argv[2] ?? 500);
 const firstSeed = Number(process.argv[3] ?? 1000);
 
 if (isMainThread) {
+  if (!Number.isSafeInteger(runsPerPolicy) || runsPerPolicy < 1 || !Number.isSafeInteger(firstSeed))
+    throw Error('Provide a positive sample size and an integer seed');
   const startMs = Date.now();
   const policies = ['novice', 'average', 'skilled', 'exploiter'];
   const rods = ['bamboo', 'gacha_angler', 'deep_carbon', 'high_roller'];
@@ -50,9 +52,9 @@ if (isMainThread) {
   const summary = mc.summarize(results);
 
   const pct = (arr, p) => {
-    if (!arr.length) return 0;
+    if (!arr.length) return null;
     const s = [...arr].sort((a, b) => a - b);
-    return s[Math.min(s.length - 1, Math.floor((s.length - 1) * p))];
+    return +s[Math.min(s.length - 1, Math.floor((s.length - 1) * p))].toFixed(1);
   };
 
   const detailed = policies.map((policy) => {
@@ -63,18 +65,28 @@ if (isMainThread) {
     for (const l of losses) reasons[l.reason] = (reasons[l.reason] ?? 0) + 1;
     const rodWins = {};
     for (const rod of rods) {
-      const rr = rows.filter((r) => r.seed % 4 === rods.indexOf(rod));
-      rodWins[rod] = rr.length ? +(rr.filter((r) => r.won).length / rr.length).toFixed(3) : 0;
+      const rr = rows.filter((r) => r.rodId === rod);
+      rodWins[rod] = rr.length ? +(rr.filter((r) => r.won).length / rr.length).toFixed(3) : null;
     }
     return {
       policy,
       n: rows.length,
       winRate: +(wins.length / rows.length).toFixed(3),
-      winMinutesP10: +pct(wins.map((w) => w.minutes), 0.1).toFixed(1),
-      winMinutesP50: +pct(wins.map((w) => w.minutes), 0.5).toFixed(1),
-      winMinutesP90: +pct(wins.map((w) => w.minutes), 0.9).toFixed(1),
+      winMinutesP10: pct(
+        wins.map((w) => w.minutes),
+        0.1,
+      ),
+      winMinutesP50: pct(
+        wins.map((w) => w.minutes),
+        0.5,
+      ),
+      winMinutesP90: pct(
+        wins.map((w) => w.minutes),
+        0.9,
+      ),
       allMeanMin: +(rows.reduce((a, r) => a + r.minutes, 0) / rows.length).toFixed(1),
       meanTide: +(rows.reduce((a, r) => a + r.tide, 0) / rows.length).toFixed(2),
+      castsPerNode: summary.groups.find((g) => g.policy === policy).castsPerNode,
       meanCatches: +(rows.reduce((a, r) => a + r.catches, 0) / rows.length).toFixed(1),
       meanSnaps: +(rows.reduce((a, r) => a + r.snaps, 0) / rows.length).toFixed(2),
       lossReasons: reasons,
@@ -83,6 +95,7 @@ if (isMainThread) {
   });
 
   await vite.close();
+  if (!Object.values(summary.checks).every(Boolean)) process.exitCode = 1;
   console.log(
     JSON.stringify(
       {

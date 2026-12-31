@@ -47,7 +47,6 @@ export function SidebarHud({
       : 0;
 
   const filledDreadPips = Math.max(0, Math.min(5, Math.ceil(run.narrative.dread / 20)));
-  const totalMods = run.lures.reduce((sum, l) => sum + l.sockets.length, 0);
   const lineRatio = run.line.maxDurability > 0 ? run.line.durability / run.line.maxDurability : 1;
 
   return (
@@ -74,11 +73,17 @@ export function SidebarHud({
       <div className="v2-well v2-progress-row">
         <div className="v2-progress-meta">
           <span className="v2-dim">Quota</span>
-          <span className="v2-display" style={{ fontSize: '0.7rem' }}>
+          <span className="v2-display" style={{ fontSize: '1rem' }}>
             {formatCompact(run.roundScore)} / {formatCompact(run.targetScore)}
           </span>
         </div>
-        <div className="v2-bar-track" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
+        <div
+          className="v2-bar-track"
+          role="progressbar"
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
           <div className="v2-bar-fill" style={{ width: `${progressPct}%` }} />
         </div>
       </div>
@@ -117,7 +122,7 @@ export function SidebarHud({
           </span>
         </div>
 
-        <div className="v2-res-cell" title={`Cash ($${run.money}) and Pearls (${run.pearls})`}>
+        <div className="v2-res-cell" title="Cash on hand">
           <span className="v2-res-label">Cash</span>
           <span className="v2-res-val v2-gold">${run.money}</span>
         </div>
@@ -168,22 +173,17 @@ export function SidebarHud({
         </div>
       </div>
 
-      {/* 6. Rod / Hat with Socket Mod Count */}
+      {/* 6. Equipped Rod & Hat */}
       <div className="v2-well v2-gear-row">
         <div className="v2-gear-item" title={relicRod ? relicRod.shortDesc : rod.shortDesc}>
           <V2Sprite id={relicRod ? relicRod.id : rod.spriteId} size={22} />
           <span className="v2-gear-name">{relicRod ? relicRod.name : rod.name}</span>
         </div>
-        <div className="v2-gear-item">
-          {hat && <V2Sprite id={hat.id} size={20} title={`${hat.name}: ${hat.upside}`} />}
-          <span
-            className="v2-dim"
-            style={{ fontSize: '0.82rem' }}
-            title={`${totalMods} socketed Tackle Mods, ${run.looseMods.length} loose`}
-          >
-            Mods {totalMods}
-          </span>
-        </div>
+        {hat && (
+          <div className="v2-gear-item">
+            <V2Sprite id={hat.id} size={20} title={`${hat.name}: ${hat.upside}`} />
+          </div>
+        )}
       </div>
 
       {/* 7. Livewell Sprites */}
@@ -194,7 +194,7 @@ export function SidebarHud({
         </div>
         <div className="v2-livewell-sprites">
           {run.livewell.length === 0 ? (
-            <span className="v2-dim" style={{ fontSize: '0.82rem' }}>
+            <span className="v2-dim" style={{ fontSize: '0.84rem' }}>
               Empty
             </span>
           ) : (
@@ -204,7 +204,7 @@ export function SidebarHud({
                 id={fish.speciesId}
                 size={22}
                 edition={fish.edition}
-                title={`${fish.name} (${fish.weightKg.toFixed(1)} kg) — ${fish.scoreValue.toLocaleString()} pts`}
+                title={`${fish.name} (${fish.weightKg.toFixed(1)} kg, ${fish.scoreValue.toLocaleString()} pts)`}
               />
             ))
           )}
@@ -217,7 +217,7 @@ export function SidebarHud({
           Ice Hold {run.iceHold.length}/{run.iceHoldSlots}
         </span>
         <span className="v2-pearl" title="Pearls for Tackle Bench merges and Gacha">
-          Pearls {run.pearls}
+          {run.pearls} {run.pearls === 1 ? 'Pearl' : 'Pearls'}
         </span>
       </div>
 

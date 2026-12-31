@@ -267,6 +267,8 @@ export interface EndingContext {
   flags: StoryFlag[];
   dread: number;
   debtPrincipal: number;
+  saltMarks?: number;
+  bloodLienActive?: boolean;
   factionStanding: Record<FactionId, number>;
 }
 
@@ -282,11 +284,11 @@ export const ENDING_REQUIREMENTS: Record<EndingId, (ctx: EndingContext) => boole
     c.debtPrincipal <= 0 &&
     ((c.factionStanding.syndicate >= FACTION_ENDING_THRESHOLD && !c.flags.includes('vane_insulted')) ||
       (c.factionStanding.smugglers >= FACTION_ENDING_THRESHOLD && c.flags.includes('vane_insulted'))),
-  paid_in_full: () => true,
+  paid_in_full: (c) => c.debtPrincipal === 0 && !c.bloodLienActive && !c.saltMarks,
 };
 
 export interface EndingResolution {
-  endingId: EndingId;
+  endingId: EndingId | null;
   secret: boolean;
   /** Every ending whose requirements passed, in priority order. */
   qualified: EndingId[];
@@ -294,8 +296,8 @@ export interface EndingResolution {
 
 export function resolveEnding(ctx: EndingContext): EndingResolution {
   const qualified = ENDING_PRIORITY.filter((id) => ENDING_REQUIREMENTS[id](ctx));
-  const endingId = qualified[0] ?? 'paid_in_full';
-  return { endingId, secret: ENDINGS[endingId].secret, qualified };
+  const endingId = qualified[0] ?? null;
+  return { endingId, secret: endingId !== null && ENDINGS[endingId].secret, qualified };
 }
 
 export function getEndingBeat(endingId: EndingId): StoryBeat {

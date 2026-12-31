@@ -99,16 +99,24 @@ describe('transactions', () => {
     s.phase = { kind: 'shop', shop: rollShop(s, makeLocalRng(1)) };
     r.pearls = 4;
     r.lures = [lure('a', 'heavy_lead'), lure('b', 'carapace_anvil')];
+    Object.assign(r.lures[0], { scalingValue: 2.5, edition: 'polychrome', corrupted: true });
     r.looseMods = ['hook_barbed'];
     const mod = step(g, { type: 'shop.socket_mod', lureInstanceId: 'b', modId: 'hook_barbed' });
     const merged = step(mod, { type: 'shop.merge_lures', leftInstanceId: 'b', rightInstanceId: 'a' }).session!.run;
     expect(merged.lures.map((x) => x.id)).toEqual(['evo_monolith_lead']);
     expect(merged.pearls).toBe(0);
+    expect(merged.lures[0]).toMatchObject({ scalingValue: 2.5, edition: 'polychrome', corrupted: true });
     expect(merged.looseMods).toEqual(['hook_barbed']);
   });
   it('impounds the ship after two defaults', () => {
     const g = start(),
-      audit = { kind: 'debt_audit', dueAmount: 6, paid: false, defaulted: false, offersAmendment: true } as const;
+      audit = {
+        kind: 'debt_audit',
+        dueAmount: 6,
+        paid: false,
+        defaulted: false,
+        offersAmendment: true,
+      } as const;
     g.session!.phase = audit;
     const next = step(g, { type: 'audit.forfeit' });
     expect(next.session!.run.debt.bloodLienActive).toBe(true);
@@ -155,13 +163,13 @@ describe('score cascade', () => {
     expect(b.finalScore).toBe(x.species.baseScore + 12 + 20);
     expect(b.finalMult).toBeCloseTo((x.species.baseMult + 3) * 1.25 * 1.25 * 1.35);
   });
-  it('guards copy cycles and resolves chains including mods', () => {
+  it('guards copy cycles and copies only base rules through chains', () => {
     const x = sample();
     x.run.lures = [lure('a', 'blueprint_jig'), lure('b', 'mirror_spoon')];
     expect(evaluateV2CatchScore(x).totalPoints).toBeGreaterThan(0);
     x.run.lures = [lure('a', 'blueprint_jig'), lure('b', 'blueprint_jig'), lure('c', 'rusty_spoon')];
     x.run.lures[2].sockets = ['hook_barbed'];
-    expect(evaluateV2CatchScore(x).finalScore).toBe(x.species.baseScore + 3 * 55);
+    expect(evaluateV2CatchScore(x).finalScore).toBe(x.species.baseScore + 3 * 30 + 25);
   });
   it('caps scaler growth and overflow against a breakbar without changing the run', () => {
     const x = sample();
@@ -213,7 +221,13 @@ describe('campaign integration', () => {
       firstCaughtAt: 0,
     };
     g.profile.v2AquariumSlots[0] = 'bass';
-    g.session!.phase = { kind: 'debt_audit', dueAmount: 6, defaulted: false, paid: false, offersAmendment: true };
+    g.session!.phase = {
+      kind: 'debt_audit',
+      dueAmount: 6,
+      defaulted: false,
+      paid: false,
+      offersAmendment: true,
+    };
     const draft = step(g, { type: 'audit.pay_debt' });
     expect(dispatchV2(draft, { type: 'tank.draft_pick', speciesId: 'sunfish' }).ok).toBe(false);
     const chosen = step(draft, { type: 'tank.draft_pick', speciesId: 'bass' });
@@ -240,5 +254,167 @@ describe('campaign integration', () => {
     expect(hit.finalMult).toBe(x.species.baseMult * 3);
     x.rng = () => 0.99;
     expect(evaluateV2CatchScore(x).finalScore).toBe(hit.finalScore + 20);
+  });
+});
+
+describe('balance regressions', () => {
+  it('preserves raw catch scores and releases the full quota by the last available cast', () => {
+    const x = sample();
+    x.run.activeNodeId = x.run.chart.nodes[0].id;
+    x.run.targetScore = 12;
+    x.run.maxCasts = 2;
+    x.run.castsRemaining = 1;
+    const first = evaluateV2CatchScore(x);
+    expect(first.totalPoints).toBeGreaterThan(x.run.targetScore);
+    expect(first.cappedPoints).toBe(6);
+    x.run.castsRemaining = 0;
+    expect(evaluateV2CatchScore(x).cappedPoints).toBe(first.totalPoints);
+  });
+  it.each(['fishing_standard', 'tide_boss'] as const)('pays interest only at the tide boss (%s)', (kind) => {
+    const g = start(),
+      r = g.session!.run;
+    const node = r.chart.nodes.find((x) => x.kind === kind)!;
+    for (const n of r.chart.nodes) n.state = n === node ? 'reachable' : 'locked';
+    const entered = step(g, { type: 'chart.enter_node', nodeId: node.id });
+    const cast = step(entered, {
+      type: 'fishing.start_cast',
+      tier: 1,
+      bobberX: 0.5,
+      bobberY: 0.5,
+      headSweetSpot: false,
+      spotBonus: false,
+    });
+    const run = cast.session!.run;
+    run.roundScore = run.targetScore;
+    run.money = 20;
+    const cleared = step(cast, { type: 'fishing.bail_cast' }).session!.run;
+    expect(cleared.money).toBe(20 + node.moneyReward! + cleared.castsRemaining + (kind === 'tide_boss' ? 4 : 0));
+  });
+  it('keeps the tide-clear beat until dismissed and then plays the opener', () => {
+    const g = start(),
+      s = g.session!;
+    s.phase = { kind: 'limp_home', bossName: 'Pete', durabilityCost: 10, dreadCost: 15, debtCost: 12 };
+    s.run.money = 30;
+    s.run.activeEffects.push({ id: 'blind-test', name: 'Test', expires: 'blind', rules: [] });
+    const audit = step(g, { type: 'limp_home.accept' });
+    expect(audit.session!.run.activeEffects).toHaveLength(0);
+    const next = step(audit, { type: 'audit.pay_debt' });
+    expect(next.session!.run.narrative.pendingBeat?.id).toBe('tide-1-clear');
+    expect(step(next, { type: 'story.skip_beat' }).session!.run.narrative.pendingBeat?.id).toBe('tide-2-open');
+  });
+  it('always offers one harbor and requires fishing before it', () => {
+    const rng = makeLocalRng(3);
+    const eliteRules = new Map<string, string>();
+    for (let i = 0; i < 200; i++) {
+      const chart = generateSeaChart(1 + (i % 10), rng);
+      const shops = chart.nodes.filter((x) => x.kind === 'harbor_outpost');
+      expect(shops).toHaveLength(1);
+      expect(shops[0].col).toBe(3);
+      for (const node of chart.nodes.filter((x) => x.col === 2)) {
+        expect(node.nextIds).toContain(shops[0].id);
+        expect(node.skipTagId).toBeUndefined();
+        if (!node.targetScore)
+          expect(
+            chart.nodes.filter((x) => x.nextIds.includes(node.id)).every((x) => x.targetScore && !x.skipTagId),
+          ).toBe(true);
+        if (node.miniBossId) eliteRules.set(node.miniBossId, node.bossId!);
+      }
+      if (chart.tide >= 7)
+        expect(
+          chart.nodes.filter((x) =>
+            ['midnight_trench', 'storm_shoals', 'drowned_wharf'].includes(x.locationId ?? ''),
+          ),
+        ).toHaveLength(2);
+    }
+    expect(new Set(eliteRules.values()).size).toBe(10);
+  });
+  it('limits shop rolls and keeps the first paid reroll at $4', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    r.pendingTags.push('free_rerolls', 'poly_next');
+    const shop = rollShop(s, () => 0);
+    expect(shop.offers[0].edition).toBe('polychrome');
+    expect(shop.offers.some((o) => o.kind === 'lure' && r.lures.some((l) => l.id === o.refId))).toBe(false);
+    expect(shop.offers.some((o) => o.kind === 'hat' || o.kind === 'relic_rod')).toBe(false);
+    expect(shop.offers.find((o) => o.kind === 'relic')!.price).toBeGreaterThanOrEqual(12);
+    s.phase = { kind: 'shop', shop };
+    const after = step(g, { type: 'shop.reroll' }).session!;
+    expect(after.run.money).toBe(r.money);
+    expect(after.phase).toMatchObject({
+      kind: 'shop',
+      shop: { rerollsUsed: 0, freeRerolls: 0, rerollCost: 4 },
+    });
+    if (after.phase.kind === 'shop') expect(after.phase.shop.offers.some((o) => o.kind === 'relic')).toBe(false);
+  });
+  it('uses a Golden Ticket at zero pearls', () => {
+    const g = createV2Game();
+    g.profile.goldenTickets = 1;
+    const after = step(g, { type: 'meta.pull_gacha', count: 1 });
+    expect(after.profile.goldenTickets).toBe(0);
+    expect(after.profile.pearls).toBeGreaterThanOrEqual(0);
+  });
+  it('rejects duplicate mod kinds and strips upgrades from Clone Jar copies', () => {
+    const g = start(),
+      s = g.session!,
+      r = s.run;
+    r.lures[0].sockets = ['hook_barbed'];
+    r.lures[0].corrupted = true;
+    r.lures[0].edition = 'polychrome';
+    r.lures[0].scalingValue = 3;
+    r.looseMods = ['hook_cursed_claw'];
+    r.baits = ['clone_jar'];
+    s.phase = { kind: 'shop', shop: rollShop(s, makeLocalRng(14)) };
+    expect(
+      dispatchV2(g, {
+        type: 'shop.socket_mod',
+        modId: 'hook_cursed_claw',
+        lureInstanceId: r.lures[0].instanceId,
+      }).ok,
+    ).toBe(false);
+    const clone = step(g, { type: 'fishing.use_bait', slotIdx: 0 }).session!.run.lures[1];
+    expect(clone).toMatchObject({ edition: 'standard', scalingValue: 1, corrupted: false, sockets: [] });
+    r.lures = [];
+    expect(step(g, { type: 'fishing.use_bait', slotIdx: 0 }).session!.run.money).toBe(r.money + 8);
+  });
+  it('blocks self echoes and excludes rusted and locked gear', () => {
+    const x = sample();
+    x.run.lures = [
+      lure('a', 'echo_lure', 'foil'),
+      { ...lure('b', 'rusty_spoon'), rusted: true },
+      lure('c', 'heavy_lead'),
+    ];
+    x.run.lureSlots = 3;
+    x.run.debt.lockedLureSlots = 1;
+    expect(evaluateV2CatchScore(x).finalScore).toBe(x.species.baseScore + 50);
+  });
+  it('keeps bond rewards additive and uses maximum crew bond for the whistle', () => {
+    const x = sample();
+    x.run.lures = [lure('a', 'crew_whistle')];
+    x.run.crew = [{ id: 'deck_pip', bondLevel: 3, blindsSurvived: 9, activeUsedThisBlind: false }];
+    const b = evaluateV2CatchScore(x);
+    expect(b.finalScore).toBe(x.species.baseScore + 35);
+    expect(b.steps.find((y) => y.sourceId === 'deck_pip')).toMatchObject({
+      sourceType: 'crew',
+      moneyDelta: 1,
+    });
+  });
+  it('collects the audit after an amendment and defaults if the payment is still short', () => {
+    const g = start(),
+      s = g.session!;
+    s.run.money = 0;
+    s.phase = { kind: 'debt_audit', dueAmount: 6, paid: false, defaulted: false, offersAmendment: true };
+    const command = { type: 'audit.sign_amendment', amendmentId: 'ink_in_veins' } as const;
+    const paid = step(g, command).session!.run;
+    expect(paid.money).toBe(4);
+    expect(paid.debt.principal).toBe(30);
+    s.phase.dueAmount = 12;
+    expect(step(g, command).session!.run.debt.bloodLienActive).toBe(true);
+    s.run.tide = 10;
+    s.run.chart = generateSeaChart(10, makeLocalRng(3));
+    expect(step(g, { type: 'audit.forfeit' }).session!.phase).toMatchObject({
+      kind: 'gameover',
+      reason: 'debt_impoundment',
+    });
   });
 });

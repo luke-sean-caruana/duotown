@@ -1,4 +1,4 @@
-import { computeMetaCharmBonuses, pullMetaGacha } from '../../game/gacha';
+import { computeMetaCharmBonuses, GACHA_PULL_COST_1, pullMetaGacha } from '../../game/gacha';
 import { getPassiveGearEffects } from '../../expansion/bossUnlocks';
 import { getFish } from '../content/registry';
 import { passive } from './rules';
@@ -52,10 +52,11 @@ export function computeV2MetaCharmBonuses(p: V2MetaProfile): MetaCharmBonuses {
   });
 }
 export function getV2InterestCap(r: V2RunState, p: V2MetaProfile) {
-  return (
+  return Math.min(
+    8,
     passive(r, 'interestCap', 4) +
-    computeV2MetaCharmBonuses(p).interestCapBonus +
-    getPassiveGearEffects(r.equippedHatId, r.activeRelicRodId).interestCapBonus
+      computeV2MetaCharmBonuses(p).interestCapBonus +
+      getPassiveGearEffects(r.equippedHatId, r.activeRelicRodId).interestCapBonus,
   );
 }
 export function tankBonuses(r: V2RunState, p: V2MetaProfile) {
@@ -135,7 +136,8 @@ export function pullV2MetaGacha(
   count: 1 | 3,
   rng = makeLocalRng(p.totalCatches + p.pearls + p.epicPity),
 ): { results: GachaPullResult[]; nextProfile: V2MetaProfile } | null {
-  const out = pullMetaGacha(p, count, rng);
+  const free = count === 1 && p.goldenTickets > 0;
+  const out = pullMetaGacha(free ? { ...p, pearls: p.pearls + GACHA_PULL_COST_1 } : p, count, rng);
   if (!out) return null;
   const nextProfile = { ...p, ...out.nextMeta, v2Collection: { ...p.v2Collection } };
   // The frozen command set has no equip action. Fill open notches on acquisition.

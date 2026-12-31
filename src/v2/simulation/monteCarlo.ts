@@ -7,10 +7,13 @@ const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
 export function summarize(rows: Result[]) {
   const groups = (Object.keys(policies) as Policy[]).map((policy) => {
     const runs = rows.filter((x) => x.policy === policy);
+    const wins = runs.filter((x) => x.won);
     return {
       policy,
       count: runs.length,
       winRate: mean(runs.map((x) => Number(x.won))),
+      winMinutes: wins.length ? mean(wins.map((x) => x.minutes)) : null,
+      castsPerNode: runs.reduce((sum, x) => sum + x.casts, 0) / runs.reduce((sum, x) => sum + x.fishingNodes, 0),
       meanMinutes: mean(runs.map((x) => x.minutes)),
       meanTide: mean(runs.map((x) => x.tide)),
       meanCatches: mean(runs.map((x) => x.catches)),
@@ -18,10 +21,9 @@ export function summarize(rows: Result[]) {
     };
   });
   const [novice, average, skilled, exploiter] = groups;
-  // Only duration, skilled win rate, and invalid states have specified targets.
-  // Keep the remaining accounting and policy checks visible alongside those gates.
   const checks = {
     skilledDuration: skilled.meanMinutes >= 30 && skilled.meanMinutes <= 45,
+    skilledCasts: skilled.castsPerNode >= 3.5 && skilled.castsPerNode <= 4.5,
     skilledWinRate: skilled.winRate >= 0.2 && skilled.winRate <= 0.35,
     zeroInvalidStates: rows.every((x) => !x.invalid),
     equalSamples: groups.every((g) => g.count === skilled.count && g.count > 0),
@@ -31,7 +33,7 @@ export function summarize(rows: Result[]) {
     campaignBounds: rows.every((x) => x.tide >= 1 && x.tide <= 10),
     victoryProgress: rows.every((x) => !x.won || (x.tide === 10 && x.bosses >= 9)),
     bossProgress: rows.every((x) => x.bosses <= x.tide && x.bosses >= x.tide - 2),
-    shopBounds: rows.every((x) => x.shops <= 2 * x.tide),
+    shopBounds: rows.every((x) => x.shops <= x.tide),
     skillProgression:
       novice.meanTide <= average.meanTide &&
       average.meanTide <= skilled.meanTide &&

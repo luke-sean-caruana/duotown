@@ -13,8 +13,12 @@ import type {
 } from '../types/state';
 import type { V2ReelLiveState } from '../types/ui';
 
-export const START_PROGRESS = 24;
+export const START_PROGRESS = 22;
 export const MAX_STEP = 0.1;
+/** Counter-pull drain and pump gain, calibrated so Tide 1-10 fights land around 6-9s. */
+export const COUNTER_DRAIN_BASE = 7.5;
+export const COUNTER_DRAIN_PER_LEVEL = 0.9;
+export const PUMP_GAIN_BASE = 4.5;
 export const MIN_X = 0.08;
 export const MAX_X = 0.92;
 export const MIN_Y = 0.12;
@@ -29,10 +33,31 @@ export const PUMP_FATIGUE = 0.025;
 export const WRONG_PUMP_SLIP = 0.6;
 export const FATIGUE_DECAY = 0.02;
 export const UNDERTOW_DRAIN = 3.2;
-export const HOT_DRAG_MIN = 0.65;
+export const HOT_DRAG_MIN = 0.60;
 export const HOT_DRAG_MAX = 0.90;
+/** Hot Drag rewards: pump progress gain and fatigue gain multipliers. */
+export const HOT_DRAG_PUMP_MULT = 1.15;
+export const HOT_DRAG_FATIGUE_MULT = 1.2;
+/** Heat added per valid pump (Tide 3+). Brake never adds pump heat. */
+export const PUMP_HEAT = 0.045;
+export const SNAG_PUMP_HEAT = 0.03;
+export const WRONG_PUMP_HEAT = 0.1;
+/** Holding Brake cools the line and slows passive drain (Tide 3+). */
+export const BRAKE_COOL_RATE = 0.52;
+export const BRAKE_DRAIN_MULT = 0.65;
 export const OVERHEAT_DURATION = 1.4;
 export const MAX_SWEET_STREAK = 10;
+/** Lockout after a parry press that hit nothing. Must stay well below LUNGE_WINDUP_TIME. */
+export const PARRY_WHIFF_LOCKOUT = 0.2;
+export const LUNGE_WINDUP_TIME = 0.58;
+export const LUNGE_WINDUP_TIME_SONAR = 0.72;
+/** Steam Parry (Tide 9+) needs at least this much line heat. */
+export const STEAM_PARRY_MIN_HEAT = 0.65;
+/** Ink Cloud wipe: rapid A/D flips build a boost that shaves ink faster. */
+export const INK_WIPE_FLIP_GAIN = 0.3;
+export const INK_WIPE_FLIP_SHAVE = 0.08;
+export const INK_WIPE_DECAY = 1.5;
+export const INK_WIPE_RATE_MULT = 1.5;
 
 const DEPTH_STEER_SPEED = 0.62;
 const POINTER_SLEW_SPEED = 1.4;
@@ -91,6 +116,29 @@ export const V2_BEHAVIORS: Record<V2ReelBehavior, BehaviorCurveSpec> = {
 };
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+/**
+ * Physics-only fields carried on the reel state object. They are optional so
+ * states built from the shared `V2ReelState` contract (saves, tests) stay valid.
+ */
+interface ReelInternals {
+  /** Last non-neutral pull direction, used to detect A/D flips. */
+  lastPullDir?: -1 | 0 | 1;
+  /** 0..1 Ink Cloud wipe boost built by rapid A/D flips. */
+  inkWipeBoost?: number;
+}
+
+type InternalReelState = V2ReelState & ReelInternals;
+
+/** Extra UI signals layered on top of the shared `V2ReelLiveState` contract. */
+export interface V2ReelLiveExtras {
+  /** True while Sonar exposes an in-progress Mimic feint telegraph. */
+  feintExposed: boolean;
+  /** True only when a Steam Parry (Tide 9+) would actually land. */
+  steamParryReady: boolean;
+  /** 0..1 Ink Cloud wipe boost from rapid A/D flips. */
+  inkWipeBoost: number;
+}
 
 const rollSnagTimer = (config: V2ReelConfig, rng: () => number): number =>
   (2.3 + rng() * 1.1) * Math.max(0.4, config.physicsMod.snagIntervalMult);
@@ -204,7 +252,7 @@ export function computeDepthAlignment(state: V2ReelState, config: V2ReelConfig):
   return clamp(1 - dist / 0.48, 0, 1);
 }
 
-/** True while lineHeat sits inside the Tide 3+ Hot Drag bonus band (0.65..0.90). */
+/** True while lineHeat sits inside the Tide 3+ Hot Drag bonus band (0.60..0.90). */
 export function isInHotDragZone(state: V2ReelState, config: V2ReelConfig): boolean {
   return (
     config.unlocks.heatAndSlack &&
@@ -212,6 +260,33 @@ export function isInHotDragZone(state: V2ReelState, config: V2ReelConfig): boole
     state.lineHeat >= HOT_DRAG_MIN &&
     state.lineHeat <= HOT_DRAG_MAX
   );
+}
+
+/**
+ * Tide 9+ Steam Parry is live only when the line is hot (>= 0.65) AND there is
+ * something to vent into: a predator lunge windup or an overheat surge.
+ * Plain Hot Drag alone never opens a parry window.
+ */
+export function isSteamParryReady(state: V2ReelState, config: V2ReelConfig): boolean {
+  return (
+    config.unlocks.riptideAndOverdrive &&
+    state.lineHeat >= STEAM_PARRY_MIN_HEAT &&
+    (state.lunge.phase === 'windup' || state.overheatRemaining > 0)
+  );
+}
+
+/** True while an in-progress Mimic feint telegraph is exposed by an active Sonar pulse. */
+export function isFeintExposed(state: V2ReelState): boolean {
+  return (
+    state.telegraphRemaining > 0 &&
+    state.telegraphKind === 'feint' &&
+    state.skills.sonar.activeRemaining > 0
+  );
+}
+
+/** Current 0..1 Ink Cloud wipe boost built by rapid A/D direction flips. */
+export function getInkWipeBoost(state: V2ReelState): number {
+  return clamp((state as InternalReelState).inkWipeBoost ?? 0, 0, 1);
 }
 
 function computeBehaviorSpeedMultiplier(
@@ -266,7 +341,7 @@ function getDrainPerSecond(
 
   let drain: number;
   if (isCounterPulling(state, playerPull)) {
-    drain = (5.2 + level * 0.8) * (1 - state.fatigue * 0.35);
+    drain = (COUNTER_DRAIN_BASE + level * COUNTER_DRAIN_PER_LEVEL) * (1 - state.fatigue * 0.35);
   } else {
     const inGrace = state.reversalGraceRemaining > 0 && playerPull === state.fishDir;
     const pullingWithFish =
@@ -289,7 +364,7 @@ function getDrainPerSecond(
     if (state.overheatRemaining > 0) {
       drain *= 1.35;
     } else if (brakeHeld) {
-      drain *= 0.72;
+      drain *= BRAKE_DRAIN_MULT;
     }
   }
   if (config.unlocks.currentsAndAnchor && state.skills.anchor.activeRemaining <= 0) {
@@ -433,9 +508,9 @@ export function triggerTackleSkill(
   } else if (skillId === 'sonar') {
     next.move.inkRemaining = 0;
     next.move.mimicDecoyX = null;
-    if (next.telegraphRemaining > 0 && next.telegraphKind === 'feint') {
-      next.telegraphKind = 'real';
-    }
+    (next as InternalReelState).inkWipeBoost = 0;
+    // A feint stays a feint: Sonar exposes it (see isFeintExposed) and never
+    // turns it into a real reversal that would punish a held counter-pull.
   } else if (skillId === 'harpoon') {
     next.pinRemaining = SKILL_DURATIONS.harpoon;
     next.drainFreezeRemaining = Math.max(next.drainFreezeRemaining, SKILL_DURATIONS.harpoon);
@@ -475,6 +550,11 @@ export function applyV2Pump(
     if (state.reversalGraceRemaining > 0 && playerPull === state.fishDir) {
       return { nextState: state, pumped: false, reason: 'grace' };
     }
+    // Hold-to-Pump auto-fires on a timer, so a held Space during a wrong or
+    // neutral pull is simply skipped instead of slipping progress or heating.
+    if (options.holdToPump) {
+      return { nextState: state, pumped: false, reason: 'wrong_dir' };
+    }
     const next = cloneState(state);
     const slip =
       playerPull === state.fishDir
@@ -485,7 +565,7 @@ export function applyV2Pump(
     next.wrongPumps += 1;
     next.lastPumpElapsed = state.elapsed;
     if (config.unlocks.heatAndSlack) {
-      next.lineHeat = clamp(next.lineHeat + 0.1, 0, 1);
+      next.lineHeat = clamp(next.lineHeat + WRONG_PUMP_HEAT, 0, 1);
       if (next.lineHeat >= 1) {
         next.overheatRemaining = OVERHEAT_DURATION;
       }
@@ -500,7 +580,7 @@ export function applyV2Pump(
   const next = cloneState(state);
   const sweetBonus = Math.max(0, config.sweetZoneBonus + config.physicsMod.sweetZoneAdd);
   let gain =
-    (7.2 + sweetBonus * 14 + (config.turboActive ? 2.4 : 0)) *
+    (PUMP_GAIN_BASE + sweetBonus * 14 + (config.turboActive ? 2.4 : 0)) *
     (1 - (Math.max(1, config.difficulty) - 1) * 0.04) *
     (1 + next.fatigue * 0.22) *
     Math.max(0.25, config.physicsMod.pumpGainMult);
@@ -516,7 +596,7 @@ export function applyV2Pump(
   }
 
   if (isInHotDragZone(next, config)) {
-    gain *= 1.25;
+    gain *= HOT_DRAG_PUMP_MULT;
   }
 
   if (next.lunge.phase === 'stunned' || next.pinRemaining > 0) {
@@ -531,7 +611,7 @@ export function applyV2Pump(
   const fatigueBoost =
     PUMP_FATIGUE *
     Math.max(0.25, config.physicsMod.fatigueGainMult) *
-    (isInHotDragZone(next, config) ? 1.25 : 1);
+    (isInHotDragZone(next, config) ? HOT_DRAG_FATIGUE_MULT : 1);
   next.fatigue = clamp(next.fatigue + fatigueBoost, 0, 1);
   next.validPumps += 1;
   next.pumpSeq += 1;
@@ -539,7 +619,8 @@ export function applyV2Pump(
   next.bufferedPumpRemaining = 0;
 
   if (config.unlocks.heatAndSlack) {
-    const heatDelta = (options.brakeHeld ? 0.11 : 0.08) + (next.inSnagZone ? 0.06 : 0);
+    // Brake never adds pump heat; it is the cooling tool.
+    const heatDelta = PUMP_HEAT + (next.inSnagZone ? SNAG_PUMP_HEAT : 0);
     next.lineHeat = clamp(next.lineHeat + heatDelta, 0, 1);
     if (next.lineHeat >= 1) {
       next.overheatRemaining = OVERHEAT_DURATION;
@@ -632,7 +713,8 @@ function stepHeat(
 
   let heatRate = 0;
   if (brakeHeld) {
-    heatRate += 0.26;
+    // Brake bleeds heat off the line so Hot Drag can be held on purpose.
+    heatRate -= BRAKE_COOL_RATE;
   } else if (playerPull === 0) {
     heatRate -= 0.38;
   } else if (isCounterPulling(next, playerPull)) {
@@ -660,9 +742,7 @@ function stepLungeAndParry(
   }
 
   if (parryPressed && next.lunge.parryWhiffRemaining <= 0) {
-    const canSteamParry =
-      config.unlocks.riptideAndOverdrive &&
-      (next.lineHeat >= HOT_DRAG_MIN || next.overheatRemaining > 0);
+    const canSteamParry = isSteamParryReady(next, config);
     const canLungeParry = config.unlocks.lungeParryAndSonar && next.lunge.phase === 'windup';
     const canShockParry =
       config.unlocks.shockMove &&
@@ -711,7 +791,7 @@ function stepLungeAndParry(
     }
 
     if (config.unlocks.lungeParryAndSonar || config.unlocks.riptideAndOverdrive) {
-      next.lunge.parryWhiffRemaining = 0.65;
+      next.lunge.parryWhiffRemaining = PARRY_WHIFF_LOCKOUT;
     }
   }
 
@@ -749,10 +829,37 @@ function stepLungeAndParry(
     next.lunge.cooldownTimer = Math.max(0, next.lunge.cooldownTimer - step);
     if (next.lunge.cooldownTimer === 0) {
       next.lunge.phase = 'windup';
-      next.lunge.windupRemaining = next.skills.sonar.activeRemaining > 0 ? 0.72 : 0.58;
+      next.lunge.windupRemaining =
+        next.skills.sonar.activeRemaining > 0 ? LUNGE_WINDUP_TIME_SONAR : LUNGE_WINDUP_TIME;
       next.lunge.lungeDir = next.fishDir;
     }
   }
+}
+
+/**
+ * Ink Cloud ticks down over time; rapid A/D direction flips build `inkWipeBoost`,
+ * which shaves a chunk per flip and speeds up the decay so wiggling visibly wipes it.
+ */
+function stepInkWipe(next: V2ReelState, step: number, playerPull: -1 | 0 | 1): void {
+  const internal = next as InternalReelState;
+  const lastDir = internal.lastPullDir ?? 0;
+  const flipped = playerPull !== 0 && lastDir !== 0 && playerPull !== lastDir;
+  let boost = Math.max(0, (internal.inkWipeBoost ?? 0) - INK_WIPE_DECAY * step);
+
+  if (next.move.inkRemaining > 0) {
+    if (flipped) {
+      boost = Math.min(1, boost + INK_WIPE_FLIP_GAIN);
+      next.move.inkRemaining = Math.max(0, next.move.inkRemaining - INK_WIPE_FLIP_SHAVE);
+    }
+    const rate = 1 + boost * INK_WIPE_RATE_MULT;
+    next.move.inkRemaining = Math.max(0, next.move.inkRemaining - rate * step);
+    if (next.move.inkRemaining === 0) boost = 0;
+  } else {
+    boost = 0;
+  }
+
+  internal.inkWipeBoost = boost;
+  if (playerPull !== 0) internal.lastPullDir = playerPull;
 }
 
 function stepCreatureMoves(
@@ -765,9 +872,7 @@ function stepCreatureMoves(
   if (next.move.shockStunRemaining > 0) {
     next.move.shockStunRemaining = Math.max(0, next.move.shockStunRemaining - step);
   }
-  if (next.move.inkRemaining > 0) {
-    next.move.inkRemaining = Math.max(0, next.move.inkRemaining - step);
-  }
+  stepInkWipe(next, step, playerPull);
   if (next.skills.sonar.activeRemaining > 0) {
     next.move.inkRemaining = 0;
     next.move.mimicDecoyX = null;
@@ -985,7 +1090,7 @@ export function stepV2Reel(
       baseGain *
       Math.max(0.25, config.physicsMod.fatigueGainMult) *
       (next.skills.sonar.activeRemaining > 0 ? 1.25 : 1) *
-      (isInHotDragZone(next, config) ? 1.25 : 1);
+      (isInHotDragZone(next, config) ? HOT_DRAG_FATIGUE_MULT : 1);
     next.fatigue = clamp(next.fatigue + gain * step, 0, 1);
   } else {
     next.fatigue = Math.max(0, next.fatigue - FATIGUE_DECAY * step);
@@ -1126,10 +1231,9 @@ export function toV2ReelLiveState(
   playerPull: -1 | 0 | 1,
   config: V2ReelConfig,
   brakeHeld = false,
-): V2ReelLiveState {
-  const steamParryReady =
-    config.unlocks.riptideAndOverdrive &&
-    (state.lineHeat >= HOT_DRAG_MIN || state.overheatRemaining > 0);
+): V2ReelLiveState & V2ReelLiveExtras {
+  const steamParryReady = isSteamParryReady(state, config);
+  const feintExposed = isFeintExposed(state);
   const shockParryReady =
     config.unlocks.shockMove &&
     state.move.activeKind === 'shock' &&
@@ -1156,7 +1260,11 @@ export function toV2ReelLiveState(
     inSnagZone: state.inSnagZone,
     snagBands: state.snagBands,
     telegraphing: state.telegraphRemaining > 0,
-    telegraphKind: state.telegraphKind,
+    // A Mimic feint reads like a real turn unless Sonar exposes it.
+    telegraphKind: state.telegraphKind === 'feint' && !feintExposed ? 'real' : state.telegraphKind,
+    feintExposed,
+    steamParryReady,
+    inkWipeBoost: getInkWipeBoost(state),
     currentVx: state.currentVx,
     currentVy: state.currentVy,
     riptideTelegraphing: state.riptideTelegraphRemaining > 0,

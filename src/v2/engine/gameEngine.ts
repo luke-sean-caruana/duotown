@@ -24,13 +24,16 @@ import type {
 import type { V2TransitionResult } from './contracts';
 import { generateSeaChart, pick, validateSeaChart } from './seaChart';
 import { computeV2MetaCharmBonuses, getV2InterestCap, pullV2MetaGacha, tankBonuses } from './meta';
-import { passive, refreshSlots } from './rules';
+import { lureLimit, passive, refreshSlots } from './rules';
 import {
   IllegalCommand,
   requireAction,
   entity,
   lure,
   rollShop,
+  crewPrice,
+  canSocket,
+  useBait,
   economy,
   dread,
   repair,
@@ -161,10 +164,18 @@ function start(c: Start, p: V2MetaProfile, events: V2Event[]): V2SessionState {
   log(run, events, 'run_start');
   return { run, phase: { kind: 'chart' }, rng, nextEntityId: 1, tickCount: 0 };
 }
+function shopBait(r: V2RunState, id: V2RunState['baits'][number]) {
+  const target = db.getBait(id)?.targetable;
+  return (
+    target === 'market' ||
+    target === 'instant' ||
+    (target === 'lure' && (id === 'clone_jar' || r.lures.slice(0, lureLimit(r)).some((l) => !l.rusted)))
+  );
+}
 export function legalV2Actions(state: V2GameState): Action[] {
   const s = state.session,
     a: Action[] = ['meta.set_aquarium'];
-  if (state.profile.pearls >= 3) a.push('meta.pull_gacha');
+  if (state.profile.pearls >= 3 || state.profile.goldenTickets > 0) a.push('meta.pull_gacha');
   if (!s) return [...a, 'run.start'];
   const { run: r, phase: p } = s;
   if (r.narrative.pendingBeat) a.push('story.advance_beat', 'story.skip_beat');
@@ -218,28 +229,31 @@ export function legalV2Actions(state: V2GameState): Action[] {
       a.push('limp_home.accept', 'limp_home.decline');
       break;
     case 'shop': {
-      const shop = p.shop;
+      const shop = p.shop,
+        equipped = r.lures.slice(0, lureLimit(r));
       a.push('shop.leave');
+      if (r.baits.some((id) => shopBait(r, id))) a.push('fishing.use_bait');
       if (
         shop.offers.some(
           (o) =>
             !o.sold &&
             o.price <= r.money &&
-            (o.kind !== 'lure' || r.lures.length < r.lureSlots - r.debt.lockedLureSlots) &&
+            (o.kind !== 'lure' || r.lures.length < lureLimit(r)) &&
+            (o.kind !== 'relic' || r.relics.length < 6) &&
             (o.kind !== 'bait' || r.baits.length < r.baitSlots),
         )
       )
         a.push('shop.buy');
       if (shop.freeRerolls || r.money >= shop.rerollCost) a.push('shop.reroll');
-      if (r.crew.length < r.crewSlots && shop.crewOffers.some((x) => db.getCrew(x).cost <= r.money))
+      if (r.crew.length < r.crewSlots && shop.crewOffers.some((x) => crewPrice(r, x) <= r.money))
         a.push('shop.recruit_crew');
-      if (r.lures.length) a.push('shop.sell_lure');
-      if (r.lures.length > 1) a.push('shop.reorder_lures');
-      if (r.looseMods.length && r.lures.some((x) => x.sockets.length < x.maxSockets)) a.push('shop.socket_mod');
-      if (r.lures.some((x) => x.sockets.length)) a.push('shop.unsocket_mod');
+      if (equipped.length) a.push('shop.sell_lure');
+      if (equipped.length > 1) a.push('shop.reorder_lures');
+      if (equipped.some((l) => r.looseMods.some((id) => canSocket(l, id)))) a.push('shop.socket_mod');
+      if (equipped.some((x) => x.sockets.length)) a.push('shop.unsocket_mod');
       if (
-        r.lures.some((x) =>
-          r.lures.some((y) => (db.findMergeRecipe(x.id, y.id)?.mergePearlCost ?? Infinity) <= r.pearls),
+        equipped.some((x) =>
+          equipped.some((y) => (db.findMergeRecipe(x.id, y.id)?.mergePearlCost ?? Infinity) <= r.pearls),
         )
       )
         a.push('shop.merge_lures');
@@ -274,7 +288,11 @@ function advance(s: V2SessionState, skipped = false) {
   s.phase = { kind: 'chart' };
 }
 function ending(r: V2RunState) {
-  return resolveEnding({ ...r.narrative, debtPrincipal: r.debt.principal });
+  return resolveEnding({
+    ...r.narrative,
+    debtPrincipal: r.debt.principal,
+    bloodLienActive: r.debt.bloodLienActive,
+  });
 }
 function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boolean, events: V2Event[]) {
   const r = s.run,
@@ -285,22 +303,31 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
     requireAction(node.skipTagId);
     switch (node.skipTagId) {
       case 'cash_stash':
-        r.money += 10;
+        r.money += 6;
         break;
       case 'pearl_rain':
-        r.pearls += 5;
+        r.pearls += 4;
         break;
-      case 'chart_surge':
-        r.familyLevels[pick(db.V2_FAMILY_ORDER, narr)]++;
+      case 'chart_surge': {
+        const first = pick(db.V2_FAMILY_ORDER, narr);
+        r.familyLevels[first]++;
+        r.familyLevels[
+          pick(
+            db.V2_FAMILY_ORDER.filter((x) => x !== first),
+            narr,
+          )
+        ]++;
         break;
+      }
       case 'mythic_capsule':
         p.goldenTickets++;
+        r.pearls += 3;
         break;
       case 'poly_next':
-        buff(r, 'prism_scale');
+        r.pendingTags.push('poly_next');
         break;
       case 'free_rerolls':
-        r.pendingTags.push(node.skipTagId);
+        r.pendingTags.push('free_rerolls', 'free_rerolls', 'free_rerolls');
         break;
     }
     advance(s, true);
@@ -309,7 +336,10 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
   switch (node.kind) {
     case 'harbor_outpost':
       s.phase = { kind: 'shop', shop: rollShop(s, random(s.rng, 'shop')) };
-      r.pendingTags = r.pendingTags.filter((x) => x !== 'free_rerolls');
+      for (const tag of ['free_rerolls', 'poly_next'] as const) {
+        const index = r.pendingTags.indexOf(tag);
+        if (index >= 0) r.pendingTags.splice(index, 1);
+      }
       return;
     case 'drydock':
       s.phase = { kind: 'drydock', repaired: false, rested: false, expandedHold: false };
@@ -345,13 +375,16 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
     if (fight.lastTaunt) events.push({ type: 'boss_taunt', text: fight.lastTaunt });
   }
   const rod = ROD_BY_ID[r.rodId];
-  r.maxCasts = r.castsRemaining = Math.max(
+  const casts = Math.max(
     2,
     passive(r, 'maxCasts', rod.startingCasts) +
       getPassiveGearEffects(r.equippedHatId, r.activeRelicRodId).maxCastDelta,
   );
+  // Dampen a one-cast penalty by restoring that cast on a fraction of encounters.
+  const fraction = casts - Math.floor(casts);
+  r.maxCasts = r.castsRemaining = Math.floor(casts) + Number(fraction > 0 && narr() < fraction);
   r.maxChum = passive(r, 'startingChum', rod.startingChum);
-  r.chumRemaining = r.maxChum + (r.activeEffects.some((x) => x.id === 'field_chum') ? 1 : 0);
+  r.chumRemaining = r.maxChum + r.activeEffects.filter((x) => x.id === 'field_chum').length;
   r.activeEffects = r.activeEffects.filter((x) => x.id !== 'field_chum');
   for (const x of r.crew) x.activeUsedThisBlind = false;
   spawnPond(s, p, random(s.rng, 'fishing'));
@@ -365,13 +398,14 @@ function finish(
 ) {
   const r = s.run,
     { endingId, secret } = ending(r);
+  if (!reason && !endingId) reason = 'debt_impoundment';
   p.lastRunSummary = {
     endedAtTide: r.tide,
     won: !reason,
     rodId: r.rodId,
     reason,
     killerBossId: reason ? r.bossFight?.bossId : undefined,
-    endingId: reason ? undefined : endingId,
+    endingId: reason ? undefined : (endingId ?? undefined),
   };
   p.pearls += r.pearls;
   r.pearls = 0;
@@ -379,11 +413,14 @@ function finish(
     s.phase = { kind: 'gameover', reason };
     return;
   }
+  requireAction(endingId);
   p.runsWon++;
   if (!p.unlockedEndings.includes(endingId)) p.unlockedEndings.push(endingId);
   if (r.heat > p.highestHeatCleared) p.highestHeatCleared = r.heat;
   r.narrative.chosenEndingId = endingId;
-  r.narrative.pendingBeat = getEndingBeat(endingId);
+  const beat = getEndingBeat(endingId);
+  if (r.narrative.pendingBeat?.id === 'tide-10-clear') beat.lines.unshift(...r.narrative.pendingBeat.lines);
+  r.narrative.pendingBeat = beat;
   log(r, events, 'ending', { endingId });
   s.phase = { kind: 'victory', endingId, secretUnlocked: secret };
 }
@@ -406,7 +443,7 @@ function nextTide(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) {
     2 * r.shipboardTank.filter(Boolean).length;
   d.paidThisTide = 0;
   d.loanTakenThisTide = false;
-  r.narrative.pendingBeat = getTideBeat(r.tide, 'open', r.narrative);
+  r.narrative.pendingBeat ??= getTideBeat(r.tide, 'open', r.narrative);
   const options = [
     ...new Set(p.v2AquariumSlots.filter((x): x is V2FishId => !!x && !r.shipboardTank.includes(x))),
   ];
@@ -450,18 +487,19 @@ function choose(s: V2SessionState, p: V2MetaProfile, choice: string, events: V2E
   dread(r, o.dreadDelta ?? 0);
   r.money = Math.max(0, r.money + (o.moneyDelta ?? 0));
   r.pearls = Math.max(0, r.pearls + (o.pearlDelta ?? 0));
-  r.chumRemaining = Math.max(0, r.chumRemaining + (o.chumDelta ?? 0));
+  for (let i = 0; i < (o.chumDelta ?? 0); i++)
+    r.activeEffects.push({ id: 'field_chum', name: 'Field Chum', expires: 'run', rules: [] });
   repair(r, o.lineDelta ?? 0);
   r.debt.principal = Math.max(0, r.debt.principal + (o.debtDelta ?? 0));
   if (o.grantAmendment && !r.narrative.amendments.includes(o.grantAmendment)) sign(r, o.grantAmendment, events);
   r.narrative = story.applyOutcomeToNarrative(r.narrative, id, { ...o, dreadDelta: 0 });
-  if (o.grantRelic && !r.relics.includes(o.grantRelic)) r.relics.push(o.grantRelic);
-  if (o.sellLeftmostLureDouble && r.lures.length) {
+  if (o.grantRelic && r.relics.length < 6 && !r.relics.includes(o.grantRelic)) r.relics.push(o.grantRelic);
+  if (o.sellLeftmostLureDouble && lureLimit(r) && r.lures.length) {
     const l = r.lures.shift()!;
     r.money += 2 * db.getLure(l.id).sellValue;
     r.looseMods.push(...l.sockets);
   }
-  if (o.grantRandomLure || o.grantPolychromeLure || o.grantCursedLure)
+  if (r.lures.length < lureLimit(r) && (o.grantRandomLure || o.grantPolychromeLure || o.grantCursedLure))
     r.lures.push(
       lure(
         entity(s),
@@ -469,7 +507,7 @@ function choose(s: V2SessionState, p: V2MetaProfile, choice: string, events: V2E
         o.grantPolychromeLure ? 'polychrome' : 'standard',
       ),
     );
-  if (o.grantRandomBait) r.baits.push(pick(db.V2_BAIT_LIST, rng).id);
+  if (o.grantRandomBait && r.baits.length < r.baitSlots) r.baits.push(pick(db.V2_BAIT_LIST, rng).id);
   if (o.grantNextCastPoly) {
     buff(r, 'prism_scale');
     r.activeEffects.at(-1)!.id = story.NEXT_CAST_POLY_EFFECT_ID;
@@ -477,8 +515,10 @@ function choose(s: V2SessionState, p: V2MetaProfile, choice: string, events: V2E
   if (o.applyCurse) applyEffect(r, { op: 'apply_curse', curseId: o.applyCurse }, rng);
   if (o.cleanseCurses) applyEffect(r, { op: 'cleanse_curse', count: o.cleanseCurses }, rng);
   for (let i = 0; i < (o.upgradeRandomFamilies ?? 0); i++) r.familyLevels[pick(db.V2_FAMILY_ORDER, rng)]++;
-  for (let i = 0; i < (o.freeGachaPulls ?? 0); i++)
-    Object.assign(p, pullV2MetaGacha({ ...p, pearls: p.pearls + 3 }, 1, random(s.rng, 'meta'))!.nextProfile);
+  for (let i = 0; i < (o.freeGachaPulls ?? 0); i++) {
+    const pull = pullV2MetaGacha({ ...p, pearls: p.pearls + 3, goldenTickets: 0 }, 1, random(s.rng, 'meta'))!;
+    Object.assign(p, pull.nextProfile, { goldenTickets: p.goldenTickets });
+  }
   refreshSlots(r);
   log(r, events, 'event', { eventId: id, eventSummary: o.summary });
   for (const pageNumber of [1, 2, 3] as const)
@@ -501,7 +541,8 @@ function checkEncounter(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) 
       unusedCastBonus = r.castsRemaining,
       pearlsEarned = node.pearlReward ?? 0,
       dreadDelta = node.dreadDelta ?? db.getLocation(r.chart.selectedLocationId).dreadPerNode;
-    const reward = baseReward + unusedCastBonus + Math.min(getV2InterestCap(r, p), Math.floor(r.money / 5));
+    const interest = node.kind === 'tide_boss' ? Math.min(getV2InterestCap(r, p), Math.floor(r.money / 5)) : 0;
+    const reward = Math.floor((baseReward + unusedCastBonus + interest) * (r.narrative.saltMarks >= 3 ? 0.85 : 1));
     r.money += reward;
     r.totalMoneyEarned += reward;
     r.pearls += pearlsEarned;
@@ -520,7 +561,7 @@ function checkEncounter(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) 
         if (!p.seenMechanics.includes(key)) p.seenMechanics.push(key);
         log(r, events, 'boss_defeated', { bossId: b.bossId });
         const pool = db.V2_RELIC_LIST.filter((x) => x.source === 'boss' && !r.relics.includes(x.id));
-        if (pool.length) {
+        if (pool.length && r.relics.length < 6) {
           r.relics.push(pick(pool, rng).id);
           refreshSlots(r);
         }
@@ -533,7 +574,7 @@ function checkEncounter(s: V2SessionState, p: V2MetaProfile, events: V2Event[]) 
         nodeKind: node.kind,
         targetScore: r.targetScore,
         achievedScore: r.roundScore,
-        baseReward,
+        baseReward: reward - unusedCastBonus,
         unusedCastBonus,
         pearlsEarned,
         dreadDelta,
@@ -564,7 +605,9 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
     case 'story.advance_beat':
     case 'story.skip_beat': {
       const beat = r.narrative.pendingBeat!;
-      if (c.type === 'story.skip_beat' || beat.lines.length <= 1) r.narrative.pendingBeat = null;
+      if (c.type === 'story.skip_beat' || beat.lines.length <= 1)
+        r.narrative.pendingBeat =
+          beat.id === `tide-${r.tide - 1}-clear` ? getTideBeat(r.tide, 'open', r.narrative) : null;
       else beat.lines.shift();
       break;
     }
@@ -623,18 +666,20 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
     case 'audit.sign_amendment':
     case 'audit.forfeit': {
       requireAction(phase.kind === 'debt_audit');
-      if (c.type === 'audit.pay_debt') {
-        requireAction(r.money >= phase.dueAmount);
+      if (c.type === 'audit.sign_amendment') sign(r, c.amendmentId, events);
+      if (c.type !== 'audit.forfeit' && r.money >= phase.dueAmount) {
         r.money -= phase.dueAmount;
         d.principal = Math.max(0, d.principal - phase.dueAmount);
         d.paidThisTide += phase.dueAmount;
         d.bloodLienActive = false;
         d.lockedLureSlots = 0;
         log(r, events, 'debt_paid', { amount: phase.dueAmount });
-      } else if (c.type === 'audit.sign_amendment') sign(r, c.amendmentId, events);
-      else {
+      } else {
         log(r, events, 'debt_defaulted', { amount: phase.dueAmount });
-        if (r.narrative.log.filter((x) => x.trigger === 'debt_defaulted').length >= 2) {
+        if (
+          (r.tide === 10 && !r.endless) ||
+          r.narrative.log.filter((x) => x.trigger === 'debt_defaulted').length >= 2
+        ) {
           finish(s, p, events, 'debt_impoundment');
           break;
         }
@@ -652,6 +697,7 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
       break;
     case 'limp_home.accept':
       requireAction(phase.kind === 'limp_home');
+      r.activeEffects = r.activeEffects.filter((x) => x.expires !== 'blind');
       repair(r, -phase.durabilityCost);
       dread(r, phase.dreadCost);
       d.principal += phase.debtCost;
@@ -660,7 +706,10 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
       audit(s, events);
       break;
     default:
-      if (c.type.startsWith('fishing.')) {
+      if (phase.kind === 'shop' && c.type === 'fishing.use_bait') {
+        requireAction(shopBait(r, r.baits[c.slotIdx]));
+        useBait(s, c.slotIdx, random(s.rng, 'shop'));
+      } else if (c.type.startsWith('fishing.')) {
         fishing(s, p, c, events, random(s.rng, 'fishing'), random(s.rng, 'scoring'));
         if (
           s.phase.kind === 'fishing' &&
@@ -732,6 +781,7 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
             bossFight: before.run.bossFight && { ...before.run.bossFight },
             narrative: { ...before.run.narrative },
             curses: [...before.run.curses],
+            baits: [...before.run.baits],
           },
           phase: { ...old, stage: { ...old.stage } },
         }

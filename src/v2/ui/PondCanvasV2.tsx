@@ -23,6 +23,8 @@ export interface PondCanvasV2Props {
     targetedSpeciesId?: V2FishId,
   ) => void;
   onPointerDepthY?: (y: number | null) => void;
+  onReelPumpDown?: () => void;
+  onReelPumpUp?: () => void;
 }
 
 const SURFACE_RATIO = 0.25;
@@ -42,6 +44,8 @@ export function PondCanvasV2({
   canCast,
   onClickCast,
   onPointerDepthY,
+  onReelPumpDown,
+  onReelPumpUp,
 }: PondCanvasV2Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -154,7 +158,12 @@ export function PondCanvasV2({
         if (stage.kind === 'waiting' && bobber) {
           const { jig } = stage;
           const bx = Math.round(clamp(bobber.x + jig.bobberOffset.dx * 0.005, 0.05, 0.95) * w);
-          const by = Math.round(Math.max(surfaceY + 4, clamp(bobber.y + jig.bobberOffset.dy * 0.005, SURFACE_RATIO + 0.03, 0.94) * h));
+          const by = Math.round(
+            Math.max(
+              surfaceY + 4,
+              clamp(bobber.y + jig.bobberOffset.dy * 0.005, SURFACE_RATIO + 0.03, 0.94) * h,
+            ),
+          );
           const distMs = jig.nextPulseAtMs - jig.elapsedMs;
           const ratio = clamp(distMs / Math.max(1, jig.pulseIntervalMs), 0, 1);
           const inWindow = Math.abs(distMs) <= jig.pulseWindowMs / 2;
@@ -223,7 +232,11 @@ export function PondCanvasV2({
     const pos = toNormalized(e);
     hoverRef.current = pos;
 
-    if (fishingStage.kind === 'reeling' && onPointerDepthY) {
+    if (
+      fishingStage.kind === 'reeling' &&
+      reelLive?.unlocks.depthAndSnags &&
+      onPointerDepthY
+    ) {
       const waterNorm = clamp((pos.y - SURFACE_RATIO) / (1 - SURFACE_RATIO), 0.12, 0.88);
       onPointerDepthY(waterNorm);
     }
@@ -231,11 +244,26 @@ export function PondCanvasV2({
 
   const handlePointerLeave = () => {
     hoverRef.current = null;
-    if (onPointerDepthY) onPointerDepthY(null);
+    if (fishingStage.kind === 'reeling' && onPointerDepthY) {
+      onPointerDepthY(null);
+    }
   };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0 || !canCast || fishingStage.kind !== 'idle') return;
+    if (e.button !== 0) return;
+
+    // LMB click on pond during reeling triggers Pump (matching Hotkeys menu)
+    if (fishingStage.kind === 'reeling') {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events
+      }
+      onReelPumpDown?.();
+      return;
+    }
+
+    if (!canCast || fishingStage.kind !== 'idle') return;
     const pos = toNormalized(e);
     const bobberY = clamp(pos.y, SURFACE_RATIO + 0.04, 0.92);
 
@@ -262,6 +290,12 @@ export function PondCanvasV2({
     onClickCast(pos.x, bobberY, spotBonus, headSweetSpot, targetedSpeciesId);
   };
 
+  const handlePointerUpOrCancel = () => {
+    if (fishingStage.kind === 'reeling') {
+      onReelPumpUp?.();
+    }
+  };
+
   return (
     <div ref={wrapRef} className="v2-pond-wrap" data-testid="v2-pond-canvas-wrap">
       <canvas
@@ -270,6 +304,9 @@ export function PondCanvasV2({
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUpOrCancel}
+        onPointerCancel={handlePointerUpOrCancel}
+        onLostPointerCapture={handlePointerUpOrCancel}
       />
     </div>
   );
