@@ -1,5 +1,5 @@
 import { pixelTools } from '../../art/palette';
-import type { ActId, DreadTier, V2FishId, V2LocationId } from '../types/ids';
+import type { ActId, DreadTier, MiniBossId, V2BossRuleId, V2FishFamily, V2FishId, V2LocationId } from '../types/ids';
 import type { SnagBand, WaitJigState, WeatherCurrent } from '../types/state';
 import type { V2ReelLiveState } from '../types/ui';
 import { getAbyssTheme, getActTheme, type ActTheme } from './actThemes';
@@ -44,10 +44,19 @@ export interface PondV2RenderState {
   /** Explicit wave or current warning. Steady drift alone is not a warning. */
   weatherWarning?: boolean;
   cannonWarnings?: readonly CannonWarning[];
-  /** Optional drama / accessibility signals. */
+  /** Optional drama, boss arena & UX reticle signals. */
   bossArrivedAtSec?: number | null;
   bossPhaseIndex?: number;
   bossArmorRemaining?: number;
+  bossArchetype?: 'rival' | 'beast';
+  bossRuleId?: V2BossRuleId | null;
+  bossMiniId?: MiniBossId | null;
+  bossBadgeColor?: string;
+  bossDecreeFamily?: V2FishFamily | null;
+  hoverPos?: Point | null;
+  hoverSnoutLock?: boolean;
+  castSplashAtSec?: number | null;
+  biteActive?: boolean;
   reducedMotion?: boolean;
 }
 
