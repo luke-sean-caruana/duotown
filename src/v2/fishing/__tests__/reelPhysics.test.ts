@@ -3,16 +3,25 @@ import type { V2ReelBehavior } from '../../types/ids';
 import type { V2ReelConfig, V2ReelState } from '../../types/state';
 import { createDefaultPhysicsMod } from '../../core/modifiers';
 import {
+  BRAKE_COOL_RATE,
+  BRAKE_DRAIN_MULT,
   HOLD_PUMP_COOLDOWN,
+  HOT_DRAG_FATIGUE_MULT,
+  HOT_DRAG_MAX,
   HOT_DRAG_MIN,
+  HOT_DRAG_PUMP_MULT,
+  LUNGE_WINDUP_TIME,
   MAX_X,
   MAX_Y,
   MIN_X,
   MIN_Y,
+  PARRY_WHIFF_LOCKOUT,
   PUMP_BUFFER_TIME,
   PUMP_COOLDOWN,
+  PUMP_HEAT,
   REVERSAL_GRACE_TIME,
   START_PROGRESS,
+  STEAM_PARRY_MIN_HEAT,
   TELEGRAPH_TIME,
   applyV2Pump,
   bailV2Reel,
@@ -20,13 +29,17 @@ import {
   computeV2LineWear,
   computeV2SweetStreak,
   createV2ReelState,
+  getInkWipeBoost,
+  isFeintExposed,
   isInHotDragZone,
+  isSteamParryReady,
   stepV2Reel,
   toV2ReelLiveState,
   triggerTackleSkill,
   type V2ReelInput,
 } from '../reelPhysics';
 import {
+  MECHANIC_REVEAL_CAPTIONS,
   getMechanicRevealCaption,
   getNewlyUnlockedMechanicsForTide,
   unlockedMechanicsForTide,
@@ -102,6 +115,15 @@ describe('progressive unlocks', () => {
     expect(getMechanicRevealCaption(3)).toContain('Tide 3');
     expect(getMechanicRevealCaption(10)).toBeNull();
   });
+
+  it('names the real Tackle Skill keys Q/E/R in reveal captions (never 1/2/3)', () => {
+    expect(MECHANIC_REVEAL_CAPTIONS.currentsAndAnchor).toContain('Anchor [Q]');
+    expect(MECHANIC_REVEAL_CAPTIONS.lungeParryAndSonar).toContain('Sonar [E]');
+    expect(MECHANIC_REVEAL_CAPTIONS.inkAndHarpoon).toContain('Harpoon [R]');
+    for (const caption of Object.values(MECHANIC_REVEAL_CAPTIONS)) {
+      expect(caption).not.toMatch(/\[[123]\]/);
+    }
+  });
 });
 
 describe('wait-phase ripple jigging', () => {
@@ -159,7 +181,8 @@ describe('wait-phase ripple jigging', () => {
 });
 
 describe('v2 reel physics core & fairness', () => {
-  it('starts at START_PROGRESS=24, applies initialFatigueBonus, and never mutates input', () => {
+  it('starts at START_PROGRESS=22, applies initialFatigueBonus, and never mutates input', () => {
+    expect(START_PROGRESS).toBe(22);
     const config = makeConfig({ initialFatigueBonus: 0.2 });
     const state = createV2ReelState(config, MID);
     expect(state.progress).toBe(START_PROGRESS);
@@ -318,26 +341,28 @@ describe('progressive Tide 2..9+ layers & skills', () => {
     expect(computeDepthAlignment(makeState({ fishY: 0.2, lineY: 0.8 }, config), config)).toBeLessThan(0.2);
   });
 
-  it('Tide 3+: builds Line Heat, cools on slack, rewards Hot Drag sweet-spot, and overheats at 1.0', () => {
+  it('Tide 3+: Brake cools Line Heat, pumps heat gently, rewards Hot Drag, and overheats at 1.0', () => {
     const config = makeConfig({ tide: 3 });
-    let s = makeState({ lineHeat: 0.2 }, config);
+    const s = makeState({ lineHeat: 0.5 }, config);
 
-    // Brake builds heat faster than slack cools
+    // Brake cools the line (never heats it)
     const braked = stepV2Reel(s, 0.1, stepInput({ pull: -1, brakeHeld: true }), config, MID);
-    expect(braked.lineHeat).toBeGreaterThan(0.2);
-    const slacked = stepV2Reel(braked, 0.1, stepInput({ pull: 0, brakeHeld: false }), config, MID);
-    expect(slacked.lineHeat).toBeLessThan(braked.lineHeat);
+    expect(braked.lineHeat).toBeCloseTo(0.5 - BRAKE_COOL_RATE * 0.1, 5);
+    // Counter-pull without brake warms the line
+    const pulled = stepV2Reel(s, 0.1, stepInput({ pull: -1 }), config, MID);
+    expect(pulled.lineHeat).toBeGreaterThan(0.5);
 
-    // Hot Drag zone (0.65..0.90) boosts pump gain
+    // Hot Drag zone (0.60..0.90) boosts pump gain
     const normalState = makeState({ lineHeat: 0.2 }, config);
     const hotState = makeState({ lineHeat: 0.75 }, config);
     expect(isInHotDragZone(hotState, config)).toBe(true);
+    expect(isInHotDragZone(makeState({ lineHeat: HOT_DRAG_MIN }, config), config)).toBe(true);
     expect(applyV2Pump(hotState, -1, config).nextState.progress).toBeGreaterThan(
       applyV2Pump(normalState, -1, config).nextState.progress,
     );
 
     // Overheat locks pumps until cooldown finishes
-    const overheated = applyV2Pump(makeState({ lineHeat: 0.96 }, config), -1, config).nextState;
+    const overheated = applyV2Pump(makeState({ lineHeat: 0.97 }, config), -1, config).nextState;
     expect(overheated.overheatRemaining).toBeGreaterThan(0);
     expect(
       applyV2Pump({ ...overheated, elapsed: overheated.elapsed + 0.3 }, -1, config),
@@ -363,7 +388,7 @@ describe('progressive Tide 2..9+ layers & skills', () => {
     expect(held.currentVx).toBe(0);
   });
 
-  it('Tide 5+: Predator Lunge Parries stun fish and Sonar clears ink/mimic & reveals feint', () => {
+  it('Tide 5+: Predator Lunge Parries stun fish and Sonar clears ink/mimic & exposes feint', () => {
     const config = makeConfig({ tide: 5, creatureMoves: ['ink', 'mimic'] });
     const windupState = makeState(
       {
@@ -395,7 +420,7 @@ describe('progressive Tide 2..9+ layers & skills', () => {
     expect(unparried.lunge.phase).toBe('idle');
     expect(unparried.progress).toBeLessThan(START_PROGRESS);
 
-    // Sonar clears ink, mimic decoy, and reveals feints
+    // Sonar clears ink and mimic decoy, and exposes (never converts) the feint
     const murkyState = makeState(
       {
         telegraphRemaining: 0.15,
@@ -415,7 +440,8 @@ describe('progressive Tide 2..9+ layers & skills', () => {
     const sonared = triggerTackleSkill(murkyState, 'sonar', config).nextState;
     expect(sonared.move.inkRemaining).toBe(0);
     expect(sonared.move.mimicDecoyX).toBeNull();
-    expect(sonared.telegraphKind).toBe('real');
+    expect(sonared.telegraphKind).toBe('feint');
+    expect(isFeintExposed(sonared)).toBe(true);
   });
 
   it('Tide 6+: Electric Shock stuns active pulls, spares neutral pull, and can be parried in telegraph', () => {
@@ -527,12 +553,14 @@ describe('progressive Tide 2..9+ layers & skills', () => {
     );
     expect(flippedCurrent.currentVx).toBeLessThan(0);
 
-    // Steam Parry at Hot Drag vents heat and boosts progress
-    const hot = makeState({ lineHeat: HOT_DRAG_MIN + 0.1, overheatRemaining: 0 }, config);
-    const steamParried = stepV2Reel(hot, DT, stepInput({ parryPressed: true }), config, MID);
-    expect(steamParried.lineHeat).toBeLessThan(hot.lineHeat);
+    // Steam Parry during an overheat surge vents heat, clears overheat, and boosts progress
+    const surging = makeState({ lineHeat: 0.92, overheatRemaining: 1.0 }, config);
+    expect(isSteamParryReady(surging, config)).toBe(true);
+    const steamParried = stepV2Reel(surging, DT, stepInput({ parryPressed: true }), config, MID);
+    expect(steamParried.lineHeat).toBeLessThan(surging.lineHeat - 0.3);
+    expect(steamParried.overheatRemaining).toBe(0);
     expect(steamParried.parryCount).toBe(1);
-    expect(steamParried.progress).toBeGreaterThan(hot.progress);
+    expect(steamParried.progress).toBeGreaterThan(surging.progress);
   });
 });
 
@@ -551,7 +579,7 @@ describe('multi-stage Champions, line wear, sweet streak & UI snapshot', () => {
     expect(stage1Break.stageIndex).toBe(1);
     expect(stage1Break.stageBreakSeq).toBe(1);
     expect(stage1Break.progress).toBe(38);
-    expect(stage1Break.lineHeat).toBeCloseTo(0.58);
+    expect(stage1Break.lineHeat).toBeCloseTo(0.8 + PUMP_HEAT - 0.3);
 
     const stage2Break = applyV2Pump(
       { ...stage1Break, progress: 96, elapsed: stage1Break.elapsed + 0.5 },
@@ -604,5 +632,330 @@ describe('multi-stage Champions, line wear, sweet streak & UI snapshot', () => {
       telegraphing: true,
       overheated: false,
     });
+  });
+});
+
+describe('Audit 2 fixes: heat & brake, parry, hold-to-pump, sonar, steam, ink, pacing', () => {
+  it('Brake cools the line and slows passive drain; pumps add only PUMP_HEAT (brake adds none)', () => {
+    const config = makeConfig({ tide: 3 });
+    const s = makeState({ lineHeat: 0.7, progress: 50 }, config);
+
+    const braked = stepV2Reel(s, 0.1, stepInput({ pull: -1, brakeHeld: true }), config, MID);
+    const free = stepV2Reel(s, 0.1, stepInput({ pull: -1 }), config, MID);
+    expect(braked.lineHeat).toBeCloseTo(0.7 - BRAKE_COOL_RATE * 0.1, 5);
+    expect(braked.lineHeat).toBeLessThan(s.lineHeat);
+    expect(free.lineHeat).toBeGreaterThan(s.lineHeat);
+    const brakedLoss = s.progress - braked.progress;
+    const freeLoss = s.progress - free.progress;
+    expect(brakedLoss).toBeGreaterThan(0);
+    expect(brakedLoss / freeLoss).toBeCloseTo(BRAKE_DRAIN_MULT, 5);
+
+    // Brake also cools while slacking or pulling with the fish
+    expect(stepV2Reel(s, 0.1, stepInput({ pull: 1, brakeHeld: true }), config, MID).lineHeat).toBeLessThan(0.7);
+
+    const pumped = applyV2Pump(makeState({ lineHeat: 0.2 }, config), -1, config);
+    const brakePumped = applyV2Pump(makeState({ lineHeat: 0.2 }, config), -1, config, { brakeHeld: true });
+    expect(PUMP_HEAT).toBeCloseTo(0.045);
+    expect(pumped.nextState.lineHeat).toBeCloseTo(0.2 + PUMP_HEAT, 5);
+    expect(brakePumped.nextState.lineHeat).toBeCloseTo(0.2 + PUMP_HEAT, 5);
+  });
+
+  it('Hot Drag (0.60..0.90) grants +15% pump gain and +20% fatigue gain', () => {
+    const config = makeConfig({ tide: 3 });
+    const cold = makeState({ lineHeat: 0.3, progress: 40 }, config);
+    const hot = makeState({ lineHeat: 0.7, progress: 40 }, config);
+    expect(isInHotDragZone(makeState({ lineHeat: HOT_DRAG_MAX + 0.01 }, config), config)).toBe(false);
+
+    const coldPump = applyV2Pump(cold, -1, config).nextState;
+    const hotPump = applyV2Pump(hot, -1, config).nextState;
+    expect((hotPump.progress - 40) / (coldPump.progress - 40)).toBeCloseTo(HOT_DRAG_PUMP_MULT, 5);
+    expect(hotPump.fatigue / coldPump.fatigue).toBeCloseTo(HOT_DRAG_FATIGUE_MULT, 5);
+    expect(HOT_DRAG_PUMP_MULT).toBeCloseTo(1.15);
+    expect(HOT_DRAG_FATIGUE_MULT).toBeCloseTo(1.2);
+  });
+
+  it('lets a player hold Hot Drag for several seconds by feathering Brake while pumping', () => {
+    const config = makeConfig({ tide: 3 });
+    let s = makeState({ lineHeat: 0.72 }, config);
+    let lastPump = -1;
+    for (let i = 0; i < 4 * 60; i++) {
+      const pumpPressed = s.elapsed - lastPump >= 0.2;
+      if (pumpPressed) lastPump = s.elapsed;
+      s = stepV2Reel(
+        { ...s, progress: 50 },
+        DT,
+        stepInput({
+          pull: (-s.fishDir) as -1 | 1,
+          brakeHeld: s.lineHeat > 0.8,
+          pumpPressed,
+        }),
+        config,
+        MID,
+      );
+      expect(s.overheatRemaining).toBe(0);
+      expect(isInHotDragZone(s, config)).toBe(true);
+    }
+    expect(s.validPumps).toBeGreaterThan(15);
+  });
+
+  it('Tide 5: a parry whiff locks out for only 0.20s so a slightly early press can still parry a 0.58s lunge', () => {
+    expect(PARRY_WHIFF_LOCKOUT).toBeCloseTo(0.2);
+    expect(PARRY_WHIFF_LOCKOUT).toBeLessThan(LUNGE_WINDUP_TIME / 2);
+
+    const config = makeConfig({ tide: 5 });
+    let s = makeState(
+      {
+        lunge: {
+          phase: 'idle',
+          cooldownTimer: 0.08,
+          windupRemaining: 0,
+          stunRemaining: 0,
+          lungeDir: 1,
+          parryWhiffRemaining: 0,
+        },
+      },
+      config,
+    );
+    // Early press whiffs (nothing to parry yet)
+    s = stepV2Reel(s, DT, stepInput({ parryPressed: true }), config, MID);
+    expect(s.parryCount).toBe(0);
+    expect(s.lunge.parryWhiffRemaining).toBeCloseTo(PARRY_WHIFF_LOCKOUT, 5);
+
+    // Wait out the lockout; the lunge winds up meanwhile
+    for (let i = 0; i < 13; i++) {
+      s = stepV2Reel(s, DT, stepInput(), config, MID);
+    }
+    expect(s.lunge.parryWhiffRemaining).toBe(0);
+    expect(s.lunge.phase).toBe('windup');
+    expect(s.lunge.windupRemaining).toBeGreaterThan(0.2);
+
+    // Second press still lands before the lunge strikes
+    const parried = stepV2Reel(s, DT, stepInput({ parryPressed: true }), config, MID);
+    expect(parried.lunge.phase).toBe('stunned');
+    expect(parried.parryCount).toBe(1);
+  });
+
+  it('Hold-to-Pump on a wrong or neutral pull is skipped without slip, heat, or wrongPumps', () => {
+    const config = makeConfig({ tide: 3 });
+    const s = makeState({ lineHeat: 0.4, progress: 40, elapsed: 2 }, config);
+
+    for (const pull of [1, 0] as const) {
+      const held = applyV2Pump(s, pull, config, { holdToPump: true });
+      expect(held).toMatchObject({ pumped: false, reason: 'wrong_dir' });
+      expect(held.nextState).toBe(s);
+      expect(held.nextState.progress).toBe(40);
+      expect(held.nextState.lineHeat).toBe(0.4);
+      expect(held.nextState.wrongPumps).toBe(0);
+    }
+
+    // Manual tap on the wrong direction still costs a slip
+    const tapped = applyV2Pump(s, 1, config);
+    expect(tapped.nextState.wrongPumps).toBe(1);
+    expect(tapped.nextState.progress).toBeLessThan(40);
+
+    // Through the full step loop as well
+    const stepped = stepV2Reel(
+      s,
+      DT,
+      stepInput({ pull: 1, pumpPressed: true, holdToPump: true }),
+      config,
+      MID,
+    );
+    expect(stepped.wrongPumps).toBe(0);
+    expect(stepped.bufferedPumpRemaining).toBe(0);
+  });
+
+  it('Sonar exposes a Mimic feint (no forced reversal) and the live state only reveals feints under Sonar', () => {
+    const config = makeConfig({ tide: 8, creatureMoves: ['mimic'] });
+    const feinting = makeState(
+      {
+        telegraphRemaining: 0.1,
+        telegraphKind: 'feint',
+        move: {
+          activeKind: 'mimic',
+          cooldownTimer: 0,
+          phase: 'active',
+          phaseRemaining: 1.5,
+          shockStunRemaining: 0,
+          inkRemaining: 0,
+          mimicDecoyX: 0.3,
+        },
+      },
+      config,
+    );
+
+    // Hidden without Sonar: reads like a real turn
+    const hiddenLive = toV2ReelLiveState(feinting, -1, config);
+    expect(isFeintExposed(feinting)).toBe(false);
+    expect(hiddenLive.feintExposed).toBe(false);
+    expect(hiddenLive.telegraphKind).toBe('real');
+
+    // Sonar pulse exposes it
+    const sonared = triggerTackleSkill(feinting, 'sonar', config);
+    expect(sonared.activated).toBe(true);
+    expect(sonared.nextState.telegraphKind).toBe('feint');
+    const exposedLive = toV2ReelLiveState(sonared.nextState, -1, config);
+    expect(exposedLive.feintExposed).toBe(true);
+    expect(exposedLive.telegraphKind).toBe('feint');
+    expect(exposedLive.mimicDecoyX).toBeNull();
+
+    // Holding counter-pull through the exposed feint: fish never turns, read is credited
+    let s = sonared.nextState;
+    for (let i = 0; i < 10 && s.telegraphRemaining > 0; i++) {
+      s = stepV2Reel(s, DT, stepInput({ pull: -1 }), config, MID);
+    }
+    expect(s.telegraphRemaining).toBe(0);
+    expect(s.fishDir).toBe(1);
+    expect(s.feintReadCount).toBe(1);
+    expect(s.reversalGraceRemaining).toBe(0);
+
+    // Sonar pressed via the step input exposes it too
+    const viaInput = stepV2Reel(feinting, DT, stepInput({ skillPressed: 'sonar' }), config, MID);
+    expect(viaInput.telegraphKind).toBe('feint');
+    expect(toV2ReelLiveState(viaInput, -1, config).feintExposed).toBe(true);
+  });
+
+  it('Steam Parry only signals at heat >= 0.65 during a lunge windup or overheat surge (Tide 9+)', () => {
+    const config = makeConfig({ tide: 9 });
+    const windup = {
+      phase: 'windup' as const,
+      cooldownTimer: 0,
+      windupRemaining: 0.4,
+      stunRemaining: 0,
+      lungeDir: 1 as const,
+      parryWhiffRemaining: 0,
+    };
+
+    // Plain Hot Drag: no Parry Now spam, and a press just whiffs
+    const hotDrag = makeState({ lineHeat: 0.78 }, config);
+    expect(isSteamParryReady(hotDrag, config)).toBe(false);
+    const live = toV2ReelLiveState(hotDrag, -1, config);
+    expect(live.steamParryReady).toBe(false);
+    expect(live.parryWindowOpen).toBe(false);
+    const whiff = stepV2Reel(hotDrag, DT, stepInput({ parryPressed: true }), config, MID);
+    expect(whiff.parryCount).toBe(0);
+    expect(whiff.lunge.parryWhiffRemaining).toBeCloseTo(PARRY_WHIFF_LOCKOUT, 5);
+
+    // Hot + lunge windup: steam-boosted lunge parry
+    const hotWindup = makeState({ lineHeat: 0.78, lunge: windup }, config);
+    expect(toV2ReelLiveState(hotWindup, -1, config).steamParryReady).toBe(true);
+    const coldWindup = makeState({ lineHeat: STEAM_PARRY_MIN_HEAT - 0.1, lunge: windup }, config);
+    expect(isSteamParryReady(coldWindup, config)).toBe(false);
+    const steamLunge = stepV2Reel(hotWindup, DT, stepInput({ parryPressed: true }), config, MID);
+    const plainLunge = stepV2Reel(coldWindup, DT, stepInput({ parryPressed: true }), config, MID);
+    expect(steamLunge.lunge.phase).toBe('stunned');
+    expect(steamLunge.progress).toBeGreaterThan(plainLunge.progress + 4);
+    expect(steamLunge.lineHeat).toBeLessThan(hotWindup.lineHeat - 0.3);
+
+    // Overheat surge: ready
+    expect(isSteamParryReady(makeState({ lineHeat: 0.9, overheatRemaining: 1 }, config), config)).toBe(true);
+
+    // Below Tide 9: never steam ready
+    const tide8 = makeConfig({ tide: 8 });
+    expect(isSteamParryReady(makeState({ lineHeat: 0.9, overheatRemaining: 1 }, tide8), tide8)).toBe(false);
+  });
+
+  it('rapid A/D flips during Ink Cloud build inkWipeBoost and shave ink faster', () => {
+    const config = makeConfig({ tide: 7 });
+    const inked = makeState(
+      {
+        move: {
+          activeKind: null,
+          cooldownTimer: 99,
+          phase: 'idle',
+          phaseRemaining: 0,
+          shockStunRemaining: 0,
+          inkRemaining: 3,
+          mimicDecoyX: null,
+        },
+      },
+      config,
+    );
+
+    let held = inked;
+    let wiggled = inked;
+    let peakBoost = 0;
+    for (let i = 0; i < 30; i++) {
+      held = stepV2Reel(held, DT, stepInput({ pull: -1 }), config, MID);
+      const pull: -1 | 1 = Math.floor(i / 3) % 2 === 0 ? -1 : 1;
+      wiggled = stepV2Reel(wiggled, DT, stepInput({ pull }), config, MID);
+      peakBoost = Math.max(peakBoost, getInkWipeBoost(wiggled));
+    }
+    expect(held.move.inkRemaining).toBeCloseTo(3 - 30 * DT, 3);
+    expect(getInkWipeBoost(held)).toBe(0);
+    expect(peakBoost).toBeGreaterThan(0.3);
+    expect(wiggled.move.inkRemaining).toBeLessThan(held.move.inkRemaining - 0.4);
+    expect(toV2ReelLiveState(wiggled, 1, config).inkWipeBoost).toBeGreaterThan(0);
+
+    // No ink, no boost
+    const clear = stepV2Reel(
+      stepV2Reel(makeState({}, config), DT, stepInput({ pull: -1 }), config, MID),
+      DT,
+      stepInput({ pull: 1 }),
+      config,
+      MID,
+    );
+    expect(getInkWipeBoost(clear)).toBe(0);
+  });
+
+  it('calibrates Tide 1-10 fights to roughly 6-9s for a steady mid-skill player', () => {
+    const behaviors: V2ReelBehavior[] = ['calm', 'darting', 'burst', 'surging', 'sinking'];
+    let total = 0;
+    let fights = 0;
+    let caught = 0;
+    for (let tide = 1; tide <= 10; tide++) {
+      for (let k = 0; k < behaviors.length; k++) {
+        let seed = tide * 97 + k * 13 + 1;
+        const rng = () => {
+          seed = (seed * 16807) % 2147483647;
+          return seed / 2147483647;
+        };
+        const config = makeConfig({
+          tide,
+          difficulty: Math.max(1, tide * 0.9),
+          behavior: behaviors[k],
+          current: { vx: 0.03, vy: 0.02, riptideCycleSec: tide >= 9 ? 5 : null },
+        });
+        let s = createV2ReelState(config, rng);
+        let seenDir = s.fishDir;
+        let react = 0;
+        let lastPump = -1;
+        let braking = false;
+        while (s.outcome === 'active' && s.totalTime < 60) {
+          if (s.fishDir !== seenDir) {
+            react += DT;
+            if (react >= 0.18) {
+              seenDir = s.fishDir;
+              react = 0;
+            }
+          }
+          const pumpPressed = s.elapsed - lastPump >= 0.24;
+          if (pumpPressed) lastPump = s.elapsed;
+          if (s.lineHeat > 0.84) braking = true;
+          if (s.lineHeat < 0.7) braking = false;
+          const dy = s.fishY - s.lineY;
+          s = stepV2Reel(
+            s,
+            DT,
+            {
+              pull: (-seenDir) as -1 | 1,
+              depthInput: Math.abs(dy) > 0.06 ? (dy > 0 ? 1 : -1) : 0,
+              brakeHeld: config.unlocks.heatAndSlack && braking,
+              pumpPressed,
+              parryPressed: s.lunge.phase === 'windup' && s.lunge.windupRemaining < 0.35,
+            },
+            config,
+            rng,
+          );
+        }
+        total += s.totalTime;
+        fights += 1;
+        if (s.outcome === 'caught') caught += 1;
+      }
+    }
+    const avg = total / fights;
+    expect(avg).toBeGreaterThanOrEqual(6);
+    expect(avg).toBeLessThanOrEqual(9);
+    expect(caught / fights).toBeGreaterThan(0.9);
   });
 });

@@ -34,19 +34,19 @@ export const MECHANIC_REVEAL_CAPTIONS: Record<ReelMechanicKey, string> = {
   depthAndSnags:
     'Tide 2 — 2D Depth & Snag Bands: Steer with W/S or pointer to stay aligned with the fish and dodge thorny Snag Bands.',
   heatAndSlack:
-    'Tide 3 — Line Heat & Drag Brake: Hold Brake to slow runs and stay in the Hot Drag sweet-spot (65–90%), or slack off to cool down before snapping.',
+    'Tide 3 — Line Heat & Drag Brake: Pumping heats the line; hold Brake to cool it and slow the run. Ride the Hot Drag sweet-spot (60–90%) for stronger pumps, but hit 100% and the line overheats.',
   currentsAndAnchor:
-    'Tide 4 — Weather Currents & Anchor: Drift currents push fish and line; trigger Anchor [1] to hold your ground and lock progress.',
+    'Tide 4 — Weather Currents & Anchor: Drift currents push fish and line; trigger Anchor [Q] to hold your ground and lock progress.',
   lungeParryAndSonar:
-    'Tide 5 — Predator Lunges & Sonar: Parry windups [F/Right-Click] to stun the fish for huge progress, and pulse Sonar [2] to expose hidden threats.',
+    'Tide 5 — Predator Lunges & Sonar: Parry windups [F/Right-Click] to stun the fish for huge progress, and pulse Sonar [E] to expose hidden threats and fake reversals.',
   shockMove:
     'Tide 6 — Electric Shock: Release tension (neutral pull) or parry when the fish charges an electric pulse to avoid line stun.',
   inkAndHarpoon:
-    'Tide 7 — Ink Cloud & Harpoon: Ink obscures the lane until cleared by Sonar; fire Harpoon [3] to pin the fish and burst progress.',
+    'Tide 7 — Ink Cloud & Harpoon: Ink clouds the lane: wiggle A/D to wipe it faster or clear it with Sonar. Fire Harpoon [R] to pin the fish and burst progress.',
   mimicMove:
-    'Tide 8 — Mimic Feints: Watch out for phantom decoy markers and fake reversal telegraphs—hold your counter-pull through feints.',
+    'Tide 8 — Mimic Feints: Watch out for phantom decoy markers and fake reversal telegraphs—hold your counter-pull through feints, or pulse Sonar [E] to expose them.',
   riptideAndOverdrive:
-    'Tide 9 — Riptide & Steam Parry: Anticipate surging riptide cycles and Parry at high Heat to vent steam into Overdrive.',
+    'Tide 9 — Riptide & Steam Parry: Anticipate surging riptide cycles and Parry a lunge or an overheat surge at high Heat (65%+) to vent steam into Overdrive.',
 };
 
 /** Returns the cumulative mechanic unlock flags active at `tide`. */
