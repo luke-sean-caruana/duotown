@@ -5,7 +5,8 @@ import type { RodId } from '../types/ids';
 export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamboo') {
   const agent = makePolicy(policy, makeLocalRng(seed ^ 0x123abc));
   let state = dispatchV2(createV2Game(), { type: 'run.start', rodId, seed }).state;
-  let seconds = 0,
+  const coverage = { debtPayments: 0, amendments: 0, merges: 0, tankDrafts: 0, saltCleanses: 0 };
+  let decisionSeconds = 0,
     commands = 0,
     casts = 0,
     fishingNodes = 0,
@@ -18,20 +19,29 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     const { phase, run } = state.session!;
     if (phase.kind === 'gameover' || phase.kind === 'victory') break;
     const c = agent.choose(state);
-    seconds += agent.seconds(c);
-    if (c.type === 'chart.enter_node' && run.chart.nodes.find((n) => n.id === c.nodeId)?.targetScore)
-      fishingNodes++;
-    if (c.type === 'fishing.start_cast') casts++;
-    if (c.type === 'shop.leave') shops++;
-    if (c.type === 'clear.continue' && phase.kind === 'encounter_clear' && phase.summary.nodeKind === 'tide_boss')
-      bosses++;
-    if (c.type === 'catch.collect') {
-      for (const l of run.lures) seen.add(l.id);
-    }
     const result = dispatchV2(state, c);
     if (!result.ok) {
       invalid = c.type + ' ' + result.reason;
       break;
+    }
+    if (c.type !== 'fishing.tick_wait' && c.type !== 'fishing.tick_reel') decisionSeconds += agent.seconds(c);
+    if (c.type === 'audit.pay_debt') coverage.debtPayments++;
+    if (c.type === 'audit.sign_amendment') coverage.amendments++;
+    if (c.type === 'shop.merge_lures') coverage.merges++;
+    if (c.type === 'tank.draft_pick' && c.speciesId !== null) coverage.tankDrafts++;
+    if (c.type === 'drydock.cleanse_salt_mark') coverage.saltCleanses++;
+    if (c.type === 'chart.enter_node' && run.chart.nodes.find((n) => n.id === c.nodeId)?.targetScore)
+      fishingNodes++;
+    if (c.type === 'fishing.start_cast') casts++;
+    if (c.type === 'shop.leave') shops++;
+    if (
+      c.type === 'clear.continue' &&
+      phase.kind === 'encounter_clear' &&
+      phase.summary.nodeKind === 'tide_boss'
+    )
+      bosses++;
+    if (c.type === 'catch.collect') {
+      for (const l of run.lures) seen.add(l.id);
     }
     state = result.state;
     maxScore = Math.max(maxScore, state.session!.run.roundScore);
@@ -42,8 +52,14 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     }
   }
   const { phase, run } = state.session!;
+  // Physics can end a reel partway through the requested tick.
+  const activePlaySeconds = run.estimatedPlaySeconds;
+  const totalSeconds = activePlaySeconds + decisionSeconds;
   return {
     seed,
+    coverage,
+    activePlaySeconds,
+    totalSeconds,
     rodId,
     fishingNodes,
     policy,
@@ -52,7 +68,7 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     shops,
     bosses,
     maxScore,
-    minutes: seconds / 60,
+    minutes: totalSeconds / 60,
     tide: run.tide,
     catches: run.totalFishCaught,
     snaps: run.snapCount,

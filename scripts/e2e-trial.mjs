@@ -1,7 +1,7 @@
 // Real headless Chromium E2E trial & screenshot suite for BAITRO II.
 // Usage: node scripts/e2e-trial.mjs [--chrome /path/to/chrome] [--out dir]
 
-import { spawn } from 'node:child_process';
+import { preview } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
@@ -15,20 +15,6 @@ const argVal = (flag, fallback) => {
 const chromePath = argVal('--chrome', '');
 const outDir = argVal('--out', 'artifacts/e2e-screens');
 const port = Number(argVal('--port', '4179'));
-
-async function waitForServer(url, timeoutMs = 15000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      // retry
-    }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
-}
 
 async function checkNoViewportOverflow(page, label) {
   const metrics = await page.evaluate(() => {
@@ -48,189 +34,204 @@ async function checkNoViewportOverflow(page, label) {
       appClientH: appRoot?.clientHeight ?? 0,
     };
   });
-  const overflowX = metrics.docScrollW > metrics.docClientW + 2;
-  const overflowY = metrics.docScrollH > metrics.docClientH + 2;
+  const overflowX = metrics.docScrollW > metrics.docClientW;
+  const overflowY = metrics.docScrollH > metrics.docClientH;
   return { label, overflowX, overflowY, metrics };
 }
 
-await fs.mkdir(outDir, { recursive: true });
+const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'silent' });
+const baseUrl = `http://127.0.0.1:${port}`;
 
-const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-server.stderr.on('data', (d) => process.stderr.write(d));
+async function trial(browser, viewport, outDir) {
+  await fs.mkdir(outDir, { recursive: true });
+  const size = `${viewport.width}x${viewport.height}`;
+  const consoleErrors = [];
+  const pageErrors = [];
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
 
-const consoleErrors = [];
-const pageErrors = [];
+  await page.goto(`${baseUrl}/?test=1`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(400);
+
+  const checks = [];
+  async function capture(label, filename) {
+    checks.push(await checkNoViewportOverflow(page, `${label}_${size}`));
+    await page.screenshot({ path: path.join(outDir, filename) });
+  }
+  await capture('title', `01-title-${size}.png`);
+
+  // Select Origin 2 & start run
+  const origin2 = page.locator('[data-testid="origin-card-gacha_angler"]');
+  if (await origin2.isVisible().catch(() => false)) {
+    await origin2.click();
+  }
+  const startBtn = page.locator('[data-testid="btn-start-run"]');
+  await startBtn.click();
+  await page.waitForTimeout(350);
+
+  // Advance/skip opening story beat if shown
+  const skipBeat = page.getByRole('button', { name: /Skip/i }).first();
+  if (await skipBeat.isVisible().catch(() => false)) {
+    await capture('opening_beat', '02-chart-with-beat.png');
+    await skipBeat.click();
+    await page.waitForTimeout(250);
+  }
+
+  await capture('chart', '03-sea-chart.png');
+
+  // Click Sail Here / enter first reachable node
+  const sailBtn = page.getByRole('button', { name: /Sail Here/i }).first();
+  await sailBtn.click();
+  await page.waitForTimeout(350);
+
+  await capture('fishing_idle', '04-fishing-idle.png');
+
+  // Open Library modal & inspect Journal tab
+  const libraryBtn = page.getByRole('button', { name: /Library/i }).first();
+  await libraryBtn.click();
+  await page.waitForTimeout(250);
+  const journalTab = page.getByRole('button', { name: /Captain's Log|Journal/i }).first();
+  if (await journalTab.isVisible().catch(() => false)) {
+    await journalTab.click();
+    await page.waitForTimeout(200);
+  }
+  await capture('library_journal', '05-library-journal.png');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  await page.getByTestId('btn-cast-line').click();
+  let sawReel = false;
+  let sawReveal = false;
+  let reachedTide9 = false;
+  let reachedShop = false;
+  let reachedTackleBench = false;
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(100);
+    const st = await page.evaluate(() => {
+      const stage = window.__BAITRO_TEST__.getState().session.phase.stage;
+      return { kind: stage?.kind, fishDir: stage?.reel?.fishDir };
+    });
+    if (st.kind === 'waiting' || st.kind === 'bite') {
+      await page.keyboard.press('Space');
+    } else if (st.kind === 'reeling') {
+      if (!sawReel) {
+        await page.getByTestId('v2-reel-bar').waitFor();
+        await capture('reeling', '06-reeling-active.png');
+        sawReel = true;
+      }
+      await page.keyboard.up(st.fishDir === 1 ? 'KeyD' : 'KeyA');
+      await page.keyboard.down(st.fishDir === 1 ? 'KeyA' : 'KeyD');
+      await page.keyboard.press('Space');
+    } else if (st.kind === 'reveal') {
+      await page.getByTestId('v2-catch-reveal').waitFor();
+      await capture('reveal', '07-catch-reveal.png');
+      sawReveal = true;
+      break;
+    } else break;
+  }
+  await page.keyboard.up('KeyA');
+  await page.keyboard.up('KeyD');
+
+  if (sawReveal) {
+    await page.getByTestId('btn-collect-catch').click();
+    // Stage the late-game fixture, then let the engine create the actual reel.
+    const hooked = await page.evaluate(() => {
+      const api = window.__BAITRO_TEST__;
+      const s = api.getState().session;
+      s.run.tide = 9;
+      s.phase = { kind: 'fishing', stage: { kind: 'idle' } };
+      if (
+        !api.dispatch({
+          type: 'fishing.start_cast',
+          tier: 1,
+          bobberX: 0.5,
+          bobberY: 0.5,
+          spotBonus: true,
+          headSweetSpot: false,
+        }).ok
+      )
+        return false;
+      if (!api.dispatch({ type: 'fishing.tick_wait', dtMs: 30000 }).ok) return false;
+      return api.dispatch({ type: 'fishing.hook_bite' }).ok;
+    });
+    if (hooked) {
+      await page.getByTestId('v2-reel-mechanics').waitFor();
+      reachedTide9 = await page.evaluate(() => {
+        const { run, phase } = window.__BAITRO_TEST__.getState().session;
+        return run.tide === 9 && phase.kind === 'fishing' && phase.stage.kind === 'reeling';
+      });
+      await capture('tide9_reeling', '08-tide9-reeling.png');
+    }
+
+    // Restore the chart's original tide and expose its generated harbor node.
+    reachedShop = await page.evaluate(() => {
+      const api = window.__BAITRO_TEST__;
+      const s = api.getState().session;
+      const harbor = s.run.chart.nodes.find((n) => n.kind === 'harbor_outpost');
+      if (!harbor) return false;
+      s.run.tide = s.run.chart.tide;
+      s.phase = { kind: 'chart' };
+      harbor.state = 'reachable';
+      return api.dispatch({ type: 'chart.enter_node', nodeId: harbor.id }).ok && api.getPhase() === 'shop';
+    });
+    if (reachedShop) {
+      const bench = page.getByRole('tab', { name: 'Tackle Bench', exact: true });
+      await bench.waitFor();
+      await capture('shop', '09-shop.png');
+      await bench.click();
+      await page.getByText('Socket Tackle Mods', { exact: true }).waitFor();
+      await capture('tackle_bench', '10-tackle-bench.png');
+      reachedTackleBench = (await bench.getAttribute('aria-selected')) === 'true';
+    }
+  }
+  await context.close();
+  return {
+    sawReel,
+    sawReveal,
+    reachedTide9,
+    reachedShop,
+    reachedTackleBench,
+    consoleErrors,
+    pageErrors,
+    checks,
+  };
+}
 
 try {
-  const baseUrl = `http://127.0.0.1:${port}`;
-  await waitForServer(baseUrl);
-
-  const launchOpts = { headless: true };
-  if (chromePath) launchOpts.executablePath = chromePath;
-  const browser = await chromium.launch(launchOpts);
-
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath || undefined });
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 680 } });
-    const page = await context.newPage();
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
-    });
-    page.on('pageerror', (err) => pageErrors.push(String(err)));
-
-    await page.goto(`${baseUrl}/?test=1`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(400);
-
-    const checks = [];
-    checks.push(await checkNoViewportOverflow(page, 'title_1280x680'));
-    await page.screenshot({ path: path.join(outDir, '01-title-1280x680.png') });
-
-    // Select Origin 2 & start run
-    const origin2 = page.locator('[data-testid="origin-card-gacha_angler"]');
-    if (await origin2.isVisible().catch(() => false)) {
-      await origin2.click();
-    }
-    const startBtn = page.locator('[data-testid="btn-start-run"]');
-    await startBtn.click();
-    await page.waitForTimeout(350);
-
-    // Advance/skip opening story beat if shown
-    const skipBeat = page.getByRole('button', { name: /Skip/i }).first();
-    if (await skipBeat.isVisible().catch(() => false)) {
-      await page.screenshot({ path: path.join(outDir, '02-chart-with-beat.png') });
-      await skipBeat.click();
-      await page.waitForTimeout(250);
-    }
-
-    checks.push(await checkNoViewportOverflow(page, 'chart_1280x680'));
-    await page.screenshot({ path: path.join(outDir, '03-sea-chart.png') });
-
-    // Click Sail Here / enter first reachable node
-    const sailBtn = page.getByRole('button', { name: /Sail Here/i }).first();
-    await sailBtn.click();
-    await page.waitForTimeout(350);
-
-    checks.push(await checkNoViewportOverflow(page, 'fishing_idle_1280x680'));
-    await page.screenshot({ path: path.join(outDir, '04-fishing-idle.png') });
-
-    // Open Library modal & inspect Journal tab
-    const libraryBtn = page.getByRole('button', { name: /Library/i }).first();
-    await libraryBtn.click();
-    await page.waitForTimeout(250);
-    const journalTab = page.getByRole('button', { name: /Captain's Log|Journal/i }).first();
-    if (await journalTab.isVisible().catch(() => false)) {
-      await journalTab.click();
-      await page.waitForTimeout(200);
-    }
-    await page.screenshot({ path: path.join(outDir, '05-library-journal.png') });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-
-    // Cast line via Cast button or canvas click, then jig, hook, and reel actively!
-    const pondCanvas = page.locator('[data-testid="pond-canvas"], canvas').last();
-    const box = await pondCanvas.boundingBox();
-    if (box) {
-      await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.58);
-    } else {
-      await page.keyboard.press('Space');
-    }
-
-    // Wait for bite & mash hook / reel for up to 10s
-    let sawReel = false;
-    let sawReveal = false;
-    for (let i = 0; i < 65; i++) {
-      await page.waitForTimeout(140);
-      const testState = await page.evaluate(() => window.__BAITRO_TEST__?.getState?.() ?? null);
-      const phase = testState?.session?.phase;
-      if (phase?.kind === 'fishing') {
-        const st = phase.stage;
-        if (st.kind === 'waiting') {
-          await page.keyboard.press('Space');
-        } else if (st.kind === 'bite') {
-          await page.keyboard.press('Space');
-        } else if (st.kind === 'reeling') {
-          if (!sawReel) {
-            sawReel = true;
-            await page.screenshot({ path: path.join(outDir, '06-reeling-active.png') });
-            checks.push(await checkNoViewportOverflow(page, 'reeling_1280x680'));
-          }
-          const pullKey = st.reel.fishDir === 1 ? 'KeyA' : 'KeyD';
-          const otherKey = st.reel.fishDir === 1 ? 'KeyD' : 'KeyA';
-          await page.keyboard.up(otherKey);
-          await page.keyboard.down(pullKey);
-          await page.keyboard.press('Space');
-        } else if (st.kind === 'reveal') {
-          sawReveal = true;
-          await page.keyboard.up('KeyA');
-          await page.keyboard.up('KeyD');
-          await page.screenshot({ path: path.join(outDir, '07-catch-reveal.png') });
-          break;
-        }
-      }
-    }
-    await page.keyboard.up('KeyA');
-    await page.keyboard.up('KeyD');
-
-    // Collect catch & visit Harbor Outpost / Shop + inspect Tide 9 progressive ReelBar
-    if (sawReveal) {
-      const collectBtn = page.getByRole('button', { name: /^Collect$/i }).first();
-      if (await collectBtn.isVisible().catch(() => false)) {
-        await collectBtn.click();
-      } else {
-        await page.evaluate(() => window.__BAITRO_TEST__?.dispatch({ type: 'catch.collect' }));
-      }
-      await page.waitForTimeout(250);
-    }
-
-    // Check Tide 9 progressive ReelBar + Shop / Tackle Bench via test harness
-    const canJump = await page.evaluate(() => Boolean(window.__BAITRO_TEST__));
-    if (canJump) {
-      await page.evaluate(() => {
-        const api = window.__BAITRO_TEST__;
-        const s = api.getState();
-        if (s.session) {
-          s.session.run.tide = 9;
-          if (s.session.phase.kind !== 'fishing' || s.session.phase.stage.kind !== 'idle') {
-            s.session.phase = { kind: 'fishing', stage: { kind: 'idle' } };
-          }
-          api.dispatch({
-            type: 'fishing.start_cast',
-            tier: 1,
-            bobberX: 0.5,
-            bobberY: 0.5,
-            spotBonus: true,
-            headSweetSpot: false,
-          });
-        }
-      });
-      await page.waitForTimeout(100);
-      for (let i = 0; i < 20; i++) {
-        const st = await page.evaluate(() => window.__BAITRO_TEST__.getState().session?.phase?.stage?.kind);
-        if (st === 'waiting') {
-          await page.evaluate(() => window.__BAITRO_TEST__.dispatch({ type: 'fishing.tick_wait', dtMs: 5000 }));
-        } else if (st === 'bite') {
-          await page.evaluate(() => window.__BAITRO_TEST__.dispatch({ type: 'fishing.hook_bite' }));
-          break;
-        }
-        await page.waitForTimeout(40);
-      }
-      await page.waitForTimeout(180);
-      checks.push(await checkNoViewportOverflow(page, 'tide9_reeling_1280x680'));
-      await page.screenshot({ path: path.join(outDir, '08-tide9-reeling.png') });
-    }
-
-    // Also test 1440x900 viewport
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(250);
-    checks.push(await checkNoViewportOverflow(page, 'wide_1440x900'));
-
+    const trials = [
+      await trial(browser, { width: 1280, height: 680 }, outDir),
+      await trial(browser, { width: 1440, height: 900 }, path.join(outDir, '1440x900')),
+    ];
+    const sawReel = trials.every((t) => t.sawReel === true);
+    const sawReveal = trials.every((t) => t.sawReveal === true);
+    const reachedTide9 = trials.every((t) => t.reachedTide9 === true);
+    const reachedShop = trials.every((t) => t.reachedShop === true);
+    const reachedTackleBench = trials.every((t) => t.reachedTackleBench === true);
+    const consoleErrors = trials.flatMap((t) => t.consoleErrors);
+    const pageErrors = trials.flatMap((t) => t.pageErrors);
+    const checks = trials.flatMap((t) => t.checks);
     const report = {
       passed:
-        consoleErrors.length === 0 &&
-        pageErrors.length === 0 &&
+        sawReel &&
+        sawReveal &&
+        reachedTide9 &&
+        reachedShop &&
+        reachedTackleBench &&
+        !consoleErrors.length &&
+        !pageErrors.length &&
         checks.every((c) => !c.overflowX && !c.overflowY),
       sawReel,
+      sawReveal,
+      reachedTide9,
+      reachedShop,
+      reachedTackleBench,
       consoleErrors,
       pageErrors,
       checks,
@@ -241,5 +242,5 @@ try {
     await browser.close();
   }
 } finally {
-  server.kill('SIGTERM');
+  await server.close();
 }

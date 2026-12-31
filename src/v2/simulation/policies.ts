@@ -1,9 +1,44 @@
 import { RARITY_ORDER } from '../../data/fish';
-import { getFish, getLure } from '../content/registry';
-import type { V2GameState, V2Command } from '../types/state';
+import { findMergeRecipe, getFish, getLure } from '../content/registry';
+import type { OwnedV2Lure, V2GameState, V2Command } from '../types/state';
 import { pick } from '../engine/seaChart';
 import { canSocket, crewPrice } from '../engine/economy';
 import { lureLimit } from '../engine/rules';
+import { legalV2Actions } from '../engine/gameEngine';
+import { SKILL_COOLDOWNS } from '../fishing/reelPhysics';
+
+const cursedPicks = ['greedy_maw', 'drowned_clock', 'blood_treble'];
+const copies = ['echo_lure', 'blueprint_jig'];
+function optimizeBuild(equipped: OwnedV2Lure[], pearls: number): V2Command | undefined {
+  for (const [i, a] of equipped.entries()) {
+    for (const b of equipped.slice(i + 1)) {
+      const recipe = findMergeRecipe(a.id, b.id);
+      if (recipe && pearls >= (recipe.mergePearlCost ?? 0))
+        return { type: 'shop.merge_lures', leftInstanceId: a.instanceId, rightInstanceId: b.instanceId };
+    }
+  }
+  const active = equipped.filter((l) => !l.rusted);
+  const blueprint = active.find((l) => l.id === 'blueprint_jig');
+  const echo = active.find((l) => l.id === 'echo_lure');
+  const clock = active.find((l) => l.id === 'drowned_clock');
+  if (!blueprint && !echo && !clock) return;
+  const rank = (l: OwnedV2Lure) => l.scalingValue + RARITY_ORDER.indexOf(getLure(l.id).rarity);
+  const target = active
+    .filter(
+      (l) =>
+        !copies.includes(l.id) &&
+        (['scaling', 'xmult'].includes(getLure(l.id).category) || l.id === 'blood_treble'),
+    )
+    .sort((a, b) => rank(b) - rank(a))[0];
+  if (!target) return;
+  // Echo retriggers slot zero, Blueprint copies right, Clock retriggers left.
+  const order = [blueprint, target, clock, echo].filter((l): l is OwnedV2Lure => !!l);
+  for (const [toIdx, lure] of order.entries()) {
+    const fromIdx = equipped.indexOf(lure);
+    if (fromIdx !== toIdx) return { type: 'shop.reorder_lures', fromIdx, toIdx };
+  }
+}
+
 export const policies = {
   novice: { pumpInterval: 200, reactionMs: 485, accuracy: 0.68, aim: 0.25, decision: 1.4 },
   average: { pumpInterval: 200, reactionMs: 330, accuracy: 0.83, aim: 0.52, decision: 1.15 },
@@ -14,6 +49,10 @@ export type Policy = keyof typeof policies;
 export function makePolicy(name: Policy, rng: () => number) {
   const { pumpInterval, reactionMs, accuracy, aim, decision } = policies[name],
     expert = name === 'skilled' || name === 'exploiter';
+  const average = name === 'average';
+  const exploiter = name === 'exploiter';
+  const nextAttempt = { anchor: 0, sonar: 0 };
+  let rerolled = false;
   const bossBaits = [
     'bloodworm',
     'leviathan_scent',
@@ -31,11 +70,15 @@ export function makePolicy(name: Policy, rng: () => number) {
     if (r.narrative.pendingBeat) return { type: 'story.skip_beat' };
     switch (p.kind) {
       case 'chart': {
+        rerolled = false;
         const choices = r.chart.nodes.filter((n) => n.state === 'reachable');
-        const shrine = secretRoute && [2, 3, 5, 7, 8, 9].includes(r.tide) && !r.narrative.flags.includes('page_3');
+        const shrine =
+          secretRoute && [2, 3, 5, 7, 8, 9].includes(r.tide) && !r.narrative.flags.includes('page_3');
         const node =
           (shrine ? choices.find((x) => x.kind === 'event_shrine') : undefined) ??
-          (r.line.durability < (name === 'average' ? 45 : 25) || r.narrative.dread > 75
+          (r.line.durability < (name === 'average' ? 45 : 25) ||
+          r.narrative.dread > 75 ||
+          (r.narrative.saltMarks > 0 && r.money >= 10 && exploiter)
             ? choices.find((x) => x.kind === 'drydock')
             : undefined) ??
           choices.find((x) => x.kind === 'harbor_outpost') ??
@@ -50,7 +93,7 @@ export function makePolicy(name: Policy, rng: () => number) {
         const st = p.stage;
         switch (st.kind) {
           case 'idle': {
-            if (expert && r.bossFight && !r.bossFight.miniBossId) {
+            if ((average || expert) && r.bossFight && !r.bossFight.miniBossId) {
               const slotIdx = r.baits.findIndex(
                 (id) => bossBaits.includes(id) && !r.activeEffects.some((x) => x.id === id),
               );
@@ -59,9 +102,14 @@ export function makePolicy(name: Policy, rng: () => number) {
             const crewIdx = r.crew.findIndex(
               (x) =>
                 !x.activeUsedThisBlind &&
-                (['deck_mira', 'deck_sable', 'deck_pip', 'deck_olga', 'deck_vesper', 'deck_barnabas'].includes(
-                  x.id,
-                ) ||
+                ([
+                  'deck_mira',
+                  'deck_sable',
+                  'deck_pip',
+                  'deck_olga',
+                  'deck_vesper',
+                  'deck_barnabas',
+                ].includes(x.id) ||
                   (x.id === 'deck_bram' && r.line.durability < 80) ||
                   (x.id === 'deck_gideon' && r.chumRemaining > 0)),
             );
@@ -75,7 +123,10 @@ export function makePolicy(name: Policy, rng: () => number) {
             const head = rng() < aim;
             return {
               type: 'fishing.start_cast',
-              tier: r.money > r.debt.currentTideDue + 9 && expert && r.tide >= 6 && r.line.durability > 15 ? 3 : 1,
+              tier:
+                r.money > r.debt.currentTideDue + 9 && expert && r.tide >= 6 && r.line.durability > 15
+                  ? 3
+                  : 1,
               bobberX: f?.x ?? 0.5,
               bobberY: f?.y ?? 0.5,
               headSweetSpot: head,
@@ -107,6 +158,7 @@ export function makePolicy(name: Policy, rng: () => number) {
             if (x.elapsed === 0) {
               lastDir = x.fishDir;
               delay = 0;
+              nextAttempt.anchor = nextAttempt.sonar = 0;
             }
             if (lastDir !== x.fishDir) {
               delay += pumpInterval / 2;
@@ -116,12 +168,19 @@ export function makePolicy(name: Policy, rng: () => number) {
               }
             } else delay = 0;
             const slack = x.lineHeat > 0.86 && expert;
+            function ready(skill: 'anchor' | 'sonar') {
+              if (x.skills[skill].cooldownRemaining || x.elapsed < nextAttempt[skill]) return false;
+              if (!average) return true;
+              // A missed activation costs a cooldown, not just one simulation frame.
+              nextAttempt[skill] = x.elapsed + SKILL_COOLDOWNS[skill];
+              return rng() < 0.55;
+            }
             const skillPressed =
               expert && r.tide >= 7 && !x.skills.harpoon.cooldownRemaining
                 ? 'harpoon'
-                : r.tide >= 4 && !x.skills.anchor.cooldownRemaining
+                : r.tide >= 4 && ready('anchor')
                   ? 'anchor'
-                  : r.tide >= 5 && !x.skills.sonar.cooldownRemaining
+                  : r.tide >= 5 && ready('sonar')
                     ? 'sonar'
                     : null;
             const pull = slack ? 0 : lastDir === 1 ? -1 : 1;
@@ -132,7 +191,7 @@ export function makePolicy(name: Policy, rng: () => number) {
               pull,
               depthInput: 0,
               pointerDepthY: x.fishY + (rng() - 0.5) * (1 - accuracy),
-              brakeHeld: false,
+              brakeHeld: average && x.lineHeat > 0.78,
               pumpPressed:
                 !slack &&
                 holdSafe &&
@@ -161,29 +220,83 @@ export function makePolicy(name: Policy, rng: () => number) {
           return { type: 'shop.repair_line', amountPct: r.line.maxDurability - r.line.durability };
         if (r.curses.length && cash >= 6) return { type: 'shop.cleanse_curse', curseId: r.curses[0] };
         const equipped = r.lures.slice(0, lureLimit(r));
+        if (exploiter) {
+          const action = optimizeBuild(equipped, r.pearls);
+          if (action) return action;
+        }
         for (const modId of r.looseMods) {
           const l = equipped.find((x) => canSocket(x, modId));
           if (l) return { type: 'shop.socket_mod', modId, lureInstanceId: l.instanceId };
         }
-        const offers = p.shop.offers.filter((o) => !o.sold && o.price <= cash && (!expert || !o.isCursed));
-        const lure = offers
+        const offers = p.shop.offers.filter(
+          (o) =>
+            !o.sold &&
+            o.price <= cash &&
+            (!o.isCursed ||
+              !expert ||
+              (exploiter && r.narrative.dread < 70 && cursedPicks.includes(o.refId))),
+        );
+        const lures = offers
           .filter((o) => o.kind === 'lure')
+          .map((o) => ({ ...o, def: getLure(o.refId as OwnedV2Lure['id']) }))
           .sort((a, b) => RARITY_ORDER.indexOf(b.rarity) - RARITY_ORDER.indexOf(a.rarity));
-        if (r.lures.length < r.lureSlots - r.debt.lockedLureSlots && lure.length) {
-          const good = lure.find((x) =>
-            ['xmult', 'mult', 'scaling'].includes(getLure(x.refId as Parameters<typeof getLure>[0]).category),
+        const partner =
+          exploiter &&
+          lures.find((o) =>
+            equipped.some((l) => (findMergeRecipe(l.id, o.def.id)?.mergePearlCost ?? Infinity) <= r.pearls),
           );
-          if (good || r.lures.length < 3 || !expert)
-            return { type: 'shop.buy', offerId: (good ?? lure[0]).offerId };
+        const priority =
+          partner ||
+          (exploiter && lures.find((o) => copies.includes(o.refId) || cursedPicks.includes(o.refId)));
+        const multiplier = lures.find((o) => ['xmult', 'mult'].includes(o.def.category));
+        const good =
+          priority ||
+          (average && multiplier) ||
+          lures.find((o) => ['xmult', 'mult', 'scaling'].includes(o.def.category));
+        if (r.lures.length < lureLimit(r) && lures.length && (good || r.lures.length < 3 || !expert))
+          return { type: 'shop.buy', offerId: (good ?? lures[0]).offerId };
+        if ((average || exploiter) && r.lures.length === lureLimit(r)) {
+          const upgrade = average ? multiplier : good;
+          if (upgrade) {
+            const weak = equipped.find((l) => {
+              const def = getLure(l.id);
+              return (
+                ['common', 'uncommon'].includes(def.rarity) &&
+                l.edition === 'standard' &&
+                l.scalingValue <= 1 &&
+                !l.corrupted &&
+                !['xmult', 'scaling'].includes(def.category) &&
+                (exploiter
+                  ? !findMergeRecipe(l.id, upgrade.def.id) &&
+                    (priority || def.category !== 'mult' || upgrade.def.category === 'xmult')
+                  : RARITY_ORDER.indexOf(def.rarity) < RARITY_ORDER.indexOf(upgrade.rarity))
+              );
+            });
+            if (weak) return { type: 'shop.sell_lure', instanceId: weak.instanceId };
+          }
+        }
+        if (exploiter) {
+          const gear = offers.find(
+            (o) =>
+              (o.kind === 'hat' && !r.equippedHatId) ||
+              (o.kind === 'relic_rod' && !r.activeRelicRodId) ||
+              (o.kind === 'relic' && r.relics.length < 6),
+          );
+          if (gear) return { type: 'shop.buy', offerId: gear.offerId };
         }
         const crew = p.shop.crewOffers.find((x) => crewPrice(r, x) <= cash);
         if (crew && r.crew.length < r.crewSlots) return { type: 'shop.recruit_crew', crewId: crew };
         const o =
           offers.find(
             (x) =>
-              x.kind === 'mod' && equipped.some((l) => canSocket(l, x.refId as Parameters<typeof canSocket>[1])),
+              x.kind === 'mod' &&
+              equipped.some((l) => canSocket(l, x.refId as Parameters<typeof canSocket>[1])),
           ) ||
-          offers.find((x) => x.kind === 'relic') ||
+          offers.find((x) => x.kind === 'relic' && r.relics.length < 6) ||
+          (average &&
+            cash > 14 &&
+            r.baits.length < r.baitSlots &&
+            offers.find((x) => x.kind === 'bait' && bossBaits.includes(x.refId))) ||
           (expert &&
             r.baits.length < r.baitSlots &&
             offers.find(
@@ -195,11 +308,27 @@ export function makePolicy(name: Policy, rng: () => number) {
             )) ||
           offers.find((x) => x.kind === 'chart');
         if (o) return { type: 'shop.buy', offerId: o.offerId };
+        if (
+          average &&
+          !rerolled &&
+          !p.shop.rerollsUsed &&
+          cash > 14 &&
+          (r.baits.length < r.baitSlots || r.lures.length < lureLimit(r))
+        ) {
+          rerolled = true;
+          return { type: 'shop.reroll' };
+        }
         if (expert && (p.shop.freeRerolls || (p.shop.rerollsUsed < 2 && cash > 14)))
           return { type: 'shop.reroll' };
         return { type: 'shop.leave' };
       }
       case 'drydock':
+        if (
+          r.narrative.saltMarks > 0 &&
+          r.money >= 10 &&
+          legalV2Actions(state).includes('drydock.cleanse_salt_mark')
+        )
+          return { type: 'drydock.cleanse_salt_mark' };
         if (!p.rested && r.narrative.dread > 25 && r.money >= 3) return { type: 'drydock.shore_leave' };
         return p.repaired ? { type: 'drydock.leave' } : { type: 'drydock.respool', paidUpgrade: false };
       case 'event':
@@ -209,7 +338,9 @@ export function makePolicy(name: Policy, rng: () => number) {
               type: 'event.choose',
               choiceId: (
                 (secretRoute
-                  ? p.event.choices.find((x) => x.canAfford && ['burn', 'bottom', 'teeth', 'name'].includes(x.id))
+                  ? p.event.choices.find(
+                      (x) => x.canAfford && ['burn', 'bottom', 'teeth', 'name'].includes(x.id),
+                    )
                   : undefined) ?? p.event.choices.find((x) => x.canAfford)!
               ).id,
             };
@@ -226,7 +357,7 @@ export function makePolicy(name: Policy, rng: () => number) {
         return { type: 'tank.draft_pick', speciesId: p.options[0] ?? null };
       case 'debt_audit': {
         // Draft only specimens actually collected on this voyage.
-        if (expert && [1, 4, 7].includes(r.tide)) {
+        if ((average || expert) && [1, 4, 7].includes(r.tide)) {
           const slotIdx = [1, 4, 7].indexOf(r.tide);
           const speciesId = r.livewell.find(
             (x) => !state.profile.v2AquariumSlots.includes(x.speciesId),

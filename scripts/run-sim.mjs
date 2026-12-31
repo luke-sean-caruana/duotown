@@ -51,46 +51,54 @@ if (isMainThread) {
   const mc = await vite.ssrLoadModule('/src/v2/simulation/monteCarlo.ts');
   const summary = mc.summarize(results);
 
-  const pct = (arr, p) => {
-    if (!arr.length) return null;
-    const s = [...arr].sort((a, b) => a - b);
-    return +s[Math.min(s.length - 1, Math.floor((s.length - 1) * p))].toFixed(1);
-  };
+  function percentiles(values) {
+    const sorted = values.sort((a, b) => a - b);
+    function at(p) {
+      if (!sorted.length) return null;
+      const index = (sorted.length - 1) * p;
+      const lower = sorted[Math.floor(index)];
+      const upper = sorted[Math.ceil(index)];
+      return +(lower + (upper - lower) * (index % 1)).toFixed(1);
+    }
+    return { p10: at(0.1), p50: at(0.5), p90: at(0.9) };
+  }
 
   const detailed = policies.map((policy) => {
     const rows = results.filter((r) => r.policy === policy);
-    const wins = rows.filter((r) => r.won);
-    const losses = rows.filter((r) => !r.won);
+    const group = summary.groups.find((g) => g.policy === policy);
+    const wins = rows.filter((r) => r.won && !r.invalid);
+    const losses = rows.filter((r) => !r.won && !r.invalid);
+    const minutes = percentiles(wins.map((w) => w.minutes));
     const reasons = {};
     for (const l of losses) reasons[l.reason] = (reasons[l.reason] ?? 0) + 1;
     const rodWins = {};
+    const rodCounts = {};
     for (const rod of rods) {
       const rr = rows.filter((r) => r.rodId === rod);
-      rodWins[rod] = rr.length ? +(rr.filter((r) => r.won).length / rr.length).toFixed(3) : null;
+      const won = wins.filter((r) => r.rodId === rod).length;
+      rodCounts[rod] = { wins: won, runs: rr.length };
+      rodWins[rod] = rr.length ? +(won / rr.length).toFixed(3) : null;
     }
     return {
       policy,
       n: rows.length,
-      winRate: +(wins.length / rows.length).toFixed(3),
-      winMinutesP10: pct(
-        wins.map((w) => w.minutes),
-        0.1,
-      ),
-      winMinutesP50: pct(
-        wins.map((w) => w.minutes),
-        0.5,
-      ),
-      winMinutesP90: pct(
-        wins.map((w) => w.minutes),
-        0.9,
-      ),
+      invalid: group.invalid,
+      coverage: group.coverage,
+      meanActivePlaySeconds: +group.meanActivePlaySeconds.toFixed(1),
+      meanTotalSeconds: +group.meanTotalSeconds.toFixed(1),
+      winActiveMinutes: percentiles(wins.map((w) => w.activePlaySeconds / 60)),
+      winRate: +group.winRate.toFixed(3),
+      winMinutesP10: minutes.p10,
+      winMinutesP50: minutes.p50,
+      winMinutesP90: minutes.p90,
       allMeanMin: +(rows.reduce((a, r) => a + r.minutes, 0) / rows.length).toFixed(1),
       meanTide: +(rows.reduce((a, r) => a + r.tide, 0) / rows.length).toFixed(2),
-      castsPerNode: summary.groups.find((g) => g.policy === policy).castsPerNode,
+      castsPerNode: group.castsPerNode,
       meanCatches: +(rows.reduce((a, r) => a + r.catches, 0) / rows.length).toFixed(1),
       meanSnaps: +(rows.reduce((a, r) => a + r.snaps, 0) / rows.length).toFixed(2),
       lossReasons: reasons,
       rodWins,
+      rodCounts,
     };
   });
 
@@ -103,6 +111,7 @@ if (isMainThread) {
         totalRuns: results.length,
         checks: summary.checks,
         detailed,
+        invalidCount: summary.failures.length,
         invalidSample: summary.failures.slice(0, 10),
       },
       null,
