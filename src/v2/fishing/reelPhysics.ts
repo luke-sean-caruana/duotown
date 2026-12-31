@@ -1200,13 +1200,13 @@ export function stepV2Reel(
 export function computeV2LineWear(state: V2ReelState, config: V2ReelConfig): number {
   const base =
     state.outcome === 'snapped'
-      ? 16 + Math.floor(config.difficulty * 1.2)
+      ? 12 + Math.floor(config.difficulty * 0.9)
       : state.outcome === 'bailed'
-        ? 5 + Math.floor(config.difficulty * 0.4)
+        ? 4 + Math.floor(config.difficulty * 0.35)
         : 1 +
-          state.wrongPumps * 0.75 +
-          state.snaggedPumps * 1.25 +
-          state.railContactSec * 0.45 +
+          state.wrongPumps * 0.5 +
+          state.snaggedPumps * 1.1 +
+          state.railContactSec * 0.4 +
           (state.overheatRemaining > 0 ? 2 : 0) -
           Math.min(1.5, state.parryCount * 0.5);
 

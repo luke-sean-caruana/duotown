@@ -1243,9 +1243,8 @@
 .v2-mechanic-banner-text {
   min-width: 0;
   flex: 1 1 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.15;
 }
 
 .v2-boss-bar {
@@ -1903,8 +1902,8 @@
 /* Whisper Toast Queue */
 .v2-toast-stack {
   position: fixed;
-  top: 0.65rem;
-  right: 0.75rem;
+  top: 3.1rem;
+  right: 1.1rem;
   z-index: 900;
   display: flex;
   flex-direction: column;

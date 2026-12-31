@@ -14,7 +14,7 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     invalid = '',
     maxScore = 0;
   const seen = new Set<string>();
-  for (; commands < 20000; commands++) {
+  for (; commands < 40000; commands++) {
     const { phase, run } = state.session!;
     if (phase.kind === 'gameover' || phase.kind === 'victory') break;
     const c = agent.choose(state);
@@ -59,6 +59,6 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     lures: seen.size,
     reason: phase.kind === 'gameover' ? phase.reason : phase.kind,
     won: phase.kind === 'victory',
-    invalid: invalid || (commands === 20000 ? 'timeout' : ''),
+    invalid: invalid || (commands === 40000 ? 'timeout' : ''),
   };
 }

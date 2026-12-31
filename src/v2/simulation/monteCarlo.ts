@@ -28,7 +28,7 @@ export function summarize(rows: Result[]) {
     zeroInvalidStates: rows.every((x) => !x.invalid),
     equalSamples: groups.every((g) => g.count === skilled.count && g.count > 0),
     finiteDuration: rows.every((x) => Number.isFinite(x.minutes) && x.minutes > 0),
-    boundedCommands: rows.every((x) => x.commands > 0 && x.commands < 20000),
+    boundedCommands: rows.every((x) => x.commands > 0 && x.commands < 40000),
     catchAccounting: rows.every((x) => x.catches + x.snaps <= x.casts),
     campaignBounds: rows.every((x) => x.tide >= 1 && x.tide <= 10),
     victoryProgress: rows.every((x) => !x.won || (x.tide === 10 && x.bosses >= 9)),

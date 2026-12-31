@@ -172,10 +172,52 @@ try {
     await page.keyboard.up('KeyA');
     await page.keyboard.up('KeyD');
 
-    // Collect catch & visit Harbor Outpost or check Gacha modal
+    // Collect catch & visit Harbor Outpost / Shop + inspect Tide 9 progressive ReelBar
     if (sawReveal) {
-      await page.keyboard.press('Space');
+      const collectBtn = page.getByRole('button', { name: /^Collect$/i }).first();
+      if (await collectBtn.isVisible().catch(() => false)) {
+        await collectBtn.click();
+      } else {
+        await page.evaluate(() => window.__BAITRO_TEST__?.dispatch({ type: 'catch.collect' }));
+      }
       await page.waitForTimeout(250);
+    }
+
+    // Check Tide 9 progressive ReelBar + Shop / Tackle Bench via test harness
+    const canJump = await page.evaluate(() => Boolean(window.__BAITRO_TEST__));
+    if (canJump) {
+      await page.evaluate(() => {
+        const api = window.__BAITRO_TEST__;
+        const s = api.getState();
+        if (s.session) {
+          s.session.run.tide = 9;
+          if (s.session.phase.kind !== 'fishing' || s.session.phase.stage.kind !== 'idle') {
+            s.session.phase = { kind: 'fishing', stage: { kind: 'idle' } };
+          }
+          api.dispatch({
+            type: 'fishing.start_cast',
+            tier: 1,
+            bobberX: 0.5,
+            bobberY: 0.5,
+            spotBonus: true,
+            headSweetSpot: false,
+          });
+        }
+      });
+      await page.waitForTimeout(100);
+      for (let i = 0; i < 20; i++) {
+        const st = await page.evaluate(() => window.__BAITRO_TEST__.getState().session?.phase?.stage?.kind);
+        if (st === 'waiting') {
+          await page.evaluate(() => window.__BAITRO_TEST__.dispatch({ type: 'fishing.tick_wait', dtMs: 5000 }));
+        } else if (st === 'bite') {
+          await page.evaluate(() => window.__BAITRO_TEST__.dispatch({ type: 'fishing.hook_bite' }));
+          break;
+        }
+        await page.waitForTimeout(40);
+      }
+      await page.waitForTimeout(180);
+      checks.push(await checkNoViewportOverflow(page, 'tide9_reeling_1280x680'));
+      await page.screenshot({ path: path.join(outDir, '08-tide9-reeling.png') });
     }
 
     // Also test 1440x900 viewport

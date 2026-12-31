@@ -35,7 +35,7 @@ export function makePolicy(name: Policy, rng: () => number) {
         const shrine = secretRoute && [2, 3, 5, 7, 8, 9].includes(r.tide) && !r.narrative.flags.includes('page_3');
         const node =
           (shrine ? choices.find((x) => x.kind === 'event_shrine') : undefined) ??
-          (r.line.durability < 25 || r.narrative.dread > 75
+          (r.line.durability < (name === 'average' ? 45 : 25) || r.narrative.dread > 75
             ? choices.find((x) => x.kind === 'drydock')
             : undefined) ??
           choices.find((x) => x.kind === 'harbor_outpost') ??
@@ -124,15 +124,20 @@ export function makePolicy(name: Policy, rng: () => number) {
                   : r.tide >= 5 && !x.skills.sonar.cooldownRemaining
                     ? 'sonar'
                     : null;
+            const pull = slack ? 0 : lastDir === 1 ? -1 : 1;
+            const holdSafe = name !== 'novice' ? pull === -x.fishDir : true;
             return {
               type: 'fishing.tick_reel',
               dtSec: pumpInterval / 2000,
-              pull: slack ? 0 : lastDir === 1 ? -1 : 1,
+              pull,
               depthInput: 0,
               pointerDepthY: x.fishY + (rng() - 0.5) * (1 - accuracy),
               brakeHeld: false,
               pumpPressed:
-                !slack && rng() < accuracy && x.elapsed - x.lastPumpElapsed >= pumpInterval / 1000 - 1e-6,
+                !slack &&
+                holdSafe &&
+                rng() < accuracy &&
+                x.elapsed - x.lastPumpElapsed >= pumpInterval / 1000 - 1e-6,
               skillPressed,
               parryPressed: x.lunge.phase === 'windup' && rng() < aim,
             };
