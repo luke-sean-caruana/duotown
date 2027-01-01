@@ -128,21 +128,43 @@ async function trial(browser, viewport, outDir) {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
 
-  await page.getByTestId('btn-cast-line').click();
+  // Hold to pull back and let go, as a player would.
+  const pond = await page.locator('.v2-pond-canvas').boundingBox();
+  const [castX, castY] = [pond.x + pond.width * 0.5, pond.y + pond.height * 0.4];
+  await page.mouse.move(castX, castY);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await capture('pulling_back', '04b-pulling-back.png');
+  await page.mouse.up();
+  await page.waitForTimeout(450);
+  await capture('bait_in_flight', '04c-bait-in-flight.png');
+  const stageKind = () => page.evaluate(() => window.__BAITRO_TEST__.getState().session.phase.stage?.kind);
+  let threw = false;
+  for (let i = 0; i < 30 && !threw; i++) {
+    threw = (await stageKind()) === 'waiting';
+    if (!threw) await page.waitForTimeout(50);
+  }
+  await page.waitForTimeout(1200);
+  await capture('tempting', '05b-tempting.png');
   let sawReel = false;
   let sawReveal = false;
   let reachedTide9 = false;
   let reachedDrydock = false;
   let reachedShop = false;
   let reachedTackleBench = false;
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     await page.waitForTimeout(100);
     const st = await page.evaluate(() => {
       const stage = window.__BAITRO_TEST__.getState().session.phase.stage;
       return { kind: stage?.kind, fishDir: stage?.reel?.fishDir };
     });
-    if (st.kind === 'waiting' || st.kind === 'bite') {
+    if (st.kind === 'waiting') continue;
+    if (st.kind === 'idle') {
+      await page.getByTestId('btn-cast-line').click();
+      await page.waitForTimeout(1500);
+    } else if (st.kind === 'bite') {
+      await capture('bite', '05c-bite.png');
       await page.keyboard.press('Space');
     } else if (st.kind === 'reeling') {
       if (!sawReel) {
@@ -183,6 +205,7 @@ async function trial(browser, viewport, outDir) {
         }).ok
       )
         return false;
+      api.getState().session.phase.stage.tempt.hunterMs = null;
       if (!api.dispatch({ type: 'fishing.tick_wait', dtMs: 30000 }).ok) return false;
       return api.dispatch({ type: 'fishing.hook_bite' }).ok;
     });
@@ -230,6 +253,7 @@ async function trial(browser, viewport, outDir) {
   return {
     inspectedNode,
     navigatedChart,
+    threw,
     sawReel,
     sawReveal,
     reachedTide9,
@@ -251,6 +275,7 @@ try {
     ];
     const inspectedNode = trials.every((t) => t.inspectedNode);
     const navigatedChart = trials.every((t) => t.navigatedChart);
+    const threw = trials.every((t) => t.threw);
     const sawReel = trials.every((t) => t.sawReel === true);
     const sawReveal = trials.every((t) => t.sawReveal === true);
     const reachedTide9 = trials.every((t) => t.reachedTide9 === true);
@@ -264,6 +289,7 @@ try {
       passed:
         inspectedNode &&
         navigatedChart &&
+        threw &&
         sawReel &&
         sawReveal &&
         reachedTide9 &&
@@ -275,6 +301,7 @@ try {
         checks.every((c) => !c.overflowX && !c.overflowY),
       inspectedNode,
       navigatedChart,
+      threw,
       sawReel,
       sawReveal,
       reachedTide9,

@@ -125,13 +125,15 @@ describe('pond signals', () => {
   }
 
   it.each([
-    [0.5, 0.5, 6, -7, 212, 93],
-    [0.06, 0.29, -6, -7, 20, 56],
-    [0.94, 0.94, 6, 1, 380, 188],
-  ])('aligns the line and sprite with the jig ring at (%s, %s)', (x, y, dx, dy, bx, by) => {
-    const { sprite, line } = draw({ act: 1, bobber: { x, y }, waitJig: { bobberOffset: { dx, dy } } });
+    [0.5, 0.5, 200, 100],
+    [0.06, 0.29, 24, 58],
+    [0.94, 0.9, 376, 180],
+  ])('runs the line to the live bait at (%s, %s)', (x, y, bx, by) => {
+    const { sprite, line } = draw({ act: 1, bobber: { x, y }, hookBait: 'bass' });
     expect(line.at(-1)).toEqual([bx, by]);
-    expect(sprite).toHaveBeenCalledWith(expect.anything(), 'ui_bobber', bx - 7, by - 11, 14);
+    const bait = sprite.mock.calls.find((call) => call[1] === 'bass')!;
+    expect(bait[2] + bait[4] / 2).toBeCloseTo(bx);
+    expect(sprite.mock.calls.some((call) => call[1] === 'ui_bobber')).toBe(false);
   });
 
   it('draws explicit wave warnings without a hooked fish', () => {
@@ -265,7 +267,7 @@ describe('browser audio', () => {
     expect(await engine.start()).toBe(true);
     expect(await engine.start()).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
-    for (const cue of ['cast', 'bite', 'catch', 'parry', 'shock', 'ink', 'snag', 'snap', 'tension', 'win', 'lose'] as const) {
+    for (const cue of ['cast', 'bite', 'catch', 'parry', 'shock', 'ink', 'snag', 'snap', 'tension', 'win', 'lose', 'plop', 'notice', 'nibble', 'yank', 'hunter', 'chomp'] as const) {
       start.mockClear();
       engine.play(cue);
       expect(start, cue).toHaveBeenCalled();
@@ -291,11 +293,12 @@ describe('atmosphere', () => {
 
   function scene(width = 400, height = 200) {
     vi.spyOn(sprites, 'drawV2Sprite').mockReturnValue(true);
+    vi.spyOn(sprites, 'getMatrixCanvas').mockReturnValue(undefined);
     let rects: { color: string; x: number; y: number; w: number; h: number }[] = [];
     const shifts: number[] = [];
     const ctx = {
       canvas: { width, height },
-      save() {}, restore() {}, fillStyle: '',
+      save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillStyle: '',
       drawImage(...args: number[]) { shifts.push(args[5]); },
       fillRect(x: number, y: number, w: number, h: number) {
         expect([x, y, w, h].every(Number.isFinite)).toBe(true);

@@ -208,10 +208,33 @@ function migrate(store: Storage): V2GameState {
     if (known(FISH_BY_ID, id)) r.runBestWeights[id] = number(w);
   return { ...state, session: restored.session };
 }
+/** Brings a save from before live bait up to date. A cast still waiting on a bite is taken back. */
+function upgrade(state: V2GameState | null): V2GameState | null {
+  const s = state?.session;
+  if (!s?.run) return state;
+  s.run.hookBait ??= null;
+  s.run.feedingSpot ??= null;
+  const stage = s.phase?.kind === 'fishing' ? s.phase.stage : null;
+  if (s.phase?.kind === 'fishing' && (stage?.kind === 'waiting' || stage?.kind === 'bite') && !stage.tempt) {
+    s.run.money += number(stage.tx?.costMoney);
+    s.run.line.durability = Math.min(
+      s.run.line.maxDurability, s.run.line.durability + number(stage.tx?.costLineWear),
+    );
+    s.phase.stage = { kind: 'idle' };
+  }
+  return state;
+}
+function readSlot(store: Storage, slot: string) {
+  try {
+    return upgrade(read(store, prefix + slot) as V2GameState | null);
+  } catch {
+    return null;
+  }
+}
 function current(store: Storage) {
   const first = store.getItem(head);
   const slots = ['a', 'b']
-    .map((slot) => ({ slot, state: read(store, prefix + slot) as V2GameState }))
+    .map((slot) => ({ slot, state: readSlot(store, slot) as V2GameState }))
     .filter((x) => x.state && !validateV2State(x.state).length);
   return slots.find((x) => x.slot === first) ?? slots.sort((a, b) => b.state.revision - a.state.revision)[0];
 }

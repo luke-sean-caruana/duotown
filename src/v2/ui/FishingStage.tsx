@@ -10,14 +10,14 @@ import {
 import { DUEL_DIRS, type DuelDir, type DuelInput } from '../bosses/duels';
 import { V2_FAMILY_LABELS, V2_TRAIT_LABELS } from '../content/registry';
 import { getV2CastTierCost } from '../engine/index';
-import { getWaitJigBonuses } from '../fishing/jigging';
 import { HOLD_PUMP_COOLDOWN, toV2ReelLiveState } from '../fishing/reelPhysics';
 import { actForTide } from '../narrative/campaign';
 import type { TackleSkillId, V2FishId } from '../types/ids';
 import type { FishingStage as FishingStageState, V2RunState } from '../types/state';
 import { BossDuelPanel, DUEL_STAKES, DuelOverlay, DuelRules } from './BossDuelPanel';
 import { getBossArchetypeLabel, toNauticalCopy } from './nauticalCopy';
-import { PondCanvasV2 } from './PondCanvasV2';
+import { HookBaitChip, LiveBaitOverlay, TemptPanel } from './LiveBaitPanel';
+import { PondCanvasV2, type CastControl } from './PondCanvasV2';
 import { ReelBarV2 } from './ReelBarV2';
 import { formatCompact } from './SidebarHud';
 import { V2Sprite } from './V2Sprite';
@@ -42,9 +42,12 @@ export interface FishingStageProps {
   ) => void;
   onStartDuel: (tier: CastTier, targetedSpeciesId?: V2FishId) => void;
   onTickDuel: (dtSec: number, input: DuelInput) => void;
-  onJigTap: () => void;
+  onYank: () => void;
   onHookBite: () => void;
-  onTickWait: (dtMs: number) => void;
+  onTickWait: (
+    dtMs: number,
+    bait: { aimX: number | null; aimY: number | null; steerX: number; steerY: number },
+  ) => void;
   onTickReel: (params: {
     dtSec: number;
     pull: -1 | 0 | 1;
@@ -81,7 +84,7 @@ export function FishingStage({
   onStartCast,
   onStartDuel,
   onTickDuel,
-  onJigTap,
+  onYank,
   onHookBite,
   onTickWait,
   onTickReel,
@@ -107,6 +110,9 @@ export function FishingStage({
   const pointerPumpHeldRef = useRef(false);
   const keyPumpHeldRef = useRef(false);
 
+  const castControlRef = useRef<CastControl | null>(null);
+  const baitAimRef = useRef<{ x: number; y: number } | null>(null);
+
   const pumpQueuedRef = useRef(false);
   const holdPumpAccumRef = useRef(0);
   const parryQueuedRef = useRef(false);
@@ -131,7 +137,7 @@ export function FishingStage({
     onStartCast,
     onStartDuel,
     onTickDuel,
-    onJigTap,
+    onYank,
     onHookBite,
     onTickWait,
     onTickReel,
@@ -144,7 +150,7 @@ export function FishingStage({
     onStartCast,
     onStartDuel,
     onTickDuel,
-    onJigTap,
+    onYank,
     onHookBite,
     onTickWait,
     onTickReel,
@@ -167,6 +173,8 @@ export function FishingStage({
   visibleStepsRef.current = visibleSteps;
 
   const isTideBoss = Boolean(run.bossFight && !run.bossFight.miniBossId);
+  const isTideBossRef = useRef(isTideBoss);
+  isTideBossRef.current = isTideBoss;
   const act = actForTide(run.tide);
   const canCast = stage.kind === 'idle' && run.castsRemaining > 0 && !modalOpen;
 
@@ -216,7 +224,7 @@ export function FishingStage({
     }
   }, [castTier, getTierAffordable]);
 
-  // Quick Cast targets nearest shadow for spotBonus but requires mouse aim for headSweetSpot
+  // A quick cast throws at the first fish, but only an aimed one earns headSweetSpot
   const handleQuickCast = useCallback(() => {
     if (!canCast) return;
     const tier: CastTier = getTierAffordable(castTier) ? castTier : 1;
@@ -225,18 +233,11 @@ export function FishingStage({
       callbacksRef.current.onStartDuel(tier, targetFish?.speciesId);
       return;
     }
-    const bobberX = targetFish
+    const x = targetFish
       ? Math.max(0.15, Math.min(0.85, targetFish.x + targetFish.dir * 0.04))
       : 0.5;
-    const bobberY = targetFish ? Math.max(0.32, Math.min(0.84, targetFish.y)) : 0.55;
-    callbacksRef.current.onStartCast(
-      tier,
-      bobberX,
-      bobberY,
-      Boolean(targetFish),
-      false,
-      targetFish?.speciesId,
-    );
+    const y = targetFish ? Math.max(0.32, Math.min(0.84, targetFish.y)) : 0.55;
+    castControlRef.current?.throwAt(x, y);
   }, [canCast, castTier, getTierAffordable, isTideBoss, run.pondFish]);
   const handleQuickCastRef = useRef(handleQuickCast);
   handleQuickCastRef.current = handleQuickCast;
@@ -274,6 +275,34 @@ export function FishingStage({
       }
     }
   }, [stage.kind, modalOpen, clearHeldInputs]);
+
+  useEffect(() => {
+    baitAimRef.current = null;
+  }, [stage.kind]);
+
+  // Live bait sounds: something noticed, a nibble, a hunter, and what it got
+  const tempt = stage.kind === 'waiting' ? stage.tempt : null;
+  const noticeSeq = tempt?.noticeSeq ?? 0;
+  const nibbleSeq = tempt?.nibbleSeq ?? 0;
+  const yankSeq = tempt?.yankSeq ?? 0;
+  const reelHunter = stage.kind === 'reeling' ? stage.reel.hunter : undefined;
+  const hunted = Boolean(tempt?.hunter && tempt.hunter.phase !== 'leave') || reelHunter?.phase === 'warning';
+  const biteHits = reelHunter?.hitSeq ?? 0;
+  useEffect(() => {
+    if (noticeSeq > 0) soundEngine.play('notice', 0.8);
+  }, [noticeSeq]);
+  useEffect(() => {
+    if (nibbleSeq > 0) soundEngine.play('nibble', 1);
+  }, [nibbleSeq]);
+  useEffect(() => {
+    if (yankSeq > 0) soundEngine.play('yank', 0.9);
+  }, [yankSeq]);
+  useEffect(() => {
+    if (hunted) soundEngine.play('hunter', 1);
+  }, [hunted]);
+  useEffect(() => {
+    if (biteHits > 0) soundEngine.play('chomp', 1);
+  }, [biteHits]);
 
   // Fire reel audio cues on state sequence / snag transitions
   useEffect(() => {
@@ -371,9 +400,14 @@ export function FishingStage({
       const cbs = callbacksRef.current;
 
       if (curStage.kind === 'idle') {
-        if (!e.repeat && matchesHotkey(e.code, hk.castHook)) {
+        if (matchesHotkey(e.code, hk.castHook)) {
           e.preventDefault();
-          handleQuickCastRef.current();
+          if (e.repeat) return;
+          if (isTideBossRef.current) handleQuickCastRef.current();
+          else castControlRef.current?.press();
+        } else if (matchesHotkey(e.code, hk.pullLeft) || matchesHotkey(e.code, hk.pullRight)) {
+          e.preventDefault();
+          if (castControlRef.current) castControlRef.current.steer = matchesHotkey(e.code, hk.pullLeft) ? -1 : 1;
         } else if (!e.repeat && matchesHotkey(e.code, hk.useChum)) {
           e.preventDefault();
           if (chumRemainingRef.current > 0) cbs.onUseChum();
@@ -390,7 +424,23 @@ export function FishingStage({
       if (curStage.kind === 'waiting') {
         if (!e.repeat && matchesHotkey(e.code, hk.castHook)) {
           e.preventDefault();
-          cbs.onJigTap();
+          cbs.onYank();
+          return;
+        }
+        const held = matchesHotkey(e.code, hk.pullLeft)
+          ? heldPullLeftKeysRef
+          : matchesHotkey(e.code, hk.pullRight)
+            ? heldPullRightKeysRef
+            : e.code === 'KeyW' || e.code === 'ArrowUp'
+              ? heldDepthUpKeysRef
+              : e.code === 'KeyS' || e.code === 'ArrowDown'
+                ? heldDepthDownKeysRef
+                : null;
+        if (held) {
+          e.preventDefault();
+          // Keys take over from the pointer until it moves again.
+          baitAimRef.current = null;
+          held.current.add(e.code);
         }
         return;
       }
@@ -488,6 +538,11 @@ export function FishingStage({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      const hk = hotkeysRef.current;
+      if (matchesHotkey(e.code, hk.castHook)) castControlRef.current?.release();
+      if (castControlRef.current && (matchesHotkey(e.code, hk.pullLeft) || matchesHotkey(e.code, hk.pullRight))) {
+        castControlRef.current.steer = 0;
+      }
       heldPullLeftKeysRef.current.delete(e.code);
       heldPullRightKeysRef.current.delete(e.code);
       heldDepthUpKeysRef.current.delete(e.code);
@@ -525,11 +580,16 @@ export function FishingStage({
       if (!modalOpenRef.current) {
         const cur = stageRef.current;
         const cbs = callbacksRef.current;
+        const axis = (neg: Set<string>, pos: Set<string>) =>
+          (Number(pos.size > 0) - Number(neg.size > 0)) as -1 | 0 | 1;
         if (cur.kind === 'waiting' || cur.kind === 'bite') {
-          cbs.onTickWait(dtMs);
+          cbs.onTickWait(dtMs, {
+            aimX: baitAimRef.current?.x ?? null,
+            aimY: baitAimRef.current?.y ?? null,
+            steerX: axis(heldPullLeftKeysRef.current, heldPullRightKeysRef.current),
+            steerY: axis(heldDepthUpKeysRef.current, heldDepthDownKeysRef.current),
+          });
         } else if (cur.kind === 'duel') {
-          const axis = (neg: Set<string>, pos: Set<string>) =>
-            (Number(pos.size > 0) - Number(neg.size > 0)) as -1 | 0 | 1;
           const press = duelPressRef.current;
           duelPressRef.current = false;
           cbs.onTickDuel(dtMs / 1000, {
@@ -876,6 +936,14 @@ export function FishingStage({
         reelLive={reelLive}
         bossFight={bossFight}
         canCast={canCast}
+        hookBait={run.hookBait}
+        feedingSpot={isTideBoss ? null : run.feedingSpot}
+        clickToStart={isTideBoss}
+        castControl={castControlRef}
+        onThrow={() => {
+          soundEngine.play('cast', 0.9);
+        }}
+        onQuickCast={handleQuickCast}
         onClickCast={(x, y, spotBonus, headSweetSpot, targetedSpeciesId) => {
           const tier: CastTier = getTierAffordable(castTier) ? castTier : 1;
           if (isTideBoss) {
@@ -884,7 +952,10 @@ export function FishingStage({
           }
           onStartCast(tier, x, y, spotBonus, headSweetSpot, targetedSpeciesId);
         }}
-        onClickJig={onJigTap}
+        onYank={onYank}
+        onBaitAim={(at) => {
+          baitAimRef.current = at;
+        }}
         onClickHookBite={onHookBite}
         onPointerDepthY={(y) => {
           pointerDepthYRef.current = y;
@@ -907,7 +978,7 @@ export function FishingStage({
           pointerPumpHeldRef.current = true;
         }}
       >
-        {duel && <DuelOverlay duel={duel} />}
+        {duel ? <DuelOverlay duel={duel} /> : <LiveBaitOverlay stage={stage} />}
       </PondCanvasV2>
 
       {/* Bottom Control / ReelBar Frame */}
@@ -948,92 +1019,14 @@ export function FishingStage({
       ) : duel && bossDef ? (
         <BossDuelPanel duel={duel} boss={bossDef} hotkeys={hotkeys} onConcede={onBailCast} />
       ) : stage.kind === 'waiting' ? (
-        <div className="v2-panel v2-reelbar-frame" data-testid="v2-wait-jig-panel">
-          {(() => {
-            const { jig } = stage;
-            const bonuses = getWaitJigBonuses(jig);
-            const halfWindow = jig.pulseWindowMs / 2;
-            const spanMs = Math.max(1, jig.pulseIntervalMs + halfWindow);
-            const sweetLeftPct = ((jig.pulseIntervalMs - halfWindow) / spanMs) * 100;
-            const sweetWidthPct = (jig.pulseWindowMs / spanMs) * 100;
-            const sweetCenterPct = (jig.pulseIntervalMs / spanMs) * 100;
-            const cursorPct = Math.max(
-              0,
-              Math.min(
-                100,
-                ((jig.elapsedMs - jig.nextPulseAtMs + jig.pulseIntervalMs) / spanMs) * 100,
-              ),
-            );
-            const currentPulseId = Math.max(
-              1,
-              Math.round(jig.nextPulseAtMs / Math.max(1, jig.pulseIntervalMs)),
-            );
-            const pulseScored = currentPulseId <= jig.lastPulseIdScored;
-            const inWindow =
-              !pulseScored && Math.abs(jig.elapsedMs - jig.nextPulseAtMs) <= halfWindow;
-
-            return (
-              <>
-                <div className="v2-ux-guide" data-testid="v2-ux-guide">
-                  Click water or tap [{castKeyLabel}] in the teal sweet band to Jig faster
-                </div>
-                <div className="v2-jig-panel">
-                  <div className="v2-jig-meter">
-                    <div className="v2-progress-meta">
-                      <span className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
-                        Wait Jigging
-                      </span>
-                      <span className="v2-teal">
-                        Hits {jig.jigHits} Streak {jig.jigStreak} (+
-                        {Math.round(bonuses.initialFatigueBonus * 100)}% tire)
-                      </span>
-                    </div>
-                    <div className="v2-jig-track">
-                      <div
-                        className={`v2-jig-sweet ${pulseScored ? 'scored' : ''}`}
-                        style={{
-                          left: `${sweetLeftPct}%`,
-                          width: `${sweetWidthPct}%`,
-                        }}
-                      />
-                      <div
-                        className="v2-jig-center-tick"
-                        style={{ left: `${sweetCenterPct}%` }}
-                      />
-                      <div
-                        className="v2-jig-cursor"
-                        style={{ left: `${cursorPct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className={`v2-btn ${inWindow ? 'v2-btn-primary' : 'v2-btn-gold'}`}
-                    onPointerDown={(e) => {
-                      if (e.button === 0) {
-                        e.preventDefault();
-                        onJigTap();
-                      }
-                    }}
-                    onClick={(e) => {
-                      if (e.detail === 0) onJigTap();
-                    }}
-                    data-testid="btn-jig-tap"
-                  >
-                    Jig Ripple [{castKeyLabel}]
-                  </button>
-                </div>
-              </>
-            );
-          })()}
-        </div>
+        <TemptPanel tempt={stage.tempt} hookBait={run.hookBait} actionKey={castKeyLabel} onYank={onYank} />
       ) : stage.kind === 'bite' ? (
         <div className="v2-panel v2-reelbar-frame" data-testid="v2-bite-panel">
           <div className="v2-ux-guide v2-ux-guide-bite" data-testid="v2-ux-guide">
-            HOOKED! Click water or press [{castKeyLabel}] NOW!
+            It took the bait! Click the water or press [{castKeyLabel}] before the ring closes.
           </div>
-          <div className="v2-jig-panel">
-            <div className="v2-jig-meter">
+          <div className="v2-tempt-row">
+            <div className="v2-tempt-meter">
               <div className="v2-progress-meta">
                 <span className="v2-display v2-gold" style={{ fontSize: 'var(--fh-m)' }}>
                   Bite
@@ -1046,7 +1039,7 @@ export function FishingStage({
                 <div
                   className="v2-bar-fill v2-bar-fill-danger"
                   style={{
-                    width: `${Math.max(0, Math.min(100, (stage.biteTimerMs / 1200) * 100))}%`,
+                    width: `${Math.max(0, Math.min(100, (stage.biteTimerMs / stage.biteWindowMs) * 100))}%`,
                   }}
                 />
               </div>
@@ -1069,14 +1062,6 @@ export function FishingStage({
             </button>
           </div>
         </div>
-      ) : stage.kind === 'casting' ? (
-        <div className="v2-panel v2-reelbar-frame">
-          <div className="v2-idle-controls">
-            <span className="v2-display v2-teal" style={{ fontSize: 'var(--fh-m)' }}>
-              Casting
-            </span>
-          </div>
-        </div>
       ) : (
         <div className="v2-panel v2-reelbar-frame" data-testid="v2-idle-controls">
           {isTideBoss && bossDef ? (
@@ -1086,10 +1071,12 @@ export function FishingStage({
             </>
           ) : (
             <div className="v2-ux-guide" data-testid="v2-ux-guide">
-              Click anywhere on the water to cast (aim at a fish snout for +20), or press [{castKeyLabel}]
+              Hold [{castKeyLabel}] or left mouse to pull back, and let go to cast. Aim with the mouse or the pull keys.
+              Land on a snout for +20.
             </div>
           )}
           <div className="v2-idle-controls">
+            {!isTideBoss && <HookBaitChip species={run.hookBait} />}
             <div className="v2-tier-group" role="group" aria-label="Cast tier">
               {CAST_TIERS.map((tier) => {
                 const cost = getV2CastTierCost(tier, run.rodId);
@@ -1206,6 +1193,9 @@ export function FishingStage({
                     <span className="v2-tag v2-tag-parry">Weight Record</span>
                   )}
                   {stage.caught.aberrant && <span className="v2-tag v2-tag-cursed">Aberrant</span>}
+                  {run.hookBait !== stage.caught.speciesId && (
+                    <span className="v2-tag v2-tag-parry">Your next live bait</span>
+                  )}
                   {stage.breakdown.weakPointHit && (
                     <span className="v2-tag v2-tag-parry">Weak Point</span>
                   )}

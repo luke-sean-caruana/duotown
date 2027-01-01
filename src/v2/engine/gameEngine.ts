@@ -148,6 +148,8 @@ function start(c: Start, p: V2MetaProfile, events: V2Event[]): V2SessionState {
     equippedHatId: HAT_LIST.find((h) => p.seenMechanics.includes('startHat:' + h.id))?.id ?? null,
     activeRelicRodId: null,
     pondFish: [],
+    feedingSpot: null,
+    hookBait: null,
     caughtPondSpecies: [],
     lastCaughtSpeciesId: null,
     debt: {
@@ -238,7 +240,7 @@ export function legalV2Actions(state: V2GameState): Action[] {
         else if (st.kind === 'duel') a.push('fishing.tick_duel');
         else {
           a.push('fishing.tick_wait');
-          if (st.kind === 'waiting') a.push('fishing.jig_tap');
+          if (st.kind === 'waiting') a.push('fishing.yank');
           if (st.kind === 'bite') a.push('fishing.hook_bite');
         }
       }
@@ -947,7 +949,8 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
     const fast =
       before &&
       old?.kind === 'fishing' &&
-      ((old.stage.kind === 'reeling' && c.type === 'fishing.tick_reel') ||
+      (((old.stage.kind === 'waiting' || old.stage.kind === 'bite') && c.type === 'fishing.tick_wait') ||
+        (old.stage.kind === 'reeling' && c.type === 'fishing.tick_reel') ||
         (old.stage.kind === 'duel' && c.type === 'fishing.tick_duel'));
     let s = fast
       ? {
@@ -962,7 +965,10 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
             curses: [...before.run.curses],
             baits: [...before.run.baits],
           },
-          phase: { ...old, stage: { ...old.stage } },
+          phase: {
+            ...old,
+            stage: 'tx' in old.stage ? { ...old.stage, tx: { ...old.stage.tx } } : { ...old.stage },
+          },
         }
       : structuredClone(before);
     const p = fast ? { ...state.profile } : structuredClone(state.profile);
@@ -1157,6 +1163,7 @@ export function validateV2State(state: V2GameState): string[] {
       r.relics.some((x) => !db.getRelic(x)) ||
       r.curses.some((x) => !db.getCurse(x)) ||
       r.shipboardTank.some((x) => x !== null && !db.getFish(x)) ||
+      (r.hookBait !== null && !db.getFish(r.hookBait)) ||
       r.looseMods.some((x) => !db.getTackleMod(x)) ||
       !Array.isArray(n.log) ||
       !Array.isArray(r.activeEffects) ||
@@ -1303,8 +1310,8 @@ export function validateV2State(state: V2GameState): string[] {
       if (
         st &&
         typeof st === 'object' &&
-        ((st.kind === 'waiting' && (!st.jig || !Number.isFinite(st.jig.remainingWaitMs))) ||
-          (st.kind === 'bite' && (!st.tx?.castFish || !Number.isFinite(st.biteTimerMs))) ||
+        ((st.kind === 'waiting' && (!Array.isArray(st.tempt?.fish) || ![st.tempt.x, st.tempt.y].every(Number.isFinite))) ||
+          (st.kind === 'bite' && (!st.tx?.castFish || !st.tempt || !Number.isFinite(st.biteTimerMs) || !Number.isFinite(st.biteWindowMs))) ||
           (st.kind === 'reveal' &&
             (!st.caught ||
               typeof st.caught.speciesId !== 'string' ||

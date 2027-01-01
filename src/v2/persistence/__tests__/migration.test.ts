@@ -24,6 +24,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('save journal', () => {
+  it('keeps a voyage saved before live bait, taking back a cast that was waiting on a bite', () => {
+    const g = dispatchV2(createV2Game(), { type: 'run.start', rodId: 'bamboo', seed: 5 }).state;
+    const water = dispatchV2(g, { type: 'chart.enter_node', nodeId: g.session!.run.chart.nodes[0].id }).state;
+    const old = JSON.parse(exportV2SaveJson(water));
+    delete old.session.run.hookBait;
+    delete old.session.run.feedingSpot;
+    old.session.run.money = 4;
+    old.session.run.line.durability = 90;
+    old.session.phase.stage = { kind: 'waiting', tx: { costMoney: 3, costLineWear: 2 }, jig: { remainingWaitMs: 900 } };
+    data.set('baitro_save_v2_a', JSON.stringify(old));
+    data.set('baitro_save_v2_head', 'a');
+    const loaded = loadV2GameStateWithReport();
+    expect(loaded).toMatchObject({ degraded: false, canContinue: true });
+    const { run, phase } = loaded.state.session!;
+    expect(run).toMatchObject({ runId: old.session.run.runId, hookBait: null, money: 7, line: { durability: 92 } });
+    expect(phase).toMatchObject({ kind: 'fishing', stage: { kind: 'idle' } });
+  });
   it('preserves all v1 keys, migrating a session to a chart checkpoint', () => {
     const old = {
       phase: 'fishing',

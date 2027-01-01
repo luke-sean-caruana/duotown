@@ -1557,11 +1557,17 @@
 }
 
 .v2-pond-canvas.castable {
-  cursor: crosshair;
+  cursor: grab;
+  touch-action: none;
+}
+
+.v2-pond-canvas.castable:active {
+  cursor: grabbing;
 }
 
 .v2-pond-canvas.interactive {
   cursor: pointer;
+  touch-action: none;
 }
 
 .v2-pond-canvas.dueling {
@@ -1747,54 +1753,30 @@
   cursor: not-allowed;
 }
 
-.v2-jig-panel {
+.v2-tempt-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.85rem;
 }
 
-.v2-jig-meter {
+.v2-tempt-meter {
   flex: 1 1 0;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
 }
 
-.v2-jig-track {
-  position: relative;
-  height: 1rem;
-  background: var(--v2-panel-deep);
-  overflow: hidden;
-}
-
-.v2-jig-sweet {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: rgba(61, 199, 181, 0.38);
-}
-
-.v2-jig-sweet.scored {
-  background: rgba(61, 199, 181, 0.16);
-}
-
-.v2-jig-center-tick {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  transform: translateX(-50%);
-  background: rgba(126, 249, 232, 0.75);
-}
-
-.v2-jig-cursor {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 6px;
-  transform: translateX(-50%);
+.v2-tempt-fill {
   background: var(--v2-gold);
+}
+
+.v2-hook-bait {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  line-height: 1.15;
 }
 
 /* ReelBar Core & Dedicated Progressive Strip (Never Overlaps Pull/Pump) */

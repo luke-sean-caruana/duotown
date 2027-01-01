@@ -5,7 +5,7 @@ import type { ReelMechanicUnlocks } from '../types/state';
 export type ReelMechanicKey = keyof ReelMechanicUnlocks;
 
 export const MECHANIC_UNLOCK_TIDE: Record<ReelMechanicKey, number> = {
-  jigging: 1,
+  liveBait: 1,
   depthAndSnags: 2,
   heatAndSlack: 3,
   currentsAndAnchor: 4,
@@ -17,7 +17,7 @@ export const MECHANIC_UNLOCK_TIDE: Record<ReelMechanicKey, number> = {
 };
 
 export const MECHANIC_UNLOCK_ORDER: readonly ReelMechanicKey[] = [
-  'jigging',
+  'liveBait',
   'depthAndSnags',
   'heatAndSlack',
   'currentsAndAnchor',
@@ -29,10 +29,10 @@ export const MECHANIC_UNLOCK_ORDER: readonly ReelMechanicKey[] = [
 ];
 
 export const MECHANIC_REVEAL_CAPTIONS: Record<ReelMechanicKey, string> = {
-  jigging:
-    'Tide 1 — Ripple Jigging: Tap on the water ripple while waiting to hook faster, tire the fish early, and boost catch luck.',
+  liveBait:
+    'Tide 1 — Live Bait: Hold to pull the rod back and let go to cast. Press again in the air to drop the bait short. Steer the bait near a fish, let it nibble, and strike when the ring closes. Whatever you land baits the next cast, and bigger bait wins over rarer fish.',
   depthAndSnags:
-    'Tide 2 — 2D Depth & Snag Bands: Steer with W/S or pointer to stay aligned with the fish and dodge thorny Snag Bands.',
+    'Tide 2 — 2D Depth & Snag Bands: Steer with W/S or pointer to stay aligned with the fish and dodge thorny Snag Bands. Your catch is bait too: stop pumping when red eyes light up, or a hunter takes a bite.',
   heatAndSlack:
     'Tide 3 — Line Heat & Drag Brake: Pump at 60–90% heat for stronger Hot Drag pumps. Hold Brake [Shift] to cool the line and slow the run. At 100% the line overheats.',
   currentsAndAnchor:
@@ -53,7 +53,7 @@ export const MECHANIC_REVEAL_CAPTIONS: Record<ReelMechanicKey, string> = {
 export function unlockedMechanicsForTide(tide: number): ReelMechanicUnlocks {
   const t = Number.isFinite(tide) ? Math.floor(tide) : 0;
   return {
-    jigging: t >= MECHANIC_UNLOCK_TIDE.jigging,
+    liveBait: t >= MECHANIC_UNLOCK_TIDE.liveBait,
     depthAndSnags: t >= MECHANIC_UNLOCK_TIDE.depthAndSnags,
     heatAndSlack: t >= MECHANIC_UNLOCK_TIDE.heatAndSlack,
     currentsAndAnchor: t >= MECHANIC_UNLOCK_TIDE.currentsAndAnchor,

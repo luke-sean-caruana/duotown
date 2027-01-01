@@ -24,6 +24,20 @@ describe('first-person rod', () => {
     expect(fighting.bend).toBeGreaterThan(slack.bend);
   });
 
+  it('stays clear of bait anywhere on the water', () => {
+    for (const baitX of [0.06, 0.3, 0.5, 0.7, 0.94]) {
+      const curve = rodCurve(targetRodPose({ baitX }), 508, 240);
+      for (const u of [0, 0.3, 0.6, 1]) expect(Math.abs(pointOnRod(curve, u).x - baitX * 508)).toBeGreaterThan(18);
+    }
+  });
+
+  it('draws back overhead for a cast, then whips the tip down at the water', () => {
+    const tipY = (load: number) => rodCurve(targetRodPose({ aimX: 0.5, load }), 508, 240).tip.y;
+    expect(tipY(1)).toBeLessThan(tipY(0.4));
+    expect(tipY(0.4)).toBeLessThan(tipY(0));
+    expect(tipY(-1)).toBeGreaterThan(tipY(0));
+  });
+
   it('swings across when the fish turns, at the same rate for any frame rate', () => {
     const left = targetRodPose({ reel: reel(-1) });
     const right = targetRodPose({ reel: reel(1) });

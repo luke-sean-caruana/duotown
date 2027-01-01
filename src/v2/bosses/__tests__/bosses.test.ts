@@ -532,7 +532,7 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
       spotBonus: false,
       headSweetSpot: false,
     }).state;
-    const bite = dispatchV2(cast, { type: 'fishing.tick_wait', dtMs: 4000 }).state;
+    const bite = dispatchV2(cast, { type: 'fishing.tick_wait', dtMs: 20000 }).state;
     if (bite.session!.phase.kind === 'fishing' && bite.session!.phase.stage.kind === 'bite') {
       bite.session!.phase.stage.tx.castFish!.aberrant = false;
       bite.session!.phase.stage.tx.castFish!.isChampion = false;
@@ -593,7 +593,7 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
       spotBonus: false,
       headSweetSpot: false,
     }).state;
-    const bite = dispatchV2(cast, { type: 'fishing.tick_wait', dtMs: 4000 }).state;
+    const bite = dispatchV2(cast, { type: 'fishing.tick_wait', dtMs: 20000 }).state;
     let rawWeight = 0;
     if (bite.session!.phase.kind === 'fishing' && bite.session!.phase.stage.kind === 'bite') {
       const cf = bite.session!.phase.stage.tx.castFish!;

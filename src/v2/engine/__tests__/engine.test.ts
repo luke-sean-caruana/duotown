@@ -13,11 +13,11 @@ import {
 import { lure, rerollPrice, rollShop } from '../economy';
 import { tankBonuses } from '../meta';
 import { getFish, V2_FAMILY_ORDER, V2_FISH_LIST } from '../../content/registry';
-import { FISH_BY_ID } from '../../../data/fish';
+import { FISH_BY_ID, RARITY_ORDER } from '../../../data/fish';
 import { createBossFightState } from '../../bosses/bosses';
-import { makeLocalRng } from '../../core/rng';
+import { createRngState, makeLocalRng } from '../../core/rng';
 import { loadV2GameState, saveV2GameState } from '../../persistence/saveManager';
-import type { V2Command, V2GameState } from '../../types/state';
+import type { V2Command, V2GameState, V2Phase } from '../../types/state';
 import type { CatchInput } from '../scoring';
 import { runSimulation } from '../../simulation/runner';
 import { summarize } from '../../simulation/monteCarlo';
@@ -85,11 +85,55 @@ describe('transactions', () => {
     expect(step(g, c)).toEqual(cast);
     expect(g).toEqual(snapshot);
     expect(cast.session!.run.money).toBe(g.session!.run.money - 3);
-    const bite = step(cast, { type: 'fishing.tick_wait', dtMs: 4000 });
+    g.session!.run.hookBait = cast.session!.run.hookBait = 'bass';
+    const bite = step(cast, { type: 'fishing.tick_wait', dtMs: 20000 });
+    expect(bite.session!.phase).toMatchObject({ stage: { kind: 'bite' } });
     const miss = step(bite, { type: 'fishing.tick_wait', dtMs: 1300 });
+    expect(miss.session!.run.hookBait).toBeNull();
     expect(miss.session!.run.money).toBe(g.session!.run.money);
     expect(miss.session!.run.line).toEqual(g.session!.run.line);
     expect(miss.session!.run.castsRemaining).toBe(g.session!.run.castsRemaining);
+  });
+  it('catches the very fish that took the bait, then baits the hook with it', () => {
+    const g = water();
+    const cast = step(g, {
+      type: 'fishing.start_cast', tier: 1, bobberX: 0.5, bobberY: 0.5, headSweetSpot: false, spotBonus: false,
+    });
+    const before = structuredClone(cast);
+    const bite = step(cast, { type: 'fishing.tick_wait', dtMs: 20000 });
+    expect(cast).toEqual(before);
+    const stage = (x: typeof g) => (x.session!.phase as Extract<V2Phase, { kind: 'fishing' }>).stage;
+    const biting = stage(bite);
+    if (biting.kind !== 'bite') throw Error('No bite');
+    const taker = biting.tempt.fish.find((f) => f.id === biting.tx.pondFishId)!;
+    expect(biting.tx.castFish!.species.id).toBe(taker.speciesId);
+    expect(bite.session!.run.pondFish.some((f) => f.id === taker.id)).toBe(true);
+    const reeling = step(bite, { type: 'fishing.hook_bite' });
+    const fight = stage(reeling);
+    if (fight.kind !== 'reeling') throw Error('Not hooked');
+    fight.reel.progress = 99.9;
+    const landed = step(reeling, {
+      type: 'fishing.tick_reel', dtSec: 0.05, pull: fight.reel.fishDir === 1 ? -1 : 1, depthInput: 0,
+      brakeHeld: false, parryPressed: false, pumpPressed: true,
+    });
+    expect(step(landed, { type: 'catch.collect' }).session!.run.hookBait).toBe(taker.speciesId);
+  });
+  it('brings only Rare or better fish to a Bloodworm, and the chosen fish to Mira', () => {
+    for (const id of ['bloodworm', 'deck_mira']) {
+      for (let i = 0; i < 12; i++) {
+        const g = water();
+        g.session!.rng = createRngState(i);
+        g.session!.run.activeEffects.push({ id, name: id, rules: [], expires: 'cast' });
+        const cast = step(g, {
+          type: 'fishing.start_cast', tier: 1, bobberX: 0.5, bobberY: 0.5, headSweetSpot: false, spotBonus: false,
+        });
+        const { stage } = step(cast, { type: 'fishing.tick_wait', dtMs: 60000 }).session!
+          .phase as Extract<V2Phase, { kind: 'fishing' }>;
+        if (stage.kind !== 'bite') throw Error('No bite');
+        if (id === 'bloodworm') expect(RARITY_ORDER.indexOf(stage.tx.castFish!.species.rarity)).toBeGreaterThan(1);
+        else expect(stage.tx.castFish!.species.id).toBe(stage.tx.targetedSpeciesId);
+      }
+    }
   });
   it('supports seeded runs through real combat, shops and audits', () => {
     const result = runSimulation(0, 'skilled');

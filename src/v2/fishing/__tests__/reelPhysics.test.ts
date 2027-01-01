@@ -44,13 +44,6 @@ import {
   getNewlyUnlockedMechanicsForTide,
   unlockedMechanicsForTide,
 } from '../unlocks';
-import {
-  applyWaitJigTap,
-  createWaitJigState,
-  getWaitJigBonuses,
-  isWaitBiteReady,
-  stepWaitJig,
-} from '../jigging';
 
 const DT = 1 / 60;
 const MID = () => 0.5; // fishDir starts +1, so pull=-1 counter-pulls
@@ -90,9 +83,9 @@ const stepInput = (overrides: Partial<V2ReelInput> = {}): V2ReelInput => ({
 
 describe('progressive unlocks', () => {
   it('progressively unlocks mechanics from Tide 1 to Tide 9+', () => {
-    expect(unlockedMechanicsForTide(0).jigging).toBe(false);
+    expect(unlockedMechanicsForTide(0).liveBait).toBe(false);
     expect(unlockedMechanicsForTide(1)).toEqual({
-      jigging: true,
+      liveBait: true,
       depthAndSnags: false,
       heatAndSlack: false,
       currentsAndAnchor: false,
@@ -132,57 +125,30 @@ describe('progressive unlocks', () => {
   });
 });
 
-describe('wait-phase ripple jigging', () => {
-  it('lets idle players wait without misses or penalties', () => {
-    let jig = createWaitJigState({ baseWaitMs: 1500, pulseIntervalMs: 500, pulseWindowMs: 200 });
-    for (let i = 0; i < 6; i++) {
-      jig = stepWaitJig(jig, 250);
+describe('hunters after the hooked fish', () => {
+  const config = makeConfig({ hunters: true });
+  /** Plays until the first hunter has been and gone, pumping while it watches if asked. */
+  const meetHunter = (splash: boolean) => {
+    let state = { ...createV2ReelState(config, MID), progress: 50 };
+    for (let i = 0; i < 1200 && !state.hunter!.hitSeq && !state.hunter!.dodgeSeq; i++) {
+      const watching = state.hunter!.phase === 'warning';
+      state = stepV2Reel({ ...state, progress: 50 }, DT, {
+        pull: state.fishDir === 1 ? -1 : 1, pumpPressed: splash && watching && i % 15 === 0,
+      }, config, MID);
     }
-    expect(isWaitBiteReady(jig)).toBe(true);
-    expect(jig.jigHits).toBe(0);
-    expect(jig.jigMisses).toBe(0);
-    expect(getWaitJigBonuses(jig)).toEqual({
-      initialFatigueBonus: 0,
-      rarityLuckBonus: 0,
-      biteSpeedMultiplier: 1,
-    });
+    return state;
+  };
+  it('bites a fish that is pumped while the eyes are on it, without ending the fight', () => {
+    const state = meetHunter(true);
+    expect(state.hunter).toMatchObject({ hitSeq: 1, dodgeSeq: 0 });
+    expect(state.progress).toBeLessThan(50);
+    expect(state.outcome).toBe('active');
   });
-
-  it('speeds up bite and grants initial fatigue + luck on rhythmic taps without lengthening wait on off-beat', () => {
-    let jig = createWaitJigState({ baseWaitMs: 2400, pulseIntervalMs: 600, pulseWindowMs: 200 });
-    // Off-beat tap does not lengthen remainingWaitMs
-    const beforeOff = jig.remainingWaitMs;
-    const offRes = applyWaitJigTap(jig, MID);
-    expect(offRes).toMatchObject({ hit: false, reason: 'off_beat' });
-    expect(offRes.nextState.remainingWaitMs).toBe(beforeOff);
-    expect(offRes.nextState.jigMisses).toBe(1);
-
-    // Advance onto pulse 1 (600ms) and hit twice in a row
-    jig = stepWaitJig(offRes.nextState, 200);
-    jig = stepWaitJig(jig, 200);
-    jig = stepWaitJig(jig, 200);
-    const hit1 = applyWaitJigTap(jig, MID);
-    expect(hit1.hit).toBe(true);
-    expect(hit1.nextState.jigHits).toBe(1);
-    expect(hit1.nextState.jigStreak).toBe(1);
-    expect(hit1.nextState.remainingWaitMs).toBeLessThan(2400 - 600);
-
-    // Double-tap on same pulse is safely ignored
-    expect(applyWaitJigTap(hit1.nextState, MID)).toMatchObject({
-      hit: false,
-      reason: 'already_scored',
-    });
-
-    // Advance to pulse 2 (1200ms)
-    jig = stepWaitJig(stepWaitJig(stepWaitJig(hit1.nextState, 200), 200), 200);
-    const hit2 = applyWaitJigTap(jig, MID);
-    expect(hit2.hit).toBe(true);
-    expect(hit2.nextState.jigStreak).toBe(2);
-
-    const bonuses = getWaitJigBonuses(hit2.nextState);
-    expect(bonuses.initialFatigueBonus).toBeGreaterThan(0);
-    expect(bonuses.rarityLuckBonus).toBeGreaterThan(0);
-    expect(bonuses.biteSpeedMultiplier).toBeGreaterThan(1);
+  it('passes by when the player stops pumping, and the fish tires', () => {
+    expect(meetHunter(false).hunter).toMatchObject({ hitSeq: 0, dodgeSeq: 1 });
+  });
+  it('never appears unless the cast calls for hunters', () => {
+    expect(createV2ReelState(makeConfig(), MID).hunter).toBeUndefined();
   });
 });
 

@@ -2,6 +2,7 @@ import type { ActId, DreadTier } from '../types/ids';
 
 export type SoundBus = 'music' | 'ambience' | 'sfx';
 export type SoundCue = 'cast' | 'bite' | 'catch' | 'parry' | 'shock' | 'ink' | 'snag' | 'snap' | 'tension' | 'win' | 'lose' | 'creak' | 'stinger'
+  | 'plop' | 'notice' | 'nibble' | 'yank' | 'hunter' | 'chomp'
   | 'bell0' | 'bell1' | 'bell2' | 'bell3';
 type MusicBar = readonly [root: number, third: 3 | 4, melody: readonly (number | null)[]];
 
@@ -366,6 +367,20 @@ export class V2SoundEngine {
       case 'cast':
         this.noise(1250, now, 0.23, amp * 0.22);
         tone('sine', 410, 0.24, 0.14, 120); break;
+      case 'plop':
+        this.noise(900, now, 0.16, amp * 0.24, 1.2);
+        tone('sine', 300, 0.16, 0.16, 90); break;
+      case 'notice':
+        tone('triangle', 520, 0.08, 0.1, 700); break;
+      case 'nibble':
+        tone('square', 360, 0.05, 0.06, 300); break;
+      case 'yank':
+        this.noise(1500, now, 0.13, amp * 0.18); break;
+      case 'hunter':
+        tone('sawtooth', 88, 0.5, 0.12, 62); break;
+      case 'chomp':
+        this.noise(460, now, 0.2, amp * 0.34, 1.4);
+        tone('sawtooth', 130, 0.18, 0.14, 52); break;
       case 'bite':
         tone('triangle', 360, 0.13, 0.18, 620);
         tone('sine', 800, 0.12, 0.14, 1160, 0.045); break;

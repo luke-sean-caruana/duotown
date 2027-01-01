@@ -6,7 +6,9 @@ import { canSocket, crewPrice } from '../engine/economy';
 import { lureLimit } from '../engine/rules';
 import { legalV2Actions } from '../engine/gameEngine';
 import { createDuelBot } from '../bosses/duelBot';
-import { SKILL_COOLDOWNS } from '../fishing/reelPhysics';
+import { HUNTER_WARNING_TIME, SKILL_COOLDOWNS } from '../fishing/reelPhysics';
+import { waterDistance } from '../fishing/casting';
+import { BITE_HABITS, baitAppeal, HUNTER_WINDUP_MS } from '../fishing/tempt';
 
 const cursedPicks = ['greedy_maw', 'drowned_clock', 'blood_treble'];
 const copies = ['echo_lure', 'blueprint_jig'];
@@ -52,6 +54,9 @@ export function makePolicy(name: Policy, rng: () => number) {
     expert = name === 'skilled' || name === 'exploiter';
   const average = name === 'average';
   const exploiter = name === 'exploiter';
+  let yankAt = 0,
+    sawEyes = false,
+    heedsEyes = true;
   const duelBot = createDuelBot({ reactionMs, accuracy }, rng);
   const nextAttempt = { anchor: 0, sonar: 0 };
   let rerolled = false;
@@ -139,21 +144,36 @@ export function makePolicy(name: Policy, rng: () => number) {
             };
           }
           case 'waiting': {
-            const j = st.jig,
-              delta = j.nextPulseAtMs - j.elapsedMs;
-            if (
-              Math.abs(delta) < 100 &&
-              j.lastPulseIdScored !== Math.round(j.nextPulseAtMs / j.pulseIntervalMs) &&
-              rng() < aim
-            )
-              return { type: 'fishing.jig_tap' };
-            return {
-              type: 'fishing.tick_wait',
-              dtMs: Math.max(1, Math.min(j.remainingWaitMs, delta > 100 ? delta : 200)),
+            const x = st.tempt,
+              h = x.hunter;
+            const noticed = h?.phase === 'windup' && h.timerMs < HUNTER_WINDUP_MS - reactionMs;
+            if (noticed && !x.yankMs && x.elapsedMs > yankAt + 900) {
+              yankAt = x.elapsedMs;
+              if (rng() < accuracy) return { type: 'fishing.yank' };
+            }
+            if (yankAt > x.elapsedMs) yankAt = 0;
+            const dtMs = 100;
+            // Lead with the best fish this bait can win, and move the way it likes.
+            const value = (f: (typeof x.fish)[number]) => {
+              const rank = RARITY_ORDER.indexOf(f.rarity);
+              return (1 + rank) * baitAppeal(rank, x.baitRank) ** (expert ? 0.6 : 1.2) * (1 + f.want)
+                - waterDistance(f.x, f.y, x.x, x.y);
             };
+            const prey = name === 'novice' ? undefined : x.fish
+              .filter((f) => RARITY_ORDER.indexOf(f.rarity) >= x.minRank)
+              .sort((a, b) => value(b) - value(a))[0];
+            if (!prey) return { type: 'fishing.tick_wait', dtMs };
+            if (prey.mode === 'swim' && waterDistance(prey.x, prey.y, x.x, x.y) > 0.25)
+              return { type: 'fishing.tick_wait', dtMs, aimX: prey.x, aimY: prey.y };
+            if (BITE_HABITS[getFish(prey.speciesId).family].likes === 'moving' && rng() < accuracy)
+              return {
+                type: 'fishing.tick_wait', dtMs, aimY: x.y,
+                aimX: prey.x + 0.1 * Math.sin(x.elapsedMs / 180),
+              };
+            return { type: 'fishing.tick_wait', dtMs };
           }
           case 'bite':
-            if (st.biteTimerMs === 1200)
+            if (st.biteTimerMs === st.biteWindowMs)
               return { type: 'fishing.tick_wait', dtMs: Math.round(reactionMs * (0.75 + rng() * 0.5)) };
             return { type: 'fishing.hook_bite' };
           case 'reeling': {
@@ -172,6 +192,11 @@ export function makePolicy(name: Policy, rng: () => number) {
               }
             } else delay = 0;
             const slack = x.lineHeat > 0.86 && expert;
+            const warned = x.hunter?.phase === 'warning';
+            if (warned && !sawEyes) heedsEyes = rng() < accuracy;
+            sawEyes = warned;
+            const watched =
+              warned && heedsEyes && HUNTER_WARNING_TIME - x.hunter!.timer > reactionMs / 1000;
             function ready(skill: 'anchor' | 'sonar') {
               if (x.skills[skill].cooldownRemaining || x.elapsed < nextAttempt[skill]) return false;
               if (!average) return true;
@@ -198,6 +223,7 @@ export function makePolicy(name: Policy, rng: () => number) {
               brakeHeld: average && x.lineHeat > 0.78,
               pumpPressed:
                 !slack &&
+                !watched &&
                 holdSafe &&
                 rng() < accuracy &&
                 x.elapsed - x.lastPumpElapsed >= pumpInterval / 1000 - 1e-6,
@@ -393,7 +419,7 @@ export function makePolicy(name: Policy, rng: () => number) {
   function seconds(c: V2Command) {
     if (c.type === 'fishing.tick_reel' || c.type === 'fishing.tick_duel') return c.dtSec;
     if (c.type === 'fishing.tick_wait') return c.dtMs / 1000;
-    if (c.type === 'fishing.jig_tap' || c.type === 'fishing.hook_bite') return 0;
+    if (c.type === 'fishing.yank' || c.type === 'fishing.hook_bite') return 0;
     const costs: Partial<Record<V2Command['type'], number>> = {
       'story.skip_beat': 2,
       'chart.enter_node': 4,

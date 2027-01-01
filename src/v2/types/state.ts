@@ -557,11 +557,11 @@ export interface BossFightState {
 }
 
 // ---------------------------------------------------------------------------
-// Progressive Fishing State (Wait Jigging + 2D/Moves/Skills Reel)
+// Progressive Fishing State (Live Bait + 2D/Moves/Skills Reel)
 // ---------------------------------------------------------------------------
 
 export interface ReelMechanicUnlocks {
-  jigging: boolean; // Tide 1+
+  liveBait: boolean; // Tide 1+
   depthAndSnags: boolean; // Tide 2+
   heatAndSlack: boolean; // Tide 3+
   currentsAndAnchor: boolean; // Tide 4+
@@ -578,18 +578,73 @@ export interface WeatherCurrent {
   riptideCycleSec: number | null;
 }
 
-export interface WaitJigState {
+/** A fish during the live-bait phase. `x` and `y` are scene fractions; velocities are scene heights per second. */
+export interface TemptFish extends PondFishEntity {
+  mode: 'swim' | 'stalk' | 'nibble' | 'windup' | 'lunge';
+  timerMs: number;
+  /** How won over it is, 0 to 1. It commits at 1. */
+  want: number;
+  /** Test nibbles left before the real bite. */
+  nibbles: number;
+  touched: boolean;
+  /** Progress of its lap around the bait, for species that circle. */
+  lap: number;
+  /** Time left on the "it noticed" mark. */
+  seenMs: number;
+}
+
+export interface TemptHunter {
+  phase: 'prowl' | 'windup' | 'lunge' | 'leave';
+  x: number;
+  y: number;
+  dir: -1 | 1;
+  timerMs: number;
+  targetX: number;
+  targetY: number;
+  /** Yanked off its aim, so this strike cannot land. */
+  fooled: boolean;
+}
+
+export interface TemptState {
   elapsedMs: number;
-  remainingWaitMs: number;
-  pulseIntervalMs: number;
-  nextPulseAtMs: number;
-  pulseWindowMs: number;
-  lastPulseIdScored: number;
-  jigHits: number;
-  jigStreak: number;
-  jigMisses: number;
-  bobberOffset: { dx: number; dy: number };
-  sonarRevealed: boolean;
+  landX: number;
+  landY: number;
+  /** The bait. */
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Rarity rank of the fish on the hook, or -1 for a bare one. */
+  baitRank: number;
+  frenzy: boolean;
+  onlyFishId: string | null;
+  minRank: number;
+  yankMs: number;
+  arrivalMs: number;
+  arrivalsLeft: number;
+  fish: TemptFish[];
+  hunter: TemptHunter | null;
+  /** Time until a hunter shows up, or null when none will. */
+  hunterMs: number | null;
+  /** Nibbles and laps the player sat through. */
+  teases: number;
+  nibbleSeq: number;
+  noticeSeq: number;
+  spookSeq: number;
+  yankSeq: number;
+  dodgeSeq: number;
+}
+
+/** Something bigger that comes for the hooked fish. Splashing draws it. */
+export interface ReelHunterState {
+  phase: 'idle' | 'warning' | 'dash';
+  timer: number;
+  /** The side it comes from. */
+  side: -1 | 1;
+  /** Pumped while it was watching. */
+  baited: boolean;
+  hitSeq: number;
+  dodgeSeq: number;
 }
 
 export interface SnagBand {
@@ -646,6 +701,8 @@ export interface V2ReelConfig {
   physicsMod: PhysicsMod;
   isChampion?: boolean;
   championStages?: V2ReelBehavior[];
+  /** Hunters come for the hooked fish while it is reeled in. */
+  hunters?: boolean;
 }
 
 export interface V2ReelState {
@@ -699,6 +756,7 @@ export interface V2ReelState {
   inkSeq: number;
   shockSeq: number;
   stageBreakSeq: number;
+  hunter?: ReelHunterState;
 }
 
 // ---------------------------------------------------------------------------
@@ -738,6 +796,10 @@ export interface ActiveCastTransaction {
   bobberX: number;
   bobberY: number;
   waterMatchedBait: boolean;
+  /** Landed in the feeding frenzy. */
+  frenzy?: boolean;
+  /** The pond fish that took the bait. */
+  pondFishId?: string;
   castFish?: {
     species: V2FishSpecies;
     weightKg: number;
@@ -750,9 +812,8 @@ export interface ActiveCastTransaction {
 
 export type FishingStage =
   | { kind: 'idle' }
-  | { kind: 'casting'; power: number; tx: ActiveCastTransaction }
-  | { kind: 'waiting'; tx: ActiveCastTransaction; jig: WaitJigState }
-  | { kind: 'bite'; tx: ActiveCastTransaction; biteTimerMs: number; jigStreak: number }
+  | { kind: 'waiting'; tx: ActiveCastTransaction; tempt: TemptState }
+  | { kind: 'bite'; tx: ActiveCastTransaction; tempt: TemptState; biteTimerMs: number; biteWindowMs: number }
   | { kind: 'reeling'; tx: ActiveCastTransaction; reel: V2ReelState; config: V2ReelConfig }
   | { kind: 'duel'; tx: ActiveCastTransaction; duel: DuelState }
   | {
@@ -860,6 +921,10 @@ export interface V2RunState {
   activeRelicRodId: RelicRodId | null;
 
   pondFish: PondFishEntity[];
+  /** Where gulls are working over feeding fish. */
+  feedingSpot: { x: number; y: number } | null;
+  /** The last catch, now bait for the next cast. Null is a bare hook. */
+  hookBait: V2FishId | null;
   caughtPondSpecies: V2FishId[];
   lastCaughtSpeciesId: V2FishId | null;
 
@@ -942,9 +1007,16 @@ export type V2Command =
   | { type: 'fishing.use_bait'; slotIdx: number; targetInstanceId?: string }
   | { type: 'fishing.use_crew'; crewIdx: number }
   | { type: 'fishing.start_cast'; tier: CastTier; bobberX: number; bobberY: number; spotBonus: boolean; headSweetSpot: boolean; targetedSpeciesId?: V2FishId }
-  | { type: 'fishing.jig_tap' }
+  | { type: 'fishing.yank' }
   | { type: 'fishing.hook_bite' }
-  | { type: 'fishing.tick_wait'; dtMs: number }
+  | {
+      type: 'fishing.tick_wait';
+      dtMs: number;
+      aimX?: number | null;
+      aimY?: number | null;
+      steerX?: number;
+      steerY?: number;
+    }
   | {
       type: 'fishing.tick_reel';
       dtSec: number;

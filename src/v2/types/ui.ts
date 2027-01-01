@@ -3,6 +3,7 @@
 import type {
   ActiveMoveState,
   LungeState,
+  ReelHunterState,
   ReelMechanicUnlocks,
   SkillSlotState,
   SnagBand,
@@ -38,6 +39,7 @@ export interface V2ReelLiveState {
   lunge: LungeState;
   move: ActiveMoveState;
   mimicDecoyX: number | null;
+  hunter?: ReelHunterState;
   skills: Record<TackleSkillId, SkillSlotState>;
   unlocks: ReelMechanicUnlocks;
   creatureMoves: CreatureMoveKind[];

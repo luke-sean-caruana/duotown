@@ -285,8 +285,10 @@ export const fishMatrices = {
 } satisfies Record<NewFishId, SpriteFrames>;
 
 export type ChampionId = V2BossRuleId | MiniBossId;
+export interface ChampionLook { colors: Colors; crest: Crest; lamp: string }
 export interface BossChampion {
   frames: SpriteFrames;
+  look: ChampionLook;
   /** Coordinates in the unflipped 40×40 sprite. */
   anchors: BossPortraitAnchor & { bodyX: number; bodyY: number };
 }
@@ -340,6 +342,7 @@ function champion(speciesId: V2FishId, [body, shade, shine]: Colors, crest: Cres
   }
   return {
     frames: [makeFrame(-1), makeFrame(1)],
+    look: { colors: [body, shade, shine], crest, lamp },
     anchors: { speciesId, mouthX: 3, mouthY: 22, bodyX: 17, bodyY: 21, attackX: crest === 'lamp' ? 4 : 3, attackY: crest === 'lamp' ? 9 : 19 },
   };
 }

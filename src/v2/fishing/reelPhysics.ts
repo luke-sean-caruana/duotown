@@ -61,6 +61,14 @@ export const INK_WIPE_FLIP_SHAVE = 0.08;
 export const INK_WIPE_DECAY = 1.5;
 export const INK_WIPE_RATE_MULT = 1.5;
 
+/** Red eyes show for this long before a hunter strikes. */
+export const HUNTER_WARNING_TIME = 1.1;
+/** Pumps this soon after the eyes appear are forgiven. */
+export const HUNTER_GRACE_TIME = 0.5;
+export const HUNTER_DASH_TIME = 0.4;
+export const HUNTER_BITE = 10;
+const HUNTER_BITE_FLOOR = 6;
+
 const DEPTH_STEER_SPEED = 0.62;
 const POINTER_SLEW_SPEED = 1.4;
 const UNDERTOW_WAKE_PERIOD_SEC = 3.5;
@@ -262,12 +270,48 @@ function cloneState(state: V2ReelState): V2ReelState {
     snagBands: state.snagBands.map((b) => ({ ...b })),
     lunge: { ...state.lunge },
     move: { ...state.move },
+    ...(state.hunter && { hunter: { ...state.hunter } }),
     skills: {
       anchor: { ...state.skills.anchor },
       sonar: { ...state.skills.sonar },
       harpoon: { ...state.skills.harpoon },
     },
   };
+}
+
+const rollHunterTimer = (rng: () => number) => 3.5 + rng() * 4;
+
+/** Runs after the pump, so it sees whether the player splashed while it was watching. */
+function stepReelHunter(next: V2ReelState, step: number, pumped: boolean, rng: () => number): void {
+  const h = next.hunter;
+  if (!h) return;
+  h.timer -= step;
+  if (h.phase === 'idle') {
+    // Never on top of another warning the player has to answer.
+    const busy = next.lunge.phase !== 'idle' || next.move.phase !== 'idle' ||
+      next.move.shockStunRemaining > 0 || next.riptideTelegraphRemaining > 0;
+    if (h.timer > 0 || busy) return;
+    h.phase = 'warning';
+    h.timer = HUNTER_WARNING_TIME;
+    h.side = next.fishX < 0.5 ? 1 : -1;
+    h.baited = false;
+  } else if (h.phase === 'warning') {
+    if (pumped && h.timer < HUNTER_WARNING_TIME - HUNTER_GRACE_TIME) h.baited = true;
+    if (h.timer > 0) return;
+    h.phase = 'dash';
+    h.timer = HUNTER_DASH_TIME;
+    if (h.baited) {
+      h.hitSeq += 1;
+      // A bite sets the fight back but never ends it alone.
+      next.progress = Math.min(next.progress, Math.max(HUNTER_BITE_FLOOR, next.progress - HUNTER_BITE));
+    } else {
+      h.dodgeSeq += 1;
+      next.fatigue = clamp(next.fatigue + 0.08, 0, 1);
+    }
+  } else if (h.timer <= 0) {
+    h.phase = 'idle';
+    h.timer = rollHunterTimer(rng);
+  }
 }
 
 export function isCounterPulling(state: V2ReelState, playerPull: -1 | 0 | 1): boolean {
@@ -525,6 +569,9 @@ export function createV2ReelState(
     inkSeq: 0,
     shockSeq: 0,
     stageBreakSeq: 0,
+    ...(config.hunters && {
+      hunter: { phase: 'idle', timer: rollHunterTimer(rng), side: 1, baited: false, hitSeq: 0, dodgeSeq: 0 },
+    }),
   };
 }
 
@@ -1288,6 +1335,8 @@ export function stepV2Reel(
   }
 
   if (next.bufferedPumpRemaining === 0) delete next.bufferedHoldToPump;
+  const pumps = (s: V2ReelState) => s.validPumps + s.wrongPumps + s.snaggedPumps;
+  if (next.outcome === 'active') stepReelHunter(next, step, pumps(next) > pumps(state), rng);
   return next;
 }
 
@@ -1370,6 +1419,7 @@ export function toV2ReelLiveState(
     lunge: state.lunge,
     move: state.move,
     mimicDecoyX: state.move.mimicDecoyX,
+    hunter: state.hunter,
     skills: state.skills,
     unlocks: config.unlocks,
     creatureMoves: config.creatureMoves,

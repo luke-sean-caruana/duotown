@@ -13,13 +13,17 @@ import { createDuel, DUEL_STEP_SEC, duelResult, stepDuel, type DuelState } from 
 import { getFish, getLocation, V2_FISH_LIST, getBait, getLure } from '../content/registry';
 import { collectPhysicsMods, createDefaultPhysicsMod, mergePhysicsMod } from '../core/modifiers';
 import { unlockedMechanicsForTide } from '../fishing/unlocks';
+import { waterDistance } from '../fishing/casting';
 import {
-  createWaitJigState,
-  stepWaitJig,
-  getWaitJigBonuses,
-  isWaitBiteReady,
-  applyWaitJigTap,
-} from '../fishing/jigging';
+  biteWindowMs,
+  createTempt,
+  FRENZY_RADIUS,
+  PERFECT_HOOK_MS,
+  pondAfterTempt,
+  stepTempt,
+  temptFatigueBonus,
+  yankBait,
+} from '../fishing/tempt';
 import {
   createV2ReelState,
   stepV2Reel,
@@ -46,6 +50,9 @@ import { computeV2MetaCharmBonuses, tankBonuses } from './meta';
 import { lureLimit, passive, sources } from './rules';
 import { pick } from './seaChart';
 import { catchContext, scoreCatch } from './scoring';
+
+/** Fish drawn in by a cast are a little rarer than the ones already milling about. */
+const ARRIVAL_LUCK = 0.1;
 
 function active(r: V2RunState, id: string) {
   return r.activeEffects.some((x) => x.id === id);
@@ -93,26 +100,34 @@ function speciesRoll(r: V2RunState, p: V2MetaProfile, rng: () => number, luck = 
     rng,
   );
 }
+type PondFish = V2RunState['pondFish'][number];
+function pondFish(s: V2SessionState, p: V2MetaProfile, rng: () => number, luck = 0) {
+  const f = speciesRoll(s.run, p, rng, luck),
+    dir = rng() < 0.5 ? 1 : -1;
+  return {
+    id: entity(s),
+    speciesId: f.id,
+    rarity: f.rarity,
+    family: f.family,
+    x: 0.1 + rng() * 0.8,
+    y: 0.25 + rng() * 0.6,
+    vx: dir * (0.02 + rng() * 0.05),
+    vy: 0,
+    dir,
+    size: 1 + RARITY_ORDER.indexOf(f.rarity) * 0.08,
+    glint: RARITY_ORDER.indexOf(f.rarity) >= 2,
+    phase: rng() * Math.PI * 2,
+  } as PondFish;
+}
 export function spawnPond(s: V2SessionState, p: V2MetaProfile, rng: () => number) {
-  const r = s.run;
-  r.pondFish = Array.from({ length: 6 }, () => {
-    const f = speciesRoll(r, p, rng),
-      dir = rng() < 0.5 ? 1 : -1;
-    return {
-      id: entity(s),
-      speciesId: f.id,
-      rarity: f.rarity,
-      family: f.family,
-      x: 0.1 + rng() * 0.8,
-      y: 0.25 + rng() * 0.6,
-      vx: dir * (0.02 + rng() * 0.05),
-      vy: 0,
-      dir,
-      size: 1 + RARITY_ORDER.indexOf(f.rarity) * 0.08,
-      glint: RARITY_ORDER.indexOf(f.rarity) >= 2,
-      phase: rng() * Math.PI * 2,
-    };
-  }) as V2RunState['pondFish'];
+  s.run.pondFish = Array.from({ length: 6 }, () => pondFish(s, p, rng));
+  // Out past the easy water, so reaching it takes a proper pull.
+  s.run.feedingSpot = { x: 0.18 + rng() * 0.64, y: 0.34 + rng() * 0.2 };
+}
+const baitRank = (r: V2RunState) => (r.hookBait ? RARITY_ORDER.indexOf(getFish(r.hookBait).rarity) : -1);
+/** The bait is gone, so the next cast goes out on a bare hook. */
+function loseBait(r: V2RunState) {
+  r.hookBait = null;
 }
 function crew(s: V2SessionState, i: number, st: FishingStage, rng: () => number) {
   const r = s.run,
@@ -328,6 +343,7 @@ export function collect(r: V2RunState, p: V2MetaProfile, stage: Extract<FishingS
   r.livewell.push(f);
   r.caughtPondSpecies.push(id);
   r.lastCaughtSpeciesId = id;
+  r.hookBait = id;
   r.speciesRunMastery[id] = (r.speciesRunMastery[id] ?? 0) + 1;
   r.runBestWeights[id] = Math.max(f.weightKg, r.runBestWeights[id] ?? 0);
   if (b.totalPoints > r.bestCatchScore) {
@@ -496,49 +512,77 @@ export function fishing(
       };
       return;
     }
+    const spot = r.feedingSpot;
+    tx.frenzy = !!spot && waterDistance(tx.bobberX, tx.bobberY, spot.x, spot.y) < FRENZY_RADIUS;
     phase.stage = {
       kind: 'waiting',
       tx,
-      jig: createWaitJigState({ baseWaitMs: 2200 + Math.floor(rng() * 900) }),
+      tempt: createTempt(
+        {
+          x: tx.bobberX,
+          y: tx.bobberY,
+          pond: r.pondFish,
+          baitRank: baitRank(r),
+          frenzy: tx.frenzy,
+          onSnout: tx.headSweetSpot,
+          onlyFishId: active(r, 'deck_mira') ? r.pondFish.find((x) => x.speciesId === target)?.id : undefined,
+          minRank: active(r, 'bloodworm') ? 2 : 0,
+          hunters: r.tide >= 2,
+        },
+        rng,
+      ),
     };
+    if (tx.frenzy) r.feedingSpot = null;
     return;
   }
   requireAction('tx' in st);
   const tx = st.tx;
-  if (c.type === 'fishing.jig_tap' && st.kind === 'waiting') {
-    st.jig = applyWaitJigTap(st.jig, rng).nextState;
-    if (!isWaitBiteReady(st.jig)) return;
-    c = { type: 'fishing.tick_wait', dtMs: 1 };
+  /** The fish got away with the bait before the hook was set, so the cast itself is refunded. */
+  function missedBite() {
+    r.money += tx.costMoney;
+    repair(r, tx.costLineWear);
+    loseBait(r);
+    expire(r);
+    idle();
+  }
+  if (c.type === 'fishing.yank') {
+    requireAction(st.kind === 'waiting');
+    st.tempt = yankBait(st.tempt);
+    return;
   }
   if (c.type === 'fishing.tick_wait') {
     requireAction(c.dtMs > 0 && c.dtMs <= 60000);
     time(c.dtMs / 1000);
     if (st.kind === 'waiting') {
-      for (let ms = c.dtMs; ms > 0 && !isWaitBiteReady(st.jig); ms -= 250) st.jig = stepWaitJig(st.jig, ms);
-      if (isWaitBiteReady(st.jig)) {
-        const bonus = getWaitJigBonuses(st.jig);
-        const id = tx.targetedSpeciesId;
-        const f =
-          id && active(r, 'deck_mira')
-            ? getFish(id)
-            : speciesRoll(r, p, rng, bonus.rarityLuckBonus + 0.15 * (tx.tier - 1), id);
+      // Better bait and bigger casts draw better fish in from deeper water.
+      const luck = ARRIVAL_LUCK + 0.08 * (st.tempt.baitRank + 1) + 0.15 * (tx.tier - 1);
+      const { state: tempt, outcome } = stepTempt(st.tempt, c.dtMs, c, rng, () => pondFish(s, p, rng, luck));
+      st.tempt = tempt;
+      if (outcome) r.pondFish = pondAfterTempt(tempt);
+      if (outcome?.kind === 'stolen') {
+        events.push({ type: 'sfx', cue: 'snag' });
+        events.push({
+          type: 'whisper',
+          tone: 'red',
+          text: r.hookBait ? 'A hunter stole your live bait.' : 'A hunter stripped your hook.',
+        });
+        missedBite();
+      } else if (outcome) {
+        const f = getFish(outcome.fish.speciesId as V2FishId);
+        tx.pondFishId = outcome.fish.id;
         const isChampion =
           !!r.bossFight &&
           !r.bossFight.championSpawnedInPhase &&
           rng() < 0.03 * r.tide + getHeatModifiers(r.heat).championChanceBonus;
         tx.castFish = rollCastFish(r, p, f, isChampion, rng);
-        mark(r, 'fatigue:' + bonus.initialFatigueBonus);
-        phase.stage = { kind: 'bite', tx, biteTimerMs: 1200, jigStreak: st.jig.jigStreak };
+        mark(r, 'fatigue:' + temptFatigueBonus(tempt));
+        const biteMs = biteWindowMs(f.rarity);
+        phase.stage = { kind: 'bite', tx, tempt, biteTimerMs: biteMs, biteWindowMs: biteMs };
         events.push({ type: 'sfx', cue: 'bite' });
       }
     } else if (st.kind === 'bite') {
       st.biteTimerMs -= c.dtMs;
-      if (st.biteTimerMs <= 0) {
-        r.money += tx.costMoney;
-        repair(r, tx.costLineWear);
-        expire(r);
-        idle();
-      }
+      if (st.biteTimerMs <= 0) missedBite();
     } else requireAction(false);
     return;
   }
@@ -546,7 +590,7 @@ export function fishing(
     const fish = tx.castFish!,
       f = fish.species,
       b = r.bossFight,
-      perfect = st.biteTimerMs >= 900;
+      perfect = st.biteTimerMs >= st.biteWindowMs - PERFECT_HOOK_MS;
     r.castsRemaining--;
     if (perfect) mark(r, 'perfect');
     if (b && fish.isChampion) b.championSpawnedInPhase = true;
@@ -575,6 +619,7 @@ export function fishing(
       physicsMod,
       isChampion: fish.isChampion,
       championStages: [f.reelBehavior, 'surging'],
+      hunters: r.tide >= 2,
     };
     phase.stage = { kind: 'reeling', tx, config, reel: createV2ReelState(config, rng) };
     return;
@@ -662,6 +707,7 @@ export function fishing(
     return;
   }
   if (st.reel.outcome === 'snapped') snapLine();
+  else loseBait(r);
   expire(r);
   idle();
 
@@ -683,6 +729,7 @@ export function fishing(
   }
   function snapLine() {
     r.snapCount++;
+    loseBait(r);
     dread(r, 4);
     if (r.bossFight) {
       r.bossFight = applyBossFightEvent(r.bossFight, 'line_snap', { rng });

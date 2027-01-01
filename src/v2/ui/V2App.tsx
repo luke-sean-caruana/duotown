@@ -319,7 +319,7 @@ export function V2App() {
         setGameState(result.state);
 
         if (command.type === 'fishing.start_cast' || command.type === 'fishing.start_duel') {
-          soundEngine.play('cast', 0.9);
+          soundEngine.play(command.type === 'fishing.start_cast' ? 'plop' : 'cast', 0.9);
         }
         if (
           prevState.session &&
@@ -795,9 +795,11 @@ export function V2App() {
                   onTickDuel={(dtSec, input) =>
                     dispatchCommand({ type: 'fishing.tick_duel', dtSec, input })
                   }
-                  onJigTap={() => dispatchCommand({ type: 'fishing.jig_tap' })}
+                  onYank={() => dispatchCommand({ type: 'fishing.yank' })}
                   onHookBite={() => dispatchCommand({ type: 'fishing.hook_bite' })}
-                  onTickWait={(dtMs) => dispatchCommand({ type: 'fishing.tick_wait', dtMs })}
+                  onTickWait={(dtMs, bait) =>
+                    dispatchCommand({ type: 'fishing.tick_wait', dtMs, ...bait })
+                  }
                   onTickReel={(params) =>
                     dispatchCommand({
                       type: 'fishing.tick_reel',
