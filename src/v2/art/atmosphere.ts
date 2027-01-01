@@ -176,63 +176,14 @@ export function dotRing(
 // Biome ambience. Callers freeze `t` for reduced motion.
 // ---------------------------------------------------------------------------
 
-function lightShafts(px: Pixels, theme: ActTheme, w: number, h: number, surface: number, t: number) {
-  const depth = (h - surface) * 0.78;
-  for (let i = 0; i < 6; i++) {
-    const top = w * (0.04 + i * 0.17) + Math.sin(t * 0.45 + i * 2.1) * w * 0.025;
-    const shimmer = 0.65 + 0.35 * Math.sin(t * 1.3 + i * 1.7);
-    const width = w * (i % 2 ? 0.022 : 0.04);
-    for (let dy = 1; dy < depth; dy += 3) {
-      const fade = 1 - dy / depth;
-      const x = top + dy * 0.48;
-      px.rect(theme.light + hex(34 * fade * shimmer), x, surface + dy, width + dy * 0.09, 3);
-      px.rect(theme.light + hex(30 * fade * shimmer), x + width * 0.3, surface + dy, width * 0.3, 3);
-    }
-  }
-}
-
 function glints(px: Pixels, theme: ActTheme, w: number, h: number, surface: number, t: number) {
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 40; i++) {
     const glow = Math.sin(t * (2.1 + (i % 4) * 0.4) + i * 2.6);
     if (glow < 0.35) continue;
     const x = wrap(i * w * 0.618 + 9, w);
-    const y = surface + 1 + (i % 5) * (h - surface) * 0.022;
+    const y = surface + 1 + ((i * 17 % 40) / 40) ** 2 * (h - surface) * 0.8;
     if (glow > 0.85) px.shine(theme.light, x, y, 2);
     else px.rect(theme.light + 'b0', x - 1, y, 3, 1);
-  }
-}
-
-function kelp(px: Pixels, x: number, h: number, length: number, color: string, leaf: string, phase: number, t: number) {
-  let fromX = x;
-  for (let i = 1; i <= 10; i++) {
-    const u = i / 10;
-    const toX = x + Math.sin(t * 1.1 + phase + u * 3.4) * u * 9;
-    const y = h - u * length;
-    px.line(color, fromX, y + length / 10, toX, y, i < 6 ? 3 : 2);
-    if (i % 2 === 0) px.rect(leaf, toX + (i % 4 === 0 ? -5 : 2), y, 5, 2);
-    fromX = toX;
-  }
-}
-
-function coral(px: Pixels, x: number, h: number, size: number, color: string, t: number) {
-  const sway = Math.sin(t * 0.9 + x) * 1.5;
-  for (const [lean, reach] of [[-0.85, 0.7], [-0.3, 1], [0.35, 0.85], [0.9, 0.6]]) {
-    const tipX = x + lean * size + sway;
-    const tipY = h - reach * size;
-    px.line(color, x, h - 2, tipX, tipY, 2);
-    px.line(color, (x + tipX) / 2, (h + tipY) / 2, (x + tipX) / 2 + lean * size * 0.35, tipY + size * 0.12, 2);
-    px.rect('#ffd2b8cc', tipX, tipY - 1, 2, 2);
-  }
-}
-
-function fronds(px: Pixels, w: number, h: number, surface: number, t: number) {
-  const depth = h - surface;
-  for (const [i, at] of [0.01, 0.04, 0.085, 0.14, 0.37, 0.69, 0.87, 0.92, 0.955, 0.985].entries()) {
-    const length = depth * (at > 0.2 && at < 0.8 ? 0.12 : 0.2 + (i % 3) * 0.07);
-    kelp(px, w * at, h, length, i % 2 ? '#1d6650d8' : '#2b8a5ed8', '#5fc48ac0', i * 1.9, t);
-  }
-  for (const [at, scale, color] of [[0.11, 0.11, '#e0607ee0'], [0.24, 0.07, '#f09a52e0'], [0.79, 0.1, '#b765c8e0'], [0.9, 0.07, '#e0607ee0']] as const) {
-    coral(px, w * at, h, depth * scale, color, t);
   }
 }
 
@@ -283,8 +234,9 @@ function storm(px: Pixels, theme: ActTheme, w: number, h: number, surface: numbe
     const age = wrap(t * 1.5 + i * 0.37, 1);
     const cycle = Math.floor(t * 1.5 + i * 0.37);
     const x = wrap((i * 0.618 + cycle * 0.273) * w, w);
-    const y = surface + 2 + (i % 4) * 4;
-    dotRing(px, '#dff4ff' + hex(190 * (1 - age)), x, y, 2 + age * 8, 1 + age * 2.5, 10, 0, 1);
+    const near = (i % 6) / 5;
+    const y = surface + 2 + near * near * (h - surface) * 0.85;
+    dotRing(px, '#dff4ff' + hex(190 * (1 - age)), x, y, 2 + age * (5 + near * 12), 1 + age * (1.5 + near * 5), 10, 0, 1);
     if (age < 0.25) px.rect('#f2fbff', x, y - 4 * (age / 0.25) - 1, 1, 2);
   }
 }
@@ -316,9 +268,7 @@ export function drawBiomeAmbience(
     case 'harbor':
     case 'reef':
     case 'open_sea':
-      lightShafts(px, theme, w, h, surface, t);
       glints(px, theme, w, h, surface, t);
-      if (horizon !== 'open_sea') fronds(px, w, h, surface, t);
       break;
     case 'broadside':
     case 'drowned_wharf':

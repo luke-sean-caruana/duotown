@@ -809,6 +809,7 @@ export function FishingStage({
         act={act}
         locationId={run.chart.selectedLocationId}
         dreadTier={run.narrative.dreadTier}
+        rodId={run.rodId}
         pondFish={run.pondFish}
         fishingStage={stage}
         reelLive={reelLive}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import type { PondFishEntity } from '../../types/game';
+import type { PondFishEntity, RodId } from '../../types/game';
 import type { ChampionId } from '../art/fishMatrices';
 import { renderPondV2, type PondV2Fish, type PondV2RenderState } from '../art/pondV2Renderer';
 import { V2_BOSS_BY_ID } from '../bosses/bosses';
@@ -12,6 +12,7 @@ export interface PondCanvasV2Props {
   act: ActId;
   locationId: V2LocationId;
   dreadTier: DreadTier;
+  rodId: RodId;
   pondFish: readonly PondFishEntity[];
   fishingStage: FishingStage;
   reelLive: V2ReelLiveState | null;
@@ -41,6 +42,7 @@ export function PondCanvasV2({
   act,
   locationId,
   dreadTier,
+  rodId,
   pondFish,
   fishingStage,
   reelLive,
@@ -90,6 +92,7 @@ export function PondCanvasV2({
     act,
     locationId,
     dreadTier,
+    rodId,
     pondFish,
     fishingStage,
     reelLive,
@@ -100,6 +103,7 @@ export function PondCanvasV2({
     act,
     locationId,
     dreadTier,
+    rodId,
     pondFish,
     fishingStage,
     reelLive,
@@ -235,6 +239,7 @@ export function PondCanvasV2({
           act: cur.act,
           locationId: cur.locationId,
           dreadTier: cur.dreadTier,
+          rodId: cur.rodId,
           fish: fishList,
           bobber,
           reel,
