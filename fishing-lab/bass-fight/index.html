@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bass Fight</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1522; overflow: hidden; }
+  body { display: grid; place-items: center; font: 700 16px ui-monospace, Consolas, monospace; color: #fff2bf; }
+  #stage { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; }
+  canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; cursor: crosshair; }
+  #say { position: absolute; left: 0; right: 0; bottom: 7%; text-align: center; pointer-events: none; font-size: clamp(14px, 2vw, 26px); text-shadow: 0 3px 0 #0d1522, 0 -2px 0 #0d1522, 3px 0 0 #0d1522, -3px 0 0 #0d1522; }
+  #keys { position: absolute; right: 12px; top: 12px; display: flex; gap: 8px; }
+  button { font: inherit; font-size: 13px; color: #fff2bf; background: #17243acc; border: 2px solid #415475; padding: 6px 10px; cursor: pointer; }
+  button[aria-pressed=true] { background: #28a455; border-color: #86dc39; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div id="say"></div>
+  <div id="keys"><button id="again">Reel in</button><button id="slow" aria-pressed="false">Slow motion</button><button id="mute" aria-pressed="false">Mute</button></div>
+</div>
+<script src="paint.js"></script>
+<script src="bass.js"></script>
+<script src="fight.js"></script>
+</body>
+</html>
