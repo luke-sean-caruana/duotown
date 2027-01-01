@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fishing Lab</title>
+<meta name="claude:search" content="A browser game with a menu of eight small, separate fishing minigames: run along a dock, live bait (cast, tempt a bite, reel it in, then use the catch as bait for something bigger), lasso, hook plunge, wave riding, slinging fish into a crate, a rhythm game and bubble net herding. Played with the mouse, in flat bright colours.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<main id="menu"><h1>Fishing Lab</h1><nav id="list"></nav></main>
+<div id="bar" hidden>
+  <button id="back">Menu</button><button id="again">Restart</button><button id="sound">Sound on</button>
+</div>
+<p id="hint" hidden></p>
+<script src="engine.js"></script>
+<script src="games/1-run-the-dock.js"></script>
+<script src="games/2-live-bait-art.js"></script>
+<script src="games/2-live-bait.js"></script>
+<script src="games/3-lasso.js"></script>
+<script src="games/4-plunge.js"></script>
+<script src="games/5-wave-rider.js"></script>
+<script src="games/6-sling.js"></script>
+<script src="games/7-pluck.js"></script>
+<script src="games/8-bubble-net.js"></script>
+<script>Lab.start()</script>
+</body>
+</html>
