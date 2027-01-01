@@ -16,7 +16,7 @@ export function rippleOffset(y: number, surface: number, t: number): number {
 const scratches = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 
 /** One copy of the frame so far, so row blits do not snapshot the live canvas each time. */
-function snapshot(canvas: HTMLCanvasElement): HTMLCanvasElement {
+export function sceneCopy(canvas: HTMLCanvasElement): HTMLCanvasElement {
   if (typeof document === 'undefined') return canvas;
   let scratch = scratches.get(canvas);
   if (!scratch) scratches.set(canvas, scratch = document.createElement('canvas'));
@@ -39,7 +39,7 @@ export function rippleWater(
       px.rect(theme.light + hex(28 * (1 - dy / depth)), w * x, surface + dy, width, 2);
     }
   }
-  const source = snapshot(ctx.canvas);
+  const source = sceneCopy(ctx.canvas);
   for (let y = surface + 1; y < h; y += 3) {
     const offset = rippleOffset(y, surface, t);
     const rows = Math.min(3, h - y);

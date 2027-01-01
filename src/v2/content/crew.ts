@@ -99,7 +99,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     cost: 7,
     shortDesc: '+35 Score on Biolum/Phantom fish and +0.15s telegraph window',
     activeName: 'Signal Flare',
-    activeDesc: 'Clears ink and fog in these waters and grants Biolum to your next catch.',
+    activeDesc: 'Clears ink in these waters, widens your lantern against Old Foggy, and grants Biolum to your next catch.',
     pairWithId: 'deck_vesper',
     pairBonusDesc: 'With Vesper Bell: ×1.25 Surge in Abyssal and Astral waters',
     passiveRules: [
@@ -142,7 +142,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     cost: 7,
     shortDesc: '+5% sweet zone width and -15% line wear',
     activeName: 'Double Crank',
-    activeDesc: 'Boosts reel progress by +25% and freezes line drain for 2 seconds.',
+    activeDesc: 'Boosts reel progress by +25% and freezes line drain for 2 seconds. In a boss duel, fills a quarter of the goal.',
     pairWithId: 'deck_mira',
     pairBonusDesc: 'With Mira Vane: +3 Surge per sweet-zone streak (max +15)',
     passiveRules: [
@@ -208,7 +208,7 @@ export const V2_CREW_BY_ID: Record<CrewId, CrewDef> = {
     cost: 9,
     shortDesc: '+6 Surge on Electric/Tidal fish and +15% pump gain',
     activeName: 'Static Surge',
-    activeDesc: 'Stuns the hooked fish for 2.5 seconds and grants Electric trait to the catch.',
+    activeDesc: 'Stuns the hooked fish for 2.5 seconds, or erases one mistake in a boss duel. Grants Electric trait to the catch.',
     pairWithId: 'deck_hexe',
     pairBonusDesc: 'With Hexe Marrow: Retriggers your first Lure once on Rare+ catches',
     passiveRules: [

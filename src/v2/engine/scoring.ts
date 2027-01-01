@@ -30,6 +30,8 @@ export interface CatchInput {
   waterMatchedBait?: boolean;
   aberrant?: boolean;
   parryCount?: number;
+  /** Bonus or penalty for how cleanly a boss duel round was won. */
+  duel?: { label: string; factor: number };
   rng?: () => number;
 }
 export function catchContext(input: CatchInput): EvalContext {
@@ -374,6 +376,7 @@ export function scoreCatch(input: CatchInput) {
   if (input.isChampion ?? p.isChampion) emit('skill', 'champion_haul', 'Champion Bonus', 0, 0, 1.35, 0, 1);
   if (r.tide === 10 && r.bossFight && r.narrative.flags.includes('angler_clues_seen'))
     emit('skill', 'angler_clues_seen', 'Angler Clues', 0, 0, 1.2);
+  if (input.duel) emit('skill', 'duel', input.duel.label, 0, 0, input.duel.factor);
   if (c.flags.waterMatched) emit('skill', 'water_match', 'Matched Bait', 0, 0, 1.25);
   if (p.castTier === 3) emit('skill', 'trophy', 'Trophy Cast', 0, 0, 1.25);
   if (c.edition === 'polychrome') emit('edition', 'polychrome', 'Polychrome', 0, 0, 1.35);

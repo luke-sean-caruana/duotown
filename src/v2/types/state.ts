@@ -1,5 +1,6 @@
 // Core frozen state, content, modifier, command, and event contracts for BAITRO v2.
 
+import type { DuelInput, DuelState } from '../bosses/duels';
 import type {
   AquariumBuffKind,
   CastTier,
@@ -528,6 +529,10 @@ export interface BossPhaseSpec {
   name: string;
   thresholdRatio: number; // remaining resolve ratio where this phase begins (1.0, 0.65, 0.30)
   desc: string;
+}
+
+/** Mini-bosses are fought on the normal reel, so their phases also carry reel physics and armor. */
+export interface MiniBossPhaseSpec extends BossPhaseSpec {
   physicsPatch: Partial<PhysicsMod>;
   armorPlates: number;
   armorPctPerPlate: number;
@@ -635,6 +640,8 @@ export interface V2ReelConfig {
   unlocks: ReelMechanicUnlocks;
   initialFatigueBonus: number;
   creatureMoves: CreatureMoveKind[];
+  /** Moves a mini-boss always brings, even before the Tide that unlocks them. */
+  signatureMoves?: CreatureMoveKind[];
   current: WeatherCurrent;
   physicsMod: PhysicsMod;
   isChampion?: boolean;
@@ -747,6 +754,7 @@ export type FishingStage =
   | { kind: 'waiting'; tx: ActiveCastTransaction; jig: WaitJigState }
   | { kind: 'bite'; tx: ActiveCastTransaction; biteTimerMs: number; jigStreak: number }
   | { kind: 'reeling'; tx: ActiveCastTransaction; reel: V2ReelState; config: V2ReelConfig }
+  | { kind: 'duel'; tx: ActiveCastTransaction; duel: DuelState }
   | {
       kind: 'reveal';
       caught: V2CaughtFish;
@@ -949,6 +957,8 @@ export type V2Command =
       holdToPump?: boolean;
       skillPressed?: TackleSkillId | null;
     }
+  | { type: 'fishing.start_duel'; tier: CastTier; targetedSpeciesId?: V2FishId }
+  | { type: 'fishing.tick_duel'; dtSec: number; input: DuelInput }
   | { type: 'fishing.bail_cast' }
   | { type: 'catch.collect' }
   | { type: 'clear.pack_fish'; uid: string }

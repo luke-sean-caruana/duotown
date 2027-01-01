@@ -15,7 +15,7 @@ function shuffle<T>(xs: readonly T[], random: () => number) {
   }
   return a;
 }
-// Each elite inherits one rival rule alongside its own moves, armor and weak point.
+// The rival each elite works for. It sets their colors and lines, not their rules.
 const eliteRules: Record<MiniBossId, NonNullable<ChartNode['bossId']>> = {
   mb_gull_gang: 'snag',
   mb_tollbooth_crab: 'kraken_tax',

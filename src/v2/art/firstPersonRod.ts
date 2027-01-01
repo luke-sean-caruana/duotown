@@ -149,27 +149,29 @@ export function drawFirstPersonRod(
   const knob = { x: hub.x + Math.cos(crank) * 11 * unit, y: hub.y + Math.sin(crank) * 7 * unit };
   px.line(INK, hub.x, hub.y, knob.x, knob.y, Math.max(2, 3 * unit));
 
-  // Sleeves run off the bottom of the canvas, fists close over grip and crank.
   const grip = pointOnRod(curve, 0.075);
-  const arm = (hand: Point, side: -1 | 1) => {
-    const reach = Math.max(1, h + 4 - hand.y);
-    for (let dy = 0; dy < reach; dy++) {
-      const cx = hand.x + side * dy * 0.9;
-      const half = (6.5 + dy / unit * 0.12) * unit;
-      px.rect(INK, cx - half - 1, hand.y + dy, half * 2 + 2);
-      px.rect(dy < 4 * unit ? '#f0c040' : '#c88c20', cx - half, hand.y + dy, half * 2);
-      px.rect('#ffe080', cx - half, hand.y + dy, half * 0.5);
-    }
-  };
-  const fist = (hand: Point) => {
-    const r = 5.5 * unit;
-    disc(px, INK, hand.x, hand.y, r + 1);
-    disc(px, '#d89870', hand.x, hand.y, r);
-    px.rect('#f4c09a', hand.x - r * 0.6, hand.y - r * 0.7, r * 1.1, Math.max(1, 2 * unit));
-    for (const dy of [-0.15, 0.3]) px.rect('#a8684c', hand.x - r * 0.7, hand.y + r * dy, r * 1.3, 1);
-  };
-  arm({ x: grip.x - unit, y: grip.y + 3 * unit }, -1);
-  fist(grip);
-  arm({ x: knob.x, y: knob.y + 3 * unit }, 1);
-  fist(knob);
+  drawSleeve(px, { x: grip.x - unit, y: grip.y + 3 * unit }, -1, h, unit);
+  drawFist(px, grip, unit);
+  drawSleeve(px, { x: knob.x, y: knob.y + 3 * unit }, 1, h, unit);
+  drawFist(px, knob, unit);
+}
+
+/** A raincoat sleeve running off the bottom of the canvas. */
+export function drawSleeve(px: Pixels, hand: Point, side: -1 | 1, h: number, unit: number) {
+  const reach = Math.max(1, h + 4 - hand.y);
+  for (let dy = 0; dy < reach; dy++) {
+    const cx = hand.x + side * dy * 0.9;
+    const half = (6.5 + dy / unit * 0.12) * unit;
+    px.rect(INK, cx - half - 1, hand.y + dy, half * 2 + 2);
+    px.rect(dy < 4 * unit ? '#f0c040' : '#c88c20', cx - half, hand.y + dy, half * 2);
+    px.rect('#ffe080', cx - half, hand.y + dy, half * 0.5);
+  }
+}
+
+export function drawFist(px: Pixels, hand: Point, unit: number) {
+  const r = 5.5 * unit;
+  disc(px, INK, hand.x, hand.y, r + 1);
+  disc(px, '#d89870', hand.x, hand.y, r);
+  px.rect('#f4c09a', hand.x - r * 0.6, hand.y - r * 0.7, r * 1.1, Math.max(1, 2 * unit));
+  for (const dy of [-0.15, 0.3]) px.rect('#a8684c', hand.x - r * 0.7, hand.y + r * dy, r * 1.3, 1);
 }

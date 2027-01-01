@@ -189,7 +189,7 @@ describe('score cascade', () => {
     const before = structuredClone(x.run),
       b = evaluateV2CatchScore(x);
     expect(b.updatedLures.map((l) => l.scalingValue)).toEqual([2.75, 2.6]);
-    expect(b.cappedPoints).toBe(x.run.bossFight.breakbarThresholds[0]);
+    expect(b.cappedPoints).toBe(x.run.bossFight.breakbarThresholds[1]); // never past a second bar
     expect(x.run).toEqual(before);
   });
 });
@@ -312,14 +312,12 @@ describe('balance regressions', () => {
     const node = r.chart.nodes.find((x) => x.kind === kind)!;
     for (const n of r.chart.nodes) n.state = n === node ? 'reachable' : 'locked';
     const entered = step(g, { type: 'chart.enter_node', nodeId: node.id });
-    const cast = step(entered, {
-      type: 'fishing.start_cast',
-      tier: 1,
-      bobberX: 0.5,
-      bobberY: 0.5,
-      headSweetSpot: false,
-      spotBonus: false,
-    });
+    const cast = step(
+      entered,
+      kind === 'tide_boss'
+        ? { type: 'fishing.start_duel', tier: 1 }
+        : { type: 'fishing.start_cast', tier: 1, bobberX: 0.5, bobberY: 0.5, headSweetSpot: false, spotBonus: false },
+    );
     const run = cast.session!.run;
     run.roundScore = run.targetScore;
     run.money = 20;

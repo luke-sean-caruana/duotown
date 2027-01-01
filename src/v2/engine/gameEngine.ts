@@ -7,7 +7,6 @@ import { createRngState, stepMulberry32, type RngStreamKey } from '../core/rng';
 import {
   createBossFightState,
   applyBossFightEvent,
-  getEndlessBossScaling,
   getHeatModifiers,
   V2_BOSS_BY_ID,
 } from '../bosses/bosses';
@@ -49,7 +48,8 @@ import {
   applyEffect,
   syncSlots,
 } from './economy';
-import { fishing, spawnPond, collect, buff } from './fishing';
+import { validateDuel } from '../bosses/duels';
+import { duelBoss, fishing, spawnPond, collect, buff } from './fishing';
 
 type Action = V2Command['type'];
 type Start = Extract<V2Command, { type: 'run.start' }>;
@@ -231,10 +231,11 @@ export function legalV2Actions(state: V2GameState): Action[] {
       if (st.kind === 'idle') {
         if (r.chumRemaining) a.push('fishing.use_chum');
         if (r.baits.length) a.push('fishing.use_bait');
-        a.push('fishing.start_cast');
+        a.push(duelBoss(r) ? 'fishing.start_duel' : 'fishing.start_cast');
       } else {
         a.push('fishing.bail_cast');
         if (st.kind === 'reeling') a.push('fishing.tick_reel');
+        else if (st.kind === 'duel') a.push('fishing.tick_duel');
         else {
           a.push('fishing.tick_wait');
           if (st.kind === 'waiting') a.push('fishing.jig_tap');
@@ -420,24 +421,6 @@ function enter(s: V2SessionState, p: V2MetaProfile, node: ChartNode, skip: boole
       rng: narr,
     });
     r.bossFight = fight;
-    if (!node.miniBossId && r.tide >= 11) {
-      const endless = getEndlessBossScaling(r.tide);
-      if (Object.keys(endless.physicsPatch).length > 0) {
-        r.activeEffects.push({
-          id: `endless_boss_scaling:${r.tide}`,
-          name: `Endless Tide ${r.tide}`,
-          expires: 'blind',
-          rules: [
-            {
-              id: `endless_boss_phys_${r.tide}`,
-              phase: 'reel_physics',
-              when: { kind: 'always' },
-              ops: [{ op: 'physics_mod', patch: endless.physicsPatch }],
-            },
-          ],
-        });
-      }
-    }
     if (fight.lastTaunt) events.push({ type: 'boss_taunt', text: fight.lastTaunt });
   }
   const rod = ROD_BY_ID[r.rodId];
@@ -907,7 +890,7 @@ function handle(s: V2SessionState, p: V2MetaProfile, c: V2Command, events: V2Eve
         if (
           s.phase.kind === 'fishing' &&
           s.phase.stage.kind === 'idle' &&
-          (c.type === 'fishing.tick_reel' || c.type === 'fishing.bail_cast')
+          (c.type === 'fishing.tick_reel' || c.type === 'fishing.tick_duel' || c.type === 'fishing.bail_cast')
         )
           checkEncounter(s, p, events);
       } else economy(s, c, random(s.rng, 'shop'));
@@ -958,11 +941,14 @@ export function dispatchV2(state: V2GameState, c: V2Command): V2TransitionResult
   const events: V2Event[] = [],
     old = state.session?.phase;
   try {
-    const tick = c.type === 'fishing.tick_reel' || c.type === 'fishing.tick_wait';
+    const tick = ['fishing.tick_reel', 'fishing.tick_wait', 'fishing.tick_duel'].includes(c.type);
     // Ticks replace the physics state. Copy only the touched branches on the frame path.
     const before = state.session;
     const fast =
-      tick && before && old?.kind === 'fishing' && old.stage.kind === 'reeling' && c.type === 'fishing.tick_reel';
+      before &&
+      old?.kind === 'fishing' &&
+      ((old.stage.kind === 'reeling' && c.type === 'fishing.tick_reel') ||
+        (old.stage.kind === 'duel' && c.type === 'fishing.tick_duel'));
     let s = fast
       ? {
           ...before,
@@ -1311,7 +1297,7 @@ export function validateV2State(state: V2GameState): string[] {
         !r.activeNodeId ||
         !r.chart.nodes.some((n) => n.id === r.activeNodeId) ||
         r.targetScore <= 0 ||
-        !['idle', 'waiting', 'bite', 'reeling', 'reveal'].includes(st.kind)
+        !['idle', 'waiting', 'bite', 'reeling', 'duel', 'reveal'].includes(st.kind)
       )
         errors.push('encounter');
       if (
@@ -1334,6 +1320,11 @@ export function validateV2State(state: V2GameState): string[] {
         (!st.tx?.castFish || !st.reel || !Number.isFinite(st.reel.progress) || !st.config?.physicsMod)
       )
         errors.push('reel');
+      if (
+        st?.kind === 'duel' &&
+        (!st.tx?.castFish || !validateDuel(st.duel) || st.duel.bossId !== duelBoss(r))
+      )
+        errors.push('duel');
     }
     errors.push(...validateSeaChart(r.chart));
   } catch {

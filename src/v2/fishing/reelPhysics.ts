@@ -198,11 +198,15 @@ function isSkillUnlocked(skillId: TackleSkillId, config: V2ReelConfig): boolean 
   return config.unlocks.inkAndHarpoon;
 }
 
+const canShock = (config: V2ReelConfig): boolean =>
+  config.unlocks.shockMove || config.bossRuleId === 'rust_hook' || Boolean(config.signatureMoves?.includes('shock'));
+
 const hasBossCurrent = (config: V2ReelConfig): boolean =>
   config.bossRuleId === 'undertow' || config.bossRuleId === 'abyssal_angler';
 
 function getAvailableMoves(config: V2ReelConfig): CreatureMoveKind[] {
   return config.creatureMoves.filter((m) => {
+    if (config.signatureMoves?.includes(m)) return true;
     if (m === 'shock') {
       return config.unlocks.shockMove || config.bossRuleId === 'rust_hook' || config.bossRuleId === 'last_light';
     }
@@ -799,7 +803,7 @@ function stepLungeAndParry(
     const canSteamParry = isSteamParryReady(next, config);
     const canLungeParry = config.unlocks.lungeParryAndSonar && next.lunge.phase === 'windup';
     const canShockParry =
-      (config.unlocks.shockMove || config.bossRuleId === 'rust_hook') &&
+      canShock(config) &&
       next.move.activeKind === 'shock' &&
       next.move.phase === 'telegraph';
 
@@ -1232,7 +1236,7 @@ export function stepV2Reel(
     if (next.switchTimer === 0) {
       const canFeint =
         !atWall &&
-        (config.unlocks.mimicMove || config.bossRuleId === 'abyssal_angler') &&
+        (config.unlocks.mimicMove || config.bossRuleId === 'abyssal_angler' || config.signatureMoves?.includes('mimic')) &&
         next.skills.sonar.activeRemaining <= 0;
       const feintProb =
         config.bossRuleId === 'abyssal_angler'
@@ -1326,7 +1330,7 @@ export function toV2ReelLiveState(
   const steamParryReady = isSteamParryReady(state, config);
   const feintExposed = isFeintExposed(state);
   const shockParryReady =
-    (config.unlocks.shockMove || config.bossRuleId === 'rust_hook') &&
+    canShock(config) &&
     state.move.activeKind === 'shock' &&
     state.move.phase === 'telegraph';
 

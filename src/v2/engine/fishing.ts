@@ -3,14 +3,15 @@ import { FISH_BY_ID as V1_FISH, RARITY_ORDER } from '../../data/fish';
 import { pickWeighted, rollEdition, computeStarRank } from '../../game/gacha';
 import { getPassiveGearEffects } from '../../expansion/bossUnlocks';
 import {
-  getHeatModifiers,
-  getEffectiveBossPhysicsMod,
-  getEffectiveBossCreatureMoves,
-  V2_BOSS_BY_ID,
   applyBossFightEvent,
+  getDuelSpeed,
+  getHeatModifiers,
+  getMiniBossPhysicsMod,
+  MINI_BOSS_BY_ID,
 } from '../bosses/bosses';
+import { createDuel, DUEL_STEP_SEC, duelResult, stepDuel, type DuelState } from '../bosses/duels';
 import { getFish, getLocation, V2_FISH_LIST, getBait, getLure } from '../content/registry';
-import { collectPhysicsMods, mergePhysicsMod } from '../core/modifiers';
+import { collectPhysicsMods, createDefaultPhysicsMod, mergePhysicsMod } from '../core/modifiers';
 import { unlockedMechanicsForTide } from '../fishing/unlocks';
 import {
   createWaitJigState,
@@ -125,6 +126,11 @@ function crew(s: V2SessionState, i: number, st: FishingStage, rng: () => number)
       mark(r, x.id);
       break;
     case 'deck_tomas':
+      if (st.kind === 'duel') {
+        // Never finishes the round for you.
+        st.duel = { ...st.duel, done: Math.min(st.duel.goal - 1, st.duel.done + Math.ceil(st.duel.goal / 4)) };
+        break;
+      }
       requireAction(st.kind === 'reeling');
       st.reel.progress = Math.min(99, st.reel.progress + 25);
       st.reel.drainFreezeRemaining = 2;
@@ -133,6 +139,12 @@ function crew(s: V2SessionState, i: number, st: FishingStage, rng: () => number)
       repair(r, 20);
       break;
     case 'deck_kora':
+      if (st.kind === 'duel') {
+        requireAction(st.duel.mistakes > 0);
+        st.duel = { ...st.duel, mistakes: st.duel.mistakes - 1 };
+        buff(r, 'spark_krill');
+        break;
+      }
       requireAction(st.kind === 'reeling');
       st.reel.pinRemaining = 2.5;
       buff(r, 'spark_krill');
@@ -174,6 +186,8 @@ function crew(s: V2SessionState, i: number, st: FishingStage, rng: () => number)
       if (st.kind === 'reeling') {
         st.reel.move.inkRemaining = 0;
         st.config.physicsMod.ghostFlickerAmp = 0;
+      } else if (st.kind === 'duel' && st.duel.bossId === 'murk') {
+        st.duel = { ...st.duel, vars: { ...st.duel.vars, lamp: st.duel.vars.lamp + 0.08 } };
       }
       break;
   }
@@ -181,20 +195,46 @@ function crew(s: V2SessionState, i: number, st: FishingStage, rng: () => number)
 function expire(r: V2RunState) {
   r.activeEffects = r.activeEffects.filter((x) => x.expires !== 'cast');
 }
-function applyFamineBailPenalty(r: V2RunState) {
-  if (r.bossFight && !r.bossFight.miniBossId && r.bossFight.bossId === 'famine') {
-    r.activeEffects.push({ id: 'famine_hunger', name: 'Famine Hunger', expires: 'blind', rules: [] });
-  }
+/** Tide Bosses are fought as duels. Mini-bosses stay on the normal reel. */
+export const duelBoss = (r: V2RunState) => (r.bossFight && !r.bossFight.miniBossId ? r.bossFight.bossId : null);
+
+type CastFish = NonNullable<ActiveCastTransaction['castFish']>;
+function rollCastFish(r: V2RunState, p: V2MetaProfile, species: CastFish['species'], isChampion: boolean, rng: () => number): CastFish {
+  const tank = tankBonuses(r, p),
+    roll = rng();
+  return {
+    species,
+    weightKg:
+      Math.round(
+        (species.baseWeightMinKg + (species.baseWeightMaxKg - species.baseWeightMinKg) * roll ** 1.8) *
+          (1 + tank.a.weightBonus) *
+          (active(r, 'lead_sinker') ? 1.6 : 1) *
+          100,
+      ) / 100,
+    edition: rollEdition(
+      rng,
+      passive(r, 'editionChance') + computeV2MetaCharmBonuses(p).editionChance + tank.edition_chance,
+    ),
+    percentile: Math.round(roll * 999) / 10,
+    aberrant: rng() < r.narrative.dreadTier * 0.08,
+    isChampion,
+  };
+}
+interface LandedCast {
+  sweetStreak: number;
+  perfectHook: boolean;
+  parryCount: number;
+  duel?: { label: string; factor: number };
 }
 function land(
   s: V2SessionState,
   p: V2MetaProfile,
-  st: Extract<FishingStage, { kind: 'reeling' }>,
+  tx: ActiveCastTransaction,
+  cast: LandedCast,
   events: V2Event[],
   rng: () => number,
 ) {
   const r = s.run,
-    { tx, reel } = st,
     fish = tx.castFish!,
     { species: f } = fish;
   const isChampion = Boolean(fish.isChampion);
@@ -210,11 +250,12 @@ function land(
       castTier: tx.tier,
       spotBonus: tx.spotBonus,
       headSweetSpot: tx.headSweetSpot,
-      perfectHook: active(r, 'perfect'),
-      sweetStreak: computeV2SweetStreak(reel),
+      perfectHook: cast.perfectHook,
+      sweetStreak: cast.sweetStreak,
     },
     waterMatchedBait: tx.waterMatchedBait,
-    parryCount: reel.parryCount,
+    parryCount: cast.parryCount,
+    duel: cast.duel,
     rng,
   });
   const { breakdown: b, hit, traits, edition } = result;
@@ -232,17 +273,6 @@ function land(
   if (hit) {
     r.bossFight = hit.nextFight;
     if (hit.taunt) events.push({ type: 'boss_taunt', text: hit.taunt });
-    const taxPaid = b.steps.reduce(
-      (sum, step) =>
-        sum + (step.sourceType === 'boss' && (step.moneyDelta ?? 0) < 0 ? Math.abs(step.moneyDelta!) : 0),
-      0,
-    );
-    if (taxPaid > 0) {
-      const prevTaunt = r.bossFight.lastTaunt;
-      const taxed = applyBossFightEvent(r.bossFight, 'tax_collected', { taxPaid, rng });
-      r.bossFight = hit.taunt ? { ...taxed, lastTaunt: prevTaunt } : taxed;
-      if (taxed.lastTaunt) events.push({ type: 'boss_taunt', text: taxed.lastTaunt });
-    }
   }
   const prev = p.v2Collection[f.id],
     count = (prev?.caughtCount ?? 0) + 1;
@@ -269,24 +299,7 @@ function land(
   };
   r.lures = b.updatedLures;
   if (fish.aberrant) dread(r, 3);
-  // Isolate mini-bosses from Tide 9-10 story-boss post-catch Dread escalation (e.g. last_light +4 Dread).
-  const effects = [...result.effects];
-  if (r.bossFight?.miniBossId && V2_BOSS_BY_ID[r.bossFight.bossId].isStoryFinal) {
-    for (const rule of V2_BOSS_BY_ID[r.bossFight.bossId].rules) {
-      if (rule.phase !== 'post_catch') continue;
-      for (const bossOp of rule.ops) {
-        if (bossOp.op !== 'dread_add') continue;
-        for (let i = effects.length - 1; i >= 0; i--) {
-          const eff = effects[i];
-          if (eff.op === 'dread_add' && eff.value === bossOp.value) {
-            effects.splice(i, 1);
-            break;
-          }
-        }
-      }
-    }
-  }
-  for (const op of effects) applyEffect(r, op, rng);
+  for (const op of result.effects) applyEffect(r, op, rng);
   expire(r);
   s.phase = { kind: 'fishing', stage: { kind: 'reveal', caught, breakdown: b } };
   events.push({ type: 'sfx', cue: 'catch' });
@@ -350,6 +363,52 @@ export function collect(r: V2RunState, p: V2MetaProfile, stage: Extract<FishingS
   const i = r.pondFish.findIndex((x) => x.speciesId === id);
   if (i >= 0) r.pondFish.splice(i, 1);
 }
+/** Everything the player carries that changes reel physics, for the fish on this cast. */
+function gearPhysics(r: V2RunState, p: V2MetaProfile, tx: ActiveCastTransaction, perfectHook: boolean, rng: () => number) {
+  const ctx = catchContext({
+    ...tx.castFish!,
+    run: r,
+    profile: p,
+    performance: {
+      castTier: tx.tier,
+      spotBonus: tx.spotBonus,
+      headSweetSpot: tx.headSweetSpot,
+      sweetStreak: 0,
+      perfectHook,
+    },
+    rng,
+  });
+  const scale = Math.max(0, 1 - passive(r, 'curseDampenPct') - tankBonuses(r, p).curse_dampen);
+  return collectPhysicsMods(
+    sources(r).flatMap((x) =>
+      x.type !== 'curse'
+        ? x.rules
+        : x.rules.map((rule) => ({
+            ...rule,
+            ops: rule.ops.map((op) => {
+              if (op.op !== 'physics_mod') return op;
+              const patch = Object.fromEntries(
+                Object.entries(op.patch).map(([key, v]) => {
+                  const neutral = key.endsWith('Mult') ? 1 : 0;
+                  return [key, neutral + (Number(v) - neutral) * scale];
+                }),
+              );
+              return { ...op, patch };
+            }),
+          })),
+    ),
+    ctx,
+  );
+}
+const sweetZoneBonus = (r: V2RunState, p: V2MetaProfile) =>
+  (ROD_BY_ID[r.rodId]?.sweetZoneBonus ?? 0) +
+  computeV2MetaCharmBonuses(p).sweetZoneBonus +
+  tankBonuses(r, p).a.sweetZoneBonus;
+/** Gear that widens the sweet zone or lengthens warnings makes duels more forgiving. */
+function duelEase(r: V2RunState, p: V2MetaProfile, tx: ActiveCastTransaction, rng: () => number) {
+  const mods = mergePhysicsMod(createDefaultPhysicsMod(), gearPhysics(r, p, tx, false, rng));
+  return sweetZoneBonus(r, p) + mods.sweetZoneAdd + mods.telegraphAddSec * 0.4;
+}
 export function fishing(
   s: V2SessionState,
   p: V2MetaProfile,
@@ -383,12 +442,15 @@ export function fishing(
     useBait(s, c.slotIdx, rng);
     return;
   }
-  if (c.type === 'fishing.start_cast') {
+  if (c.type === 'fishing.start_cast' || c.type === 'fishing.start_duel') {
+    const bossId = duelBoss(r),
+      at = c.type === 'fishing.start_cast' ? c : { bobberX: 0.5, bobberY: 0.5, spotBonus: false, headSweetSpot: false };
     requireAction(
       st.kind === 'idle' &&
+        (c.type === 'fishing.start_duel') === (bossId !== null) &&
         r.castsRemaining > 0 &&
         [1, 2, 3].includes(c.tier) &&
-        [c.bobberX, c.bobberY].every((x) => x >= 0 && x <= 1),
+        [at.bobberX, at.bobberY].every((x) => x >= 0 && x <= 1),
     );
     const free = active(r, 'deck_sable'),
       tier = free ? 3 : c.tier,
@@ -405,15 +467,35 @@ export function fishing(
       tier,
       costMoney: cost.money,
       costLineWear: cost.lineWear,
-      bobberX: c.bobberX,
-      bobberY: c.bobberY,
-      spotBonus: c.spotBonus,
-      headSweetSpot: c.headSweetSpot || active(r, 'deck_mira'),
+      bobberX: at.bobberX,
+      bobberY: at.bobberY,
+      spotBonus: at.spotBonus,
+      headSweetSpot: at.headSweetSpot || active(r, 'deck_mira'),
       targetedSpeciesId: target,
       waterMatchedBait: r.activeEffects.some((x) =>
         getLocation(r.chart.selectedLocationId).matchedBaits.includes(x.id as V2BaitId),
       ),
     };
+    if (bossId) {
+      const species = target && active(r, 'deck_mira') ? getFish(target) : speciesRoll(r, p, rng, 0.15 * (tier - 1), target);
+      tx.castFish = rollCastFish(r, p, species, false, rng);
+      r.castsRemaining--;
+      phase.stage = {
+        kind: 'duel',
+        tx,
+        duel: createDuel(
+          {
+            bossId,
+            phase: r.bossFight!.currentPhaseIndex,
+            speed: getDuelSpeed(r.tide, r.heat),
+            ease: duelEase(r, p, tx, rng),
+            wideLamp: active(r, 'deck_nix'),
+          },
+          rng,
+        ),
+      };
+      return;
+    }
     phase.stage = {
       kind: 'waiting',
       tx,
@@ -434,36 +516,17 @@ export function fishing(
     if (st.kind === 'waiting') {
       for (let ms = c.dtMs; ms > 0 && !isWaitBiteReady(st.jig); ms -= 250) st.jig = stepWaitJig(st.jig, ms);
       if (isWaitBiteReady(st.jig)) {
-        const bonus = getWaitJigBonuses(st.jig),
-          tank = tankBonuses(r, p);
+        const bonus = getWaitJigBonuses(st.jig);
         const id = tx.targetedSpeciesId;
         const f =
           id && active(r, 'deck_mira')
             ? getFish(id)
             : speciesRoll(r, p, rng, bonus.rarityLuckBonus + 0.15 * (tx.tier - 1), id);
-        const roll = rng(),
-          weightKg =
-            Math.round(
-              (f.baseWeightMinKg + (f.baseWeightMaxKg - f.baseWeightMinKg) * roll ** 1.8) *
-                (1 + tank.a.weightBonus) *
-                (active(r, 'lead_sinker') ? 1.6 : 1) *
-                100,
-            ) / 100;
         const isChampion =
           !!r.bossFight &&
           !r.bossFight.championSpawnedInPhase &&
           rng() < 0.03 * r.tide + getHeatModifiers(r.heat).championChanceBonus;
-        tx.castFish = {
-          species: f,
-          weightKg,
-          edition: rollEdition(
-            rng,
-            passive(r, 'editionChance') + computeV2MetaCharmBonuses(p).editionChance + tank.edition_chance,
-          ),
-          percentile: Math.round(roll * 999) / 10,
-          aberrant: rng() < r.narrative.dreadTier * 0.08,
-          isChampion,
-        };
+        tx.castFish = rollCastFish(r, p, f, isChampion, rng);
         mark(r, 'fatigue:' + bonus.initialFatigueBonus);
         phase.stage = { kind: 'bite', tx, biteTimerMs: 1200, jigStreak: st.jig.jigStreak };
         events.push({ type: 'sfx', cue: 'bite' });
@@ -487,77 +550,28 @@ export function fishing(
     r.castsRemaining--;
     if (perfect) mark(r, 'perfect');
     if (b && fish.isChampion) b.championSpawnedInPhase = true;
-    const ctx = catchContext({
-      ...fish,
-      run: r,
-      profile: p,
-      performance: {
-        castTier: tx.tier,
-        spotBonus: tx.spotBonus,
-        headSweetSpot: tx.headSweetSpot,
-        sweetStreak: 0,
-        perfectHook: perfect,
-      },
-      rng,
-    });
-    const scale = Math.max(0, 1 - passive(r, 'curseDampenPct') - tankBonuses(r, p).curse_dampen);
-    const mods = collectPhysicsMods(
-      sources(r).flatMap((x) => {
-        if (b?.miniBossId && x.type === 'boss' && x.id === b.bossId && V2_BOSS_BY_ID[b.bossId].isStoryFinal) {
-          return [];
-        }
-        return x.type !== 'curse'
-          ? x.rules
-          : x.rules.map((rule) => ({
-              ...rule,
-              ops: rule.ops.map((op) => {
-                if (op.op !== 'physics_mod') return op;
-                const patch = Object.fromEntries(
-                  Object.entries(op.patch).map(([key, v]) => {
-                    const neutral = key.endsWith('Mult') ? 1 : 0;
-                    return [key, neutral + (Number(v) - neutral) * scale];
-                  }),
-                );
-                return { ...op, patch };
-              }),
-            }));
-      }),
-      ctx,
-    );
+    const mods = gearPhysics(r, p, tx, perfect, rng);
     const physicsMod = mergePhysicsMod(
-      b ? getEffectiveBossPhysicsMod(b, r.heat, r.tide) : getHeatModifiers(r.heat).physicsPatch,
+      b?.miniBossId ? getMiniBossPhysicsMod(b, r.heat) : getHeatModifiers(r.heat).physicsPatch,
       mods,
     );
-    const hungerStacks = r.activeEffects.filter((x) => x.id === 'famine_hunger').length;
-    if (hungerStacks > 0) {
-      physicsMod.undertowDrainAdd += hungerStacks * 2;
-      r.activeEffects = r.activeEffects.filter((x) => x.id !== 'famine_hunger');
-    }
-    const activeBossRuleId = b && !b.miniBossId ? b.bossId : null;
-    const biolumPiercesMurk = activeBossRuleId === 'murk' && f.traits.includes('biolum');
-    if (active(r, 'deck_nix') || biolumPiercesMurk) physicsMod.ghostFlickerAmp = 0;
-    const rawMoves = b ? getEffectiveBossCreatureMoves(b, r.tide) : [];
-    const moves = biolumPiercesMurk ? rawMoves.filter((m) => m !== 'ink') : rawMoves;
+    if (active(r, 'deck_nix')) physicsMod.ghostFlickerAmp = 0;
+    const signatureMoves = b?.miniBossId ? MINI_BOSS_BY_ID[b.miniBossId].creatureMoves : [];
     const config: V2ReelConfig = {
       difficulty:
         f.reelDifficulty * getLocation(r.chart.selectedLocationId).difficultyMod + (fish.aberrant ? 1 : 0),
       behavior: f.reelBehavior,
-      bossRuleId: activeBossRuleId,
-      sweetZoneBonus:
-        (ROD_BY_ID[r.rodId]?.sweetZoneBonus ?? 0) +
-        computeV2MetaCharmBonuses(p).sweetZoneBonus +
-        tankBonuses(r, p).a.sweetZoneBonus,
+      bossRuleId: null,
+      sweetZoneBonus: sweetZoneBonus(r, p),
       turboActive: active(r, 'turbo_reel'),
       tide: r.tide,
       dread: r.narrative.dread,
       lineDurability: r.line.durability,
       unlocks: unlockedMechanicsForTide(r.tide),
       initialFatigueBonus: Number(r.activeEffects.find((x) => x.id.startsWith('fatigue:'))?.id.slice(8) ?? 0),
-      creatureMoves: [...new Set([...f.creatureMoves, ...moves])],
-      current:
-        activeBossRuleId === 'abyssal_angler'
-          ? { vx: (rng() < 0.5 ? -1 : 1) * 0.16, vy: 0.09, riptideCycleSec: 4 }
-          : { vx: (rng() - 0.5) * 0.1, vy: (rng() - 0.5) * 0.08, riptideCycleSec: r.tide >= 9 ? 5 : null },
+      creatureMoves: [...new Set([...f.creatureMoves, ...signatureMoves])],
+      signatureMoves: [...signatureMoves],
+      current: { vx: (rng() - 0.5) * 0.1, vy: (rng() - 0.5) * 0.08, riptideCycleSec: r.tide >= 9 ? 5 : null },
       physicsMod,
       isChampion: fish.isChampion,
       championStages: [f.reelBehavior, 'surging'],
@@ -565,11 +579,30 @@ export function fishing(
     phase.stage = { kind: 'reeling', tx, config, reel: createV2ReelState(config, rng) };
     return;
   }
+  if (st.kind === 'duel' && c.type === 'fishing.tick_duel') {
+    requireAction(c.dtSec > 0 && c.dtSec <= 5);
+    const slams = st.duel.vars.slams ?? 0;
+    for (let left = c.dtSec; left > 1e-8 && st.duel.outcome === 'active'; left -= DUEL_STEP_SEC) {
+      const dt = Math.min(left, DUEL_STEP_SEC);
+      time(dt);
+      // A press or tap lasts for one step, however long the frame was.
+      const input = left === c.dtSec ? c.input : { ...c.input, press: false, tap: null };
+      st.duel = stepDuel(st.duel, dt, input, rng);
+    }
+    const toll = Math.min(r.money, (st.duel.vars.slams ?? 0) - slams);
+    if (toll > 0) {
+      r.money -= toll;
+      r.bossFight = applyBossFightEvent(r.bossFight!, 'tax_collected', { taxPaid: toll, rng });
+      events.push({ type: 'boss_taunt', text: r.bossFight.lastTaunt! });
+    }
+    if (st.duel.outcome !== 'active') finishDuel(st, st.duel);
+    return;
+  }
   if (c.type === 'fishing.bail_cast' && st.kind !== 'reeling') {
-    r.castsRemaining--;
+    // A duel already spent its cast when the round began.
+    if (st.kind !== 'duel') r.castsRemaining--;
     repair(r, -5);
     expire(r);
-    applyFamineBailPenalty(r);
     idle();
     return;
   }
@@ -606,27 +639,49 @@ export function fishing(
     }
   }
   if (st.reel.outcome === 'active') return;
-  if (
-    st.reel.outcome === 'snapped' &&
-    !active(r, 'insurance_used') &&
-    sources(r).some((x) => x.rules.some((rule) => rule.tags?.includes('snap_save')))
-  ) {
-    mark(r, 'insurance_used', true);
+  if (st.reel.outcome === 'snapped' && useInsurance()) {
     st.reel = { ...st.reel, outcome: 'active', progress: 24, drainFreezeRemaining: 1.5 };
     repair(r, 15);
     events.push({ type: 'whisper', tone: 'gold', text: 'Snap Insurance saved the line.' });
     return;
   }
-  const wear = Math.round(computeV2LineWear(st.reel, st.config) * passive(r, 'lineWearMult', 1));
-  const shield = Math.min(wear, r.line.temperedBuffer);
-  r.line.temperedBuffer -= shield;
-  repair(r, shield - wear);
-  if (r.bossFight) r.bossFight.durabilityLostThisFight += wear - shield + tx.costLineWear;
+  wearLine(computeV2LineWear(st.reel, st.config), tx);
   if (st.reel.outcome === 'caught') {
-    land(s, p, st, events, scoreRng);
+    land(
+      s,
+      p,
+      tx,
+      {
+        sweetStreak: computeV2SweetStreak(st.reel),
+        perfectHook: active(r, 'perfect'),
+        parryCount: st.reel.parryCount,
+      },
+      events,
+      scoreRng,
+    );
     return;
   }
-  if (st.reel.outcome === 'snapped') {
+  if (st.reel.outcome === 'snapped') snapLine();
+  expire(r);
+  idle();
+
+  function useInsurance() {
+    if (
+      active(r, 'insurance_used') ||
+      !sources(r).some((x) => x.rules.some((rule) => rule.tags?.includes('snap_save')))
+    )
+      return false;
+    mark(r, 'insurance_used', true);
+    return true;
+  }
+  function wearLine(amount: number, cast: ActiveCastTransaction) {
+    const wear = Math.round(amount * passive(r, 'lineWearMult', 1));
+    const shield = Math.min(wear, r.line.temperedBuffer);
+    r.line.temperedBuffer -= shield;
+    repair(r, shield - wear);
+    if (r.bossFight) r.bossFight.durabilityLostThisFight += wear - shield + cast.costLineWear;
+  }
+  function snapLine() {
     r.snapCount++;
     dread(r, 4);
     if (r.bossFight) {
@@ -635,7 +690,33 @@ export function fishing(
     }
     if (getPassiveGearEffects(r.equippedHatId, r.activeRelicRodId).snapEndsBlind) r.castsRemaining = 0;
   }
-  expire(r);
-  if (st.reel.outcome === 'bailed') applyFamineBailPenalty(r);
-  idle();
+  function finishDuel(stage: Extract<FishingStage, { kind: 'duel' }>, duel: DuelState) {
+    if (duel.outcome === 'lost' && duel.timeLeft > 0 && useInsurance()) {
+      stage.duel = { ...duel, outcome: 'active', mistakes: duel.maxMistakes - 1 };
+      repair(r, 15);
+      events.push({ type: 'whisper', tone: 'gold', text: 'Snap Insurance saved the round.' });
+      return;
+    }
+    const won = duel.outcome === 'won';
+    wearLine(won ? 2 + duel.mistakes * 2 : 12, stage.tx);
+    if (won) {
+      land(
+        s,
+        p,
+        stage.tx,
+        {
+          sweetStreak: Math.min(10, duel.bestStreak),
+          perfectHook: duel.mistakes === 0,
+          parryCount: 0,
+          duel: duelResult(duel.mistakes),
+        },
+        events,
+        scoreRng,
+      );
+      return;
+    }
+    snapLine();
+    expire(r);
+    idle();
+  }
 }

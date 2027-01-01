@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PondFishEntity, RodId } from '../../types/game';
 import type { ChampionId } from '../art/fishMatrices';
 import { renderPondV2, type PondV2Fish, type PondV2RenderState } from '../art/pondV2Renderer';
@@ -30,6 +30,11 @@ export interface PondCanvasV2Props {
   onPointerDepthY?: (y: number | null) => void;
   onReelPumpDown?: () => void;
   onReelPumpUp?: () => void;
+  /** Pointer position in the scene during a boss duel, or null when it leaves. */
+  onDuelAim?: (at: { x: number; y: number } | null) => void;
+  onDuelPress?: () => void;
+  /** Text laid over the scene. */
+  children?: ReactNode;
 }
 
 const SURFACE_RATIO = 0.25;
@@ -54,6 +59,9 @@ export function PondCanvasV2({
   onPointerDepthY,
   onReelPumpDown,
   onReelPumpUp,
+  onDuelAim,
+  onDuelPress,
+  children,
 }: PondCanvasV2Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -255,6 +263,8 @@ export function PondCanvasV2({
           bossRuleId: cur.bossFight?.bossId ?? null,
           bossMiniId: cur.bossFight?.miniBossId ?? null,
           bossBadgeColor,
+          duel: stage.kind === 'duel' ? stage.duel : null,
+          bossPortraitId: cur.bossFight ? V2_BOSS_BY_ID[cur.bossFight.bossId].portraitId : undefined,
           bossDecreeFamily: cur.bossFight?.currentDecreeFamily ?? null,
           hoverPos,
           hoverSnoutLock,
@@ -316,7 +326,20 @@ export function PondCanvasV2({
     return { x, y };
   };
 
+  /** Unlike a cast, a duel uses the whole scene. */
+  const aimDuel = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    onDuelAim?.({
+      x: clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
+      y: clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+    });
+  };
+
   const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (fishingStage.kind === 'duel') {
+      aimDuel(e);
+      return;
+    }
     const pos = toNormalized(e);
     hoverRef.current = pos;
 
@@ -339,6 +362,18 @@ export function PondCanvasV2({
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
+
+    if (fishingStage.kind === 'duel') {
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events
+      }
+      aimDuel(e);
+      onDuelPress?.();
+      return;
+    }
 
     // LMB click/hold on pond during reeling triggers Pump (and Hold-to-Pump when enabled)
     if (fishingStage.kind === 'reeling') {
@@ -407,12 +442,20 @@ export function PondCanvasV2({
     fishingStage.kind === 'waiting' ||
     fishingStage.kind === 'bite' ||
     fishingStage.kind === 'reeling';
+  const cursor =
+    fishingStage.kind === 'duel'
+      ? 'dueling'
+      : canCast && fishingStage.kind === 'idle'
+        ? 'castable'
+        : isClickablePond
+          ? 'interactive'
+          : '';
 
   return (
     <div ref={wrapRef} className="v2-pond-wrap" data-testid="v2-pond-canvas-wrap">
       <canvas
         ref={canvasRef}
-        className={`v2-pond-canvas ${canCast && fishingStage.kind === 'idle' ? 'castable' : isClickablePond ? 'interactive' : ''}`}
+        className={`v2-pond-canvas ${cursor}`}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onPointerDown={handlePointerDown}
@@ -420,6 +463,7 @@ export function PondCanvasV2({
         onPointerCancel={handlePointerCancel}
         onLostPointerCapture={handlePointerCancel}
       />
+      {children}
     </div>
   );
 }

@@ -317,7 +317,7 @@ export function V2App() {
         stateRef.current = result.state;
         setGameState(result.state);
 
-        if (command.type === 'fishing.start_cast') {
+        if (command.type === 'fishing.start_cast' || command.type === 'fishing.start_duel') {
           soundEngine.play('cast', 0.9);
         }
         if (
@@ -330,7 +330,7 @@ export function V2App() {
 
         // Throttle persistence: NEVER save on 60fps tick commands
         const isTick =
-          command.type === 'fishing.tick_wait' || command.type === 'fishing.tick_reel';
+          ['fishing.tick_wait', 'fishing.tick_reel', 'fishing.tick_duel'].includes(command.type);
         if (!isTick) {
           hasUserActionRef.current = true;
           persistState(result.state);
@@ -656,8 +656,9 @@ export function V2App() {
         case 'deck_sable':
           return st.kind === 'idle';
         case 'deck_tomas':
+          return st.kind === 'reeling' || st.kind === 'duel';
         case 'deck_kora':
-          return st.kind === 'reeling';
+          return st.kind === 'reeling' || (st.kind === 'duel' && st.duel.mistakes > 0);
         case 'deck_gideon':
           return st.kind !== 'reveal' && run.chumRemaining > 0;
         case 'deck_hexe':
@@ -770,6 +771,12 @@ export function V2App() {
                       headSweetSpot,
                       targetedSpeciesId,
                     })
+                  }
+                  onStartDuel={(tier, targetedSpeciesId) =>
+                    dispatchCommand({ type: 'fishing.start_duel', tier, targetedSpeciesId })
+                  }
+                  onTickDuel={(dtSec, input) =>
+                    dispatchCommand({ type: 'fishing.tick_duel', dtSec, input })
                   }
                   onJigTap={() => dispatchCommand({ type: 'fishing.jig_tap' })}
                   onHookBite={() => dispatchCommand({ type: 'fishing.hook_bite' })}

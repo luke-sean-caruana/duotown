@@ -6,9 +6,8 @@ import {
   getActiveBossPhaseSpec,
   MINI_BOSS_BY_ID,
   V2_BOSS_BY_ID,
-  type MiniBossDef,
-  type V2BossDef,
 } from '../bosses/bosses';
+import { DUEL_DIRS, type DuelDir, type DuelInput } from '../bosses/duels';
 import { V2_FAMILY_LABELS, V2_TRAIT_LABELS } from '../content/registry';
 import { getV2CastTierCost } from '../engine/index';
 import { getWaitJigBonuses } from '../fishing/jigging';
@@ -16,6 +15,7 @@ import { HOLD_PUMP_COOLDOWN, toV2ReelLiveState } from '../fishing/reelPhysics';
 import { actForTide } from '../narrative/campaign';
 import type { TackleSkillId, V2FishId } from '../types/ids';
 import type { FishingStage as FishingStageState, V2RunState } from '../types/state';
+import { BossDuelPanel, DUEL_STAKES, DuelOverlay, DuelRules } from './BossDuelPanel';
 import { getBossArchetypeLabel, toNauticalCopy } from './nauticalCopy';
 import { PondCanvasV2 } from './PondCanvasV2';
 import { ReelBarV2 } from './ReelBarV2';
@@ -40,6 +40,8 @@ export interface FishingStageProps {
     headSweetSpot: boolean,
     targetedSpeciesId?: V2FishId,
   ) => void;
+  onStartDuel: (tier: CastTier, targetedSpeciesId?: V2FishId) => void;
+  onTickDuel: (dtSec: number, input: DuelInput) => void;
   onJigTap: () => void;
   onHookBite: () => void;
   onTickWait: (dtMs: number) => void;
@@ -77,6 +79,8 @@ export function FishingStage({
   onToggleHoldToPump,
   onUseChum,
   onStartCast,
+  onStartDuel,
+  onTickDuel,
   onJigTap,
   onHookBite,
   onTickWait,
@@ -108,6 +112,11 @@ export function FishingStage({
   const parryQueuedRef = useRef(false);
   const skillQueuedRef = useRef<TackleSkillId | null>(null);
 
+  // Boss duels share the held-key sets above and add a pointer aim and one-shot presses.
+  const duelAimRef = useRef<{ x: number; y: number } | null>(null);
+  const duelPressRef = useRef(false);
+  const duelTapsRef = useRef<DuelDir[]>([]);
+
   // Transition trackers for reel audio cues
   const prevReelAudioRef = useRef({
     parrySeq: 0,
@@ -120,6 +129,8 @@ export function FishingStage({
   const callbacksRef = useRef({
     onUseChum,
     onStartCast,
+    onStartDuel,
+    onTickDuel,
     onJigTap,
     onHookBite,
     onTickWait,
@@ -131,6 +142,8 @@ export function FishingStage({
   callbacksRef.current = {
     onUseChum,
     onStartCast,
+    onStartDuel,
+    onTickDuel,
     onJigTap,
     onHookBite,
     onTickWait,
@@ -153,6 +166,7 @@ export function FishingStage({
   const visibleStepsRef = useRef(visibleSteps);
   visibleStepsRef.current = visibleSteps;
 
+  const isTideBoss = Boolean(run.bossFight && !run.bossFight.miniBossId);
   const act = actForTide(run.tide);
   const canCast = stage.kind === 'idle' && run.castsRemaining > 0 && !modalOpen;
 
@@ -172,6 +186,8 @@ export function FishingStage({
     holdPumpAccumRef.current = 0;
     parryQueuedRef.current = false;
     skillQueuedRef.current = null;
+    duelPressRef.current = false;
+    duelTapsRef.current = [];
   }, []);
 
   const clearPointerHolds = useCallback(() => {
@@ -205,6 +221,10 @@ export function FishingStage({
     if (!canCast) return;
     const tier: CastTier = getTierAffordable(castTier) ? castTier : 1;
     const targetFish = run.pondFish[0];
+    if (isTideBoss) {
+      callbacksRef.current.onStartDuel(tier, targetFish?.speciesId);
+      return;
+    }
     const bobberX = targetFish
       ? Math.max(0.15, Math.min(0.85, targetFish.x + targetFish.dir * 0.04))
       : 0.5;
@@ -217,7 +237,7 @@ export function FishingStage({
       false,
       targetFish?.speciesId,
     );
-  }, [canCast, castTier, getTierAffordable, run.pondFish]);
+  }, [canCast, castTier, getTierAffordable, isTideBoss, run.pondFish]);
   const handleQuickCastRef = useRef(handleQuickCast);
   handleQuickCastRef.current = handleQuickCast;
 
@@ -246,8 +266,9 @@ export function FishingStage({
 
   // Reset held reel keys when leaving reeling stage or when a modal opens
   useEffect(() => {
-    if (stage.kind !== 'reeling' || modalOpen) {
+    if ((stage.kind !== 'reeling' && stage.kind !== 'duel') || modalOpen) {
       clearHeldInputs();
+      duelAimRef.current = null;
       if (stage.kind !== 'reeling') {
         callbacksRef.current.onTensionChange?.(0);
       }
@@ -287,6 +308,26 @@ export function FishingStage({
       snagged: isSnagged,
     };
   }, [stage]);
+
+  // Duel sounds: a note per choir bell, and a cue for each hit, mistake and warning
+  const duel = stage.kind === 'duel' ? stage.duel : null;
+  const duelHits = duel?.hitSeq ?? 0;
+  const duelHurts = duel?.hurtSeq ?? 0;
+  const choirLit = duel?.bossId === 'leviathan' ? duel.vars.lit : -1;
+  const sunWarning = duel?.bossId === 'abyssal_angler' && duel.vars.mode === 1;
+  const isChoir = duel?.bossId === 'leviathan';
+  useEffect(() => {
+    if (duelHits > 0 && !isChoir) soundEngine.play('parry', 0.6);
+  }, [duelHits, isChoir]);
+  useEffect(() => {
+    if (duelHurts > 0) soundEngine.play('snag', 1);
+  }, [duelHurts]);
+  useEffect(() => {
+    if (choirLit >= 0) soundEngine.play(`bell${choirLit as 0 | 1 | 2 | 3}`, 0.9);
+  }, [choirLit]);
+  useEffect(() => {
+    if (sunWarning) soundEngine.play('shock', 0.7);
+  }, [sunWarning]);
 
   // Clear stuck inputs on window blur, tab hide, or global pointerup/pointercancel
   useEffect(() => {
@@ -374,6 +415,36 @@ export function FishingStage({
         return;
       }
 
+      if (curStage.kind === 'duel') {
+        const dir: DuelDir | null = matchesHotkey(e.code, hk.pullLeft)
+          ? 'left'
+          : matchesHotkey(e.code, hk.pullRight)
+            ? 'right'
+            : e.code === 'KeyW' || e.code === 'ArrowUp'
+              ? 'up'
+              : e.code === 'KeyS' || e.code === 'ArrowDown'
+                ? 'down'
+                : null;
+        if (dir) {
+          e.preventDefault();
+          // Keys take over from the pointer until it moves again.
+          duelAimRef.current = null;
+          [heldPullLeftKeysRef, heldPullRightKeysRef, heldDepthUpKeysRef, heldDepthDownKeysRef][
+            DUEL_DIRS.indexOf(dir)
+          ].current.add(e.code);
+          // Keep only the latest taps, so mashing never leaves a backlog.
+          if (!e.repeat) duelTapsRef.current = [...duelTapsRef.current, dir].slice(-3);
+        } else if (matchesHotkey(e.code, hk.castHook) || matchesHotkey(e.code, hk.reelPump)) {
+          e.preventDefault();
+          if (!e.repeat) {
+            duelPressRef.current = true;
+            heldPumpKeysRef.current.add(e.code);
+            keyPumpHeldRef.current = true;
+          }
+        }
+        return;
+      }
+
       if (curStage.kind === 'reeling') {
         // Check rebound hotkeys FIRST so custom bindings always win over hardcoded W/S/Shift/F/Q/E/R defaults
         if (matchesHotkey(e.code, hk.pullLeft)) {
@@ -438,9 +509,9 @@ export function FishingStage({
     };
   }, []);
 
-  // Fixed-bound simulation RAF loop for waiting, bite, and reeling (depends ONLY on [stage.kind])
+  // Fixed-bound simulation RAF loop for waiting, bite, reeling, and duels (depends ONLY on [stage.kind])
   useEffect(() => {
-    if (stage.kind !== 'waiting' && stage.kind !== 'bite' && stage.kind !== 'reeling') {
+    if (!['waiting', 'bite', 'reeling', 'duel'].includes(stage.kind)) {
       return;
     }
 
@@ -456,6 +527,20 @@ export function FishingStage({
         const cbs = callbacksRef.current;
         if (cur.kind === 'waiting' || cur.kind === 'bite') {
           cbs.onTickWait(dtMs);
+        } else if (cur.kind === 'duel') {
+          const axis = (neg: Set<string>, pos: Set<string>) =>
+            (Number(pos.size > 0) - Number(neg.size > 0)) as -1 | 0 | 1;
+          const press = duelPressRef.current;
+          duelPressRef.current = false;
+          cbs.onTickDuel(dtMs / 1000, {
+            aimX: duelAimRef.current?.x ?? null,
+            aimY: duelAimRef.current?.y ?? null,
+            steerX: axis(heldPullLeftKeysRef.current, heldPullRightKeysRef.current),
+            steerY: axis(heldDepthUpKeysRef.current, heldDepthDownKeysRef.current),
+            hold: keyPumpHeldRef.current || pointerPumpHeldRef.current,
+            press,
+            tap: duelTapsRef.current.shift() ?? null,
+          });
         } else if (cur.kind === 'reeling') {
           const dtSec = dtMs / 1000;
           const leftHeld = heldPullLeftKeysRef.current.size > 0;
@@ -547,40 +632,15 @@ export function FishingStage({
 
   // Boss / Mini-Boss bar metadata
   const bossFight = run.bossFight;
-  const bossDef = bossFight
-    ? (V2_BOSS_BY_ID[bossFight.bossId] as V2BossDef & {
-        archetype?: string;
-        mechanicTitle?: string;
-        mechanicSummary?: string;
-      })
-    : null;
-  const miniDef = bossFight?.miniBossId
-    ? (MINI_BOSS_BY_ID[bossFight.miniBossId] as MiniBossDef & {
-        portraitId?: string;
-        mechanicTitle?: string;
-        mechanicSummary?: string;
-      })
-    : null;
+  const bossDef = bossFight ? V2_BOSS_BY_ID[bossFight.bossId] : null;
+  const miniDef = bossFight?.miniBossId ? MINI_BOSS_BY_ID[bossFight.miniBossId] : null;
   const bossPhase = bossFight ? getActiveBossPhaseSpec(bossFight) : null;
-  const miniPortraitId = miniDef ? (miniDef.portraitId ?? miniDef.id) : null;
-  const maxArmorForPhase = bossFight
-    ? Math.max(
-        bossFight.armorPlatesRemaining,
-        miniDef ? miniDef.armorPlates : (bossPhase?.armorPlates ?? 1),
-      )
-    : 0;
-
+  const maxArmorForPhase =
+    bossFight && miniDef ? Math.max(bossFight.armorPlatesRemaining, miniDef.armorPlates) : 0;
   const bossArchetypeLabel = bossFight
     ? getBossArchetypeLabel(bossFight.bossId, bossFight.miniBossId, bossDef?.archetype)
     : null;
-  const bossMechanicTitle = miniDef
-    ? (miniDef.mechanicTitle ?? miniDef.title)
-    : (bossDef?.mechanicTitle ?? bossPhase?.name ?? '');
-  const bossMechanicSummary = toNauticalCopy(
-    miniDef
-      ? (miniDef.mechanicSummary ?? miniDef.shortDesc)
-      : (bossDef?.mechanicSummary ?? bossDef?.shortDesc ?? ''),
-  );
+  const resolveLeft = bossFight ? Math.max(0, bossFight.maxResolve - run.roundScore) : 0;
 
   // Reactive Boss Resolve gold flash + Armor Plate shatter animations
   const prevBossFxRef = useRef({
@@ -696,7 +756,7 @@ export function FishingStage({
         <header className="v2-panel v2-boss-bar" data-testid="v2-boss-bar">
           <div className="v2-boss-id">
             <V2Sprite
-              id={miniPortraitId ?? bossDef.portraitId}
+              id={miniDef ? miniDef.id : bossDef.portraitId}
               size={52}
               alt={miniDef ? miniDef.name : bossDef.name}
             />
@@ -724,56 +784,57 @@ export function FishingStage({
                 {miniDef
                   ? `Phase ${Math.min(2, bossFight.currentPhaseIndex + 1)}/2`
                   : `Phase ${bossPhase.phaseIndex}/${bossDef.phases.length}`}{' '}
-                <strong className="v2-teal">{bossMechanicTitle}</strong>
+                <strong className="v2-teal">{bossPhase.name}</strong>
               </div>
-              {bossMechanicSummary && (
-                <div className="v2-boss-mechanic" title={bossMechanicSummary}>
-                  {bossMechanicSummary}
-                </div>
-              )}
+              <div className="v2-boss-mechanic" title={toNauticalCopy(bossPhase.desc)}>
+                {toNauticalCopy(bossPhase.desc)}
+              </div>
             </div>
           </div>
 
           <div className="v2-boss-resolve">
             <div className="v2-boss-resolve-head">
-              <span
-                className="v2-teal"
-                title={miniDef ? miniDef.weakPoint.desc : bossDef.weakPoint.desc}
-              >
-                Weak Point: {miniDef ? miniDef.weakPoint.desc : bossPhase.weakPointDesc}
-              </span>
-              {bossFight.currentDecreeFamily && (
+              {miniDef ? (
+                <span className="v2-teal" title={miniDef.weakPoint.desc}>
+                  Weak Point: {miniDef.weakPoint.desc}
+                </span>
+              ) : (
+                <span className="v2-teal">{resolveLeft.toLocaleString()} Resolve left</span>
+              )}
+              {miniDef && bossFight.currentDecreeFamily && (
                 <span className="v2-tag v2-tag-evolved">
                   Decree: {V2_FAMILY_LABELS[bossFight.currentDecreeFamily]}
                 </span>
               )}
-              <div
-                className="v2-armor-row"
-                title={`${bossFight.armorPlatesRemaining} Armor Plates remaining`}
-              >
-                {Array.from({ length: maxArmorForPhase }, (_, idx) => {
-                  const isBroken = idx >= bossFight.armorPlatesRemaining;
-                  const isShattering = bossFx.shatteringPlates.includes(idx);
-                  return (
-                    <span
-                      key={idx}
-                      className={`v2-armor-plate ${isBroken ? 'broken' : ''} ${
-                        isShattering ? 'v2-plate-shatter' : ''
-                      }`.trim()}
-                    />
-                  );
-                })}
-              </div>
+              {miniDef && (
+                <div
+                  className="v2-armor-row"
+                  title={`${bossFight.armorPlatesRemaining} Armor Plates remaining`}
+                >
+                  {Array.from({ length: maxArmorForPhase }, (_, idx) => {
+                    const isBroken = idx >= bossFight.armorPlatesRemaining;
+                    const isShattering = bossFx.shatteringPlates.includes(idx);
+                    return (
+                      <span
+                        key={idx}
+                        className={`v2-armor-plate ${isBroken ? 'broken' : ''} ${
+                          isShattering ? 'v2-plate-shatter' : ''
+                        }`.trim()}
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div
               className="v2-resolve-track"
-              title={`Resolve ${Math.max(0, bossFight.maxResolve - run.roundScore).toLocaleString()} remaining`}
+              title={`Resolve ${resolveLeft.toLocaleString()} remaining`}
             >
               <div
                 className={`v2-resolve-fill ${resolveFlashClass}`}
                 style={{
-                  width: `${Math.max(0, Math.min(100, ((bossFight.maxResolve - run.roundScore) / Math.max(1, bossFight.maxResolve)) * 100))}%`,
+                  width: `${Math.min(100, (resolveLeft / Math.max(1, bossFight.maxResolve)) * 100)}%`,
                 }}
               />
               {bossFight.breakbarThresholds.map((cap, idx) => {
@@ -817,6 +878,10 @@ export function FishingStage({
         canCast={canCast}
         onClickCast={(x, y, spotBonus, headSweetSpot, targetedSpeciesId) => {
           const tier: CastTier = getTierAffordable(castTier) ? castTier : 1;
+          if (isTideBoss) {
+            onStartDuel(tier, targetedSpeciesId);
+            return;
+          }
           onStartCast(tier, x, y, spotBonus, headSweetSpot, targetedSpeciesId);
         }}
         onClickJig={onJigTap}
@@ -834,7 +899,16 @@ export function FishingStage({
             holdPumpAccumRef.current = 0;
           }
         }}
-      />
+        onDuelAim={(at) => {
+          duelAimRef.current = at;
+        }}
+        onDuelPress={() => {
+          duelPressRef.current = true;
+          pointerPumpHeldRef.current = true;
+        }}
+      >
+        {duel && <DuelOverlay duel={duel} />}
+      </PondCanvasV2>
 
       {/* Bottom Control / ReelBar Frame */}
       {stage.kind === 'reeling' && reelLive ? (
@@ -871,6 +945,8 @@ export function FishingStage({
           }}
           onBail={onBailCast}
         />
+      ) : duel && bossDef ? (
+        <BossDuelPanel duel={duel} boss={bossDef} hotkeys={hotkeys} onConcede={onBailCast} />
       ) : stage.kind === 'waiting' ? (
         <div className="v2-panel v2-reelbar-frame" data-testid="v2-wait-jig-panel">
           {(() => {
@@ -1003,9 +1079,16 @@ export function FishingStage({
         </div>
       ) : (
         <div className="v2-panel v2-reelbar-frame" data-testid="v2-idle-controls">
-          <div className="v2-ux-guide" data-testid="v2-ux-guide">
-            Click anywhere on the water to cast (aim at a fish snout for +20), or press [{castKeyLabel}]
-          </div>
+          {isTideBoss && bossDef ? (
+            <>
+              <DuelRules boss={bossDef} hotkeys={hotkeys} />
+              <div className="v2-ux-guide v2-duel-stakes" data-testid="v2-ux-guide">{DUEL_STAKES}</div>
+            </>
+          ) : (
+            <div className="v2-ux-guide" data-testid="v2-ux-guide">
+              Click anywhere on the water to cast (aim at a fish snout for +20), or press [{castKeyLabel}]
+            </div>
+          )}
           <div className="v2-idle-controls">
             <div className="v2-tier-group" role="group" aria-label="Cast tier">
               {CAST_TIERS.map((tier) => {
@@ -1029,7 +1112,7 @@ export function FishingStage({
                         ? 'Standard cast with zero extra cost'
                         : tier === 2
                           ? 'Power cast: +2 Surge and +10% Rare+ luck'
-                          : 'Trophy cast: +2 Surge, ×1.4 Surge finisher, +30% Rare+ luck'
+                          : 'Trophy cast: +2 Surge, ×1.25 Surge finisher, +30% Rare+ luck'
                     }
                   >
                     <span className="v2-display" style={{ fontSize: '0.98rem' }}>
@@ -1062,7 +1145,7 @@ export function FishingStage({
                 onClick={handleQuickCast}
                 data-testid="btn-cast-line"
               >
-                Cast Line [{formatKeyCode(hotkeys.castHook.primary)}]
+                {isTideBoss ? 'Start Round' : 'Cast Line'} [{formatKeyCode(hotkeys.castHook.primary)}]
               </button>
             </div>
           </div>

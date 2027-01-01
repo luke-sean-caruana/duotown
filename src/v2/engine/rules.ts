@@ -1,5 +1,5 @@
 import { getLure, getTackleMod, getCrew, getRelic, getAmendment, getCurse } from '../content/registry';
-import { MINI_BOSS_BY_ID, V2_BOSS_BY_ID } from '../bosses/bosses';
+import { MINI_BOSS_BY_ID } from '../bosses/bosses';
 import type { ModifierRule, PassiveKey, V2RunState } from '../types/state';
 export interface Source {
   id: string;
@@ -32,12 +32,7 @@ export function sources(r: V2RunState): Source[] {
     ...r.relics.map((id) => ({ ...getRelic(id), type: 'relic' as const })),
     ...r.narrative.amendments.map(getAmendment),
     ...r.curses.map((id) => ({ ...getCurse(id), type: 'curse' as const })),
-    ...(fight
-      ? [
-          { ...V2_BOSS_BY_ID[fight.bossId], type: 'boss' as const },
-          ...(fight.miniBossId ? [{ ...MINI_BOSS_BY_ID[fight.miniBossId], type: 'boss' as const }] : []),
-        ]
-      : []),
+    ...(fight?.miniBossId ? [{ ...MINI_BOSS_BY_ID[fight.miniBossId], type: 'boss' as const }] : []),
   ];
 }
 export function passive(r: V2RunState, key: PassiveKey, base = 0) {

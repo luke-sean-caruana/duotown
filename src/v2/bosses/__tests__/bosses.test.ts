@@ -18,7 +18,7 @@ import {
   validateV2State,
 } from '../../engine';
 import { buff, spawnPond } from '../../engine/fishing';
-import { passive } from '../../engine/rules';
+import { passive, sources } from '../../engine/rules';
 import { makeLocalRng } from '../../core/rng';
 import {
   PARRY_WHIFF_LOCKOUT,
@@ -46,11 +46,11 @@ import {
   getActiveBossPhaseSpec,
   getAvailableBossesForTide,
   getBossTaunt,
-  getEffectiveBossCreatureMoves,
-  getEffectiveBossPhysicsMod,
-  getEndlessBossScaling,
+  getDuelSpeed,
+  getEndlessBossTier,
   getHeatModifiers,
   getMiniBossPhaseSpecs,
+  getMiniBossPhysicsMod,
   scaleTargetScoreByHeat,
 } from '../bosses';
 
@@ -93,7 +93,7 @@ describe('V2 boss and mini-boss catalogs', () => {
       expect(boss.id).toBe(id);
       expect(['rival', 'beast']).toContain(boss.archetype);
       expect(boss.mechanicTitle).toBeTruthy();
-      expect(boss.mechanicSummary).toBeTruthy();
+      for (const text of Object.values(boss.duel)) expect(text).toBeTruthy();
       expect(boss.shortDesc).not.toMatch(/\b(mult|blind)\b/i);
       expect(boss.phases.length).toBeGreaterThanOrEqual(3);
       expect(boss.phases[0].thresholdRatio).toBe(1.0);
@@ -101,7 +101,6 @@ describe('V2 boss and mini-boss catalogs', () => {
         expect(phase.name).not.toMatch(/\b(mult|blind)\b/i);
         expect(phase.desc).not.toMatch(/\b(mult|blind)\b/i);
       }
-      expect(boss.weakPoint.desc).toBeTruthy();
       expect(boss.taunts.intro.length).toBeGreaterThan(0);
       expect(boss.taunts.victory.length).toBeGreaterThan(0);
       expect(boss.taunts.defeat.length).toBeGreaterThan(0);
@@ -197,15 +196,16 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
   it('mitigates non-weakpoint hits via Armor Plates and breaks plates + bypasses armor on Weak Point hits', () => {
     const fight = createBossFightState({
       bossId: 'ledger_audit',
+      miniBossId: 'mb_ledger_clerk',
       maxResolve: 1000,
       decreeFamily: 'pelagic',
       rng: MID,
     });
     expect(fight.armorPlatesRemaining).toBe(2);
     expect(fight.currentDecreeFamily).toBe('pelagic');
-    expect(fight.breakbarThresholds).toEqual([280, 580, 820]);
+    expect(fight.breakbarThresholds).toEqual([500]);
 
-    // Non-weakpoint catch gets mitigated by 2 * 16% = 32%
+    // Non-weakpoint catch gets mitigated by 2 * 15% = 30%
     const normalHit = evaluateBossCatchHit(fight, {
       currentScore: 0,
       rawPoints: 100,
@@ -219,13 +219,13 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
       rng: MID,
     });
     expect(normalHit.weakPointHit).toBe(false);
-    expect(normalHit.armorBlockedPct).toBeCloseTo(0.32);
-    expect(normalHit.cappedPoints).toBe(68);
+    expect(normalHit.armorBlockedPct).toBeCloseTo(0.3);
+    expect(normalHit.cappedPoints).toBe(70);
     expect(normalHit.nextFight.armorPlatesRemaining).toBe(2);
 
     // Weak point hit (matches Decree 'pelagic') bypasses armor and shatters 1 plate
     const weakHit = evaluateBossCatchHit(normalHit.nextFight, {
-      currentScore: 68,
+      currentScore: 70,
       rawPoints: 100,
       fish: {
         family: 'pelagic',
@@ -239,37 +239,41 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
     expect(weakHit.weakPointHit).toBe(true);
     expect(weakHit.brokeArmorPlate).toBe(true);
     expect(weakHit.armorBlockedPct).toBe(0);
-    expect(weakHit.cappedPoints).toBe(115); // 100 + 15% Contraband Decree surge bonus
+    expect(weakHit.cappedPoints).toBe(100); // full damage, no hidden bonus
     expect(weakHit.nextFight.armorPlatesRemaining).toBe(1);
     expect(weakHit.nextFight.weakPointTriggeredCount).toBe(1);
     expect(weakHit.tauntTrigger).toBe('weak_point');
   });
 
-  it('caps overflow at Breakbar, shifts phases, refreshes phase Armor, and rotates Vane decree', () => {
+  it('caps overflow at Breakbar, shifts phases, and never gives a Tide Boss armor', () => {
     let fight = createBossFightState({
       bossId: 'ledger_audit',
       maxResolve: 1000,
       decreeFamily: 'shoreline',
-      heat: 5, // +1 bonus armor plate
+      heat: 5,
       rng: MID,
     });
-    // Phase 1 has 2 base + 1 Heat 5 = 3 plates; breakbar 1 is at 280
-    expect(fight.armorPlatesRemaining).toBe(3);
+    expect(fight.armorPlatesRemaining).toBe(0);
+    expect(fight.currentDecreeFamily).toBeUndefined();
+    // Plates left over in an older save are ignored
+    fight.armorPlatesRemaining = 3;
 
     const overflowHit = evaluateBossCatchHit(fight, {
       currentScore: 100,
       rawPoints: 500,
       fish: {
-        family: 'shoreline', // matches decree -> 0% armor block
+        family: 'shoreline', // no family matters in a duel
         traits: [],
         rarity: 'rare',
         weightKg: 4,
         edition: 'standard',
       },
       heat: 5,
-      rng: () => 0.7, // rotates decree away from shoreline
+      rng: () => 0.7,
     });
 
+    expect(overflowHit.armorBlockedPct).toBe(0);
+    expect(overflowHit.weakPointHit).toBe(false);
     expect(overflowHit.hitBreakbar).toBe(true);
     expect(overflowHit.phaseChanged).toBe(true);
     expect(overflowHit.cappedPoints).toBe(180); // capped at 280 - 100
@@ -278,9 +282,8 @@ describe('multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts',
     fight = overflowHit.nextFight;
     expect(fight.currentPhaseIndex).toBe(1);
     expect(fight.activeBreakbarIndex).toBe(1);
-    expect(fight.armorPlatesRemaining).toBe(4); // Phase 2 (3 plates) + Heat 5 (+1)
+    expect(fight.armorPlatesRemaining).toBe(0);
     expect(getActiveBossPhaseSpec(fight).name).toBe('Margin Call');
-    expect(getEffectiveBossPhysicsMod(fight, 5).speedMult).toBeGreaterThan(1.2);
   });
 
   it('supports mini-boss encounters, Heat 8 extra breakbars, weak points, and dynamic taunt events', () => {
@@ -450,18 +453,19 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
     expect(fScore).toBeGreaterThanOrEqual(1000);
   });
 
-  it('defines rust_hook lineWearMult with mode: mult and stacks multiplicatively', () => {
-    const wearRule = V2_BOSS_BY_ID.rust_hook.rules.find((r) => r.id === 'boss_rust_hook_wear');
-    expect(wearRule).toBeDefined();
-    expect(wearRule!.ops).toEqual([{ op: 'passive_mod', key: 'lineWearMult', delta: 1.25, mode: 'mult' }]);
-
+  it('gives Tide Bosses no hidden passive rules', () => {
     const started = dispatchV2(createV2Game(), { type: 'run.start', seed: 12, rodId: 'bamboo' });
     const run = started.state.session!.run;
-    run.bossFight = createBossFightState({ bossId: 'rust_hook', maxResolve: 1000, rng: MID });
-    expect(passive(run, 'lineWearMult', 1)).toBeCloseTo(1.25, 5);
-    // Combined with a 0.75x line wear relic -> 0.75 * 1.25 = 0.9375 (not 0.75 + 0.25 = 1.0)
-    run.relics.push('rel_salted_hull');
-    expect(passive(run, 'lineWearMult', 1)).toBeCloseTo(0.9375, 5);
+    const before = sources(run).length;
+    const wear = passive(run, 'lineWearMult', 1);
+    for (const bossId of ALL_V2_BOSS_IDS) {
+      run.bossFight = createBossFightState({ bossId, maxResolve: 1000, rng: MID });
+      expect(sources(run)).toHaveLength(before);
+      expect(passive(run, 'lineWearMult', 1)).toBe(wear);
+    }
+    // A mini-boss adds its own rules and nothing from the rival it is paired with
+    run.bossFight = createBossFightState({ bossId: 'rust_hook', miniBossId: 'mb_gull_gang', maxResolve: 1000, rng: MID });
+    expect(sources(run)).toHaveLength(before + 1);
   });
 
   it('isolates mini-bosses from Tide 9-10 rival phase-2 physics and Dread escalation', () => {
@@ -487,8 +491,8 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
     expect(getActiveBossPhaseSpec(clerkP2).name).toBe('Ledger Clerk Surge');
     expect(getActiveBossPhaseSpec(clerkP2).name).not.toBe('Margin Call');
     // Uses its own crisp Act-2 escalation rather than Vane's Margin Call speed/drain/slip
-    expect(getEffectiveBossPhysicsMod(clerkP2, 0).speedMult).toBeCloseTo(1.06, 5);
-    expect(getEffectiveBossPhysicsMod(clerkP2, 0).wrongPumpSlipMult).toBeCloseTo(1.2, 5);
+    expect(getMiniBossPhysicsMod(clerkP2, 0).speedMult).toBeCloseTo(1.06, 5);
+    expect(getMiniBossPhysicsMod(clerkP2, 0).wrongPumpSlipMult).toBeCloseTo(1.2, 5);
 
     // Siren Trio (Act 3 mini-boss paired with last_light) must NOT inherit First Wick/Wax & Salt physics or +4 Dread/catch
     const siren = createBossFightState({
@@ -498,7 +502,7 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
       heat: 0,
       rng: MID,
     });
-    const sirenP1Mod = getEffectiveBossPhysicsMod(siren, 0);
+    const sirenP1Mod = getMiniBossPhysicsMod(siren, 0);
     expect(sirenP1Mod.undertowDrainAdd).toBe(0);
     expect(sirenP1Mod.speedMult).toBeCloseTo(1.15, 5);
 
@@ -509,7 +513,7 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
       heat: 0,
       rng: MID,
     }).nextFight;
-    const sirenP2Mod = getEffectiveBossPhysicsMod(sirenP2, 0);
+    const sirenP2Mod = getMiniBossPhysicsMod(sirenP2, 0);
     expect(getActiveBossPhaseSpec(sirenP2).name).toBe('Siren Trio Surge');
     expect(sirenP2Mod.ghostFlickerAmp).toBe(0);
     expect(sirenP2Mod.speedMult).toBeCloseTo(1.15 * 1.08, 5);
@@ -531,6 +535,7 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
     const bite = dispatchV2(cast, { type: 'fishing.tick_wait', dtMs: 4000 }).state;
     if (bite.session!.phase.kind === 'fishing' && bite.session!.phase.stage.kind === 'bite') {
       bite.session!.phase.stage.tx.castFish!.aberrant = false;
+      bite.session!.phase.stage.tx.castFish!.isChampion = false;
     }
     const reeling = dispatchV2(bite, { type: 'fishing.hook_bite' }).state;
     if (reeling.session!.phase.kind === 'fishing' && reeling.session!.phase.stage.kind === 'reeling') {
@@ -552,7 +557,7 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
     expect(caught.state.session!.run.narrative.dread).toBe(10);
   });
 
-  it('tracks Baron Tentacle toll (taxPaidThisBlind), grudgeActive taunts, Champions, rod stats, leviathan_swarm, holdToPump, and abyssal_angler reward', () => {
+  it('tracks grudgeActive taunts, Champions, rod stats, leviathan_swarm, holdToPump, and abyssal_angler reward', () => {
     // 1. Grudge taunt fires on subsequent catches after grudgeActive is set
     const grudged = applyBossFightEvent(
       createBossFightState({ bossId: 'snag', maxResolve: 1000, rng: MID }),
@@ -569,12 +574,17 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
     expect(afterGrudgeHit.tauntTrigger).toBe('player_ahead');
     expect(afterGrudgeHit.taunt).toBe(getBossTaunt('snag', 'player_ahead', MID));
 
-    // 2. Baron Tentacle toll tracking + Champion boost + holdToPump forwarding + rod sweetZoneBonus
+    // 2. Champion boost + holdToPump forwarding + rod sweetZoneBonus
     const g = dispatchV2(createV2Game(), { type: 'run.start', seed: 91, rodId: 'bamboo' }).state;
     const node = g.session!.run.chart.nodes[0];
     const entered = dispatchV2(g, { type: 'chart.enter_node', nodeId: node.id }).state;
     entered.session!.run.money = 10;
-    entered.session!.run.bossFight = createBossFightState({ bossId: 'kraken_tax', maxResolve: 5000, rng: MID });
+    entered.session!.run.bossFight = createBossFightState({
+      bossId: 'kraken_tax',
+      miniBossId: 'mb_tollbooth_crab',
+      maxResolve: 5000,
+      rng: MID,
+    });
     const cast = dispatchV2(entered, {
       type: 'fishing.start_cast',
       tier: 1,
@@ -631,12 +641,6 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
       pumpPressed: true,
     });
     expect(landed.ok).toBe(true);
-    expect(landed.state.session!.run.bossFight!.taxPaidThisBlind).toBe(1);
-    expect(
-      landed.events.some(
-        (e) => e.type === 'boss_taunt' && e.text === getBossTaunt('kraken_tax', 'tax_collected', MID),
-      ),
-    ).toBe(true);
     if (landed.state.session!.phase.kind === 'fishing' && landed.state.session!.phase.stage.kind === 'reveal') {
       const { caught, breakdown } = landed.state.session!.phase.stage;
       expect(caught.isChampion).toBe(true);
@@ -723,15 +727,15 @@ describe('High-Heat breakbars, phase alignment, mini-boss isolation, and fishing
   });
 });
 
-describe('boss fights run on the Audit 2 reel physics fixes', () => {
+describe('mini-boss fights run on the Audit 2 reel physics fixes', () => {
   const DT = 1 / 60;
-  const bossReelConfig = (bossId: V2BossRuleId, tide: number, miniBossId?: MiniBossId): V2ReelConfig => {
-    const fight = createBossFightState({ bossId, miniBossId, maxResolve: 1000, heat: 5, rng: MID });
-    const def = miniBossId ? MINI_BOSS_BY_ID[miniBossId] : V2_BOSS_BY_ID[bossId];
+  const bossReelConfig = (miniBossId: MiniBossId, tide: number): V2ReelConfig => {
+    const fight = createBossFightState({ bossId: 'snag', miniBossId, maxResolve: 1000, heat: 5, rng: MID });
+    const moves = MINI_BOSS_BY_ID[miniBossId].creatureMoves;
     return {
       difficulty: 6,
       behavior: 'darting',
-      bossRuleId: bossId,
+      bossRuleId: null,
       sweetZoneBonus: 0,
       turboActive: false,
       tide,
@@ -739,9 +743,10 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
       lineDurability: 80,
       unlocks: unlockedMechanicsForTide(tide),
       initialFatigueBonus: 0,
-      creatureMoves: [...def.creatureMoves],
+      creatureMoves: [...moves],
+      signatureMoves: [...moves],
       current: { vx: 0, vy: 0, riptideCycleSec: null },
-      physicsMod: getEffectiveBossPhysicsMod(fight, 5),
+      physicsMod: getMiniBossPhysicsMod(fight, 5),
     };
   };
   const bossState = (config: V2ReelConfig, overrides: Partial<V2ReelState> = {}): V2ReelState => ({
@@ -749,8 +754,8 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
     ...overrides,
   });
 
-  it('Brake cools the line and eases drain during a Tide 9 Vane fight', () => {
-    const config = bossReelConfig('ledger_audit', 9);
+  it('Brake cools the line and eases drain during a Tide 9 Ledger Clerk fight', () => {
+    const config = bossReelConfig('mb_ledger_clerk', 9);
     const s = bossState(config, { lineHeat: 0.8, progress: 60 });
     const braked = stepV2Reel(s, 0.1, { pull: -1, brakeHeld: true }, config, MID);
     const free = stepV2Reel(s, 0.1, { pull: -1 }, config, MID);
@@ -761,7 +766,7 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
   });
 
   it('keeps the 0.20s parry whiff short enough to parry a boss lunge after an early press', () => {
-    const config = bossReelConfig('ledger_audit', 9);
+    const config = bossReelConfig('mb_ledger_clerk', 9);
     let s = bossState(config, {
       lineHeat: 0,
       lunge: {
@@ -783,7 +788,7 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
   });
 
   it('never penalizes Hold-to-Pump on a wrong direction, even with boss slip multipliers', () => {
-    const config = bossReelConfig('heavy_swell', 6);
+    const config = bossReelConfig('mb_diver_dan', 6);
     const s = bossState(config, { progress: 45, lineHeat: 0.3, elapsed: 3 });
     const held = applyV2Pump(s, s.fishDir, config, { holdToPump: true });
     expect(held).toMatchObject({ pumped: false, reason: 'wrong_dir' });
@@ -793,7 +798,7 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
   });
 
   it('Sonar exposes Mirror Carp feints without forcing a real reversal', () => {
-    const config = bossReelConfig('leviathan', 8, 'mb_mirror_carp');
+    const config = bossReelConfig('mb_mirror_carp', 8);
     expect(config.creatureMoves).toContain('mimic');
     const feinting = bossState(config, { telegraphRemaining: 0.12, telegraphKind: 'feint' });
     expect(toV2ReelLiveState(feinting, -1, config).telegraphKind).toBe('real');
@@ -811,8 +816,8 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
     expect(s.feintReadCount).toBe(1);
   });
 
-  it('only opens the Steam Parry window in a Tide 10 Keeper fight on a hot lunge or overheat surge', () => {
-    const config = bossReelConfig('last_light', 10);
+  it('only opens the Steam Parry window in a Tide 10 Siren Trio fight on a hot lunge or overheat surge', () => {
+    const config = bossReelConfig('mb_siren_trio', 10);
     const hotDrag = bossState(config, { lineHeat: 0.8 });
     expect(isSteamParryReady(hotDrag, config)).toBe(false);
     expect(toV2ReelLiveState(hotDrag, -1, config).parryWindowOpen).toBe(false);
@@ -822,59 +827,20 @@ describe('boss fights run on the Audit 2 reel physics fixes', () => {
     ).toBe(true);
   });
 
-  it('wires distinct boss fight mechanics across snag, undertow, heavy_swell, rust_hook, famine, and last_light', () => {
-    // Barnacle Pete: armor shatter gives +15% resolve spike
-    const snagFight = createBossFightState({ bossId: 'snag', maxResolve: 1000, rng: MID });
-    const snagHit = evaluateBossCatchHit(snagFight, {
-      currentScore: 0,
-      rawPoints: 100,
-      fish: { family: 'shoreline', traits: [], rarity: 'common', weightKg: 2, edition: 'standard' },
-      rng: MID,
-    });
-    expect(snagHit.brokeArmorPlate).toBe(true);
-    expect(snagHit.cappedPoints).toBe(115);
-
-    // Riptide Rita: currentVx sweeps and reverses across 3.5s
-    const ritaConfig = bossReelConfig('undertow', 2);
-    let rita = createV2ReelState(ritaConfig, MID);
-    const startVx = rita.currentVx;
-    expect(startVx).toBeGreaterThan(0);
-    for (let i = 0; i < 35; i++) rita = stepV2Reel({ ...rita, progress: 60 }, 0.1, { pull: -1 }, ritaConfig, MID);
-    expect(rita.currentVx).toBeLessThan(0);
-
-    // Captain Swellbeard: Rogue Roller boosts speed right after reversal
-    const swellConfig = bossReelConfig('heavy_swell', 3);
-    const baseConfig = { ...swellConfig, bossRuleId: null };
-    const preFlip = bossState(swellConfig, { fishX: 0.5, fishDir: 1, telegraphRemaining: 0.01, switchTimer: 0 });
-    const swellPost = stepV2Reel(stepV2Reel(preFlip, 0.05, { pull: 0 }, swellConfig, MID), 0.1, { pull: 0 }, swellConfig, MID);
-    const basePost = stepV2Reel(stepV2Reel(preFlip, 0.05, { pull: 0 }, baseConfig, MID), 0.1, { pull: 0 }, baseConfig, MID);
-    expect(Math.abs(swellPost.fishX - 0.5)).toBeGreaterThan(Math.abs(basePost.fishX - 0.5));
-
-    // Tetanus Ned: +15% pump heat past 70% unless feathered with Brake
-    const nedConfig = bossReelConfig('rust_hook', 3);
-    const hotNed = bossState(nedConfig, { lineHeat: 0.75 });
-    expect(applyV2Pump(hotNed, -1, nedConfig).nextState.lineHeat).toBeCloseTo(0.75 + PUMP_HEAT * 1.15, 5);
-    expect(applyV2Pump(hotNed, -1, nedConfig, { brakeHeld: true }).nextState.lineHeat).toBeCloseTo(0.75 + PUMP_HEAT, 5);
-
-    // The Drowned Ledger: Three Ledger Seals cycle ink -> shock -> mimic -> all
-    const ll = createBossFightState({ bossId: 'last_light', maxResolve: 1000, rng: MID });
-    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 0 }, 10)).toEqual(['ink']);
-    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 1 }, 10)).toEqual(['shock']);
-    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 2 }, 10)).toEqual(['mimic']);
-    expect(getEffectiveBossCreatureMoves({ ...ll, currentPhaseIndex: 3 }, 10)).toEqual(['ink', 'shock', 'mimic']);
-
-    // Famine Jack: bailing a cast adds +2 hunger drain on next reel
-    const g = dispatchV2(createV2Game(), { type: 'run.start', seed: 44, rodId: 'bamboo' }).state;
-    const entered = dispatchV2(g, { type: 'chart.enter_node', nodeId: g.session!.run.chart.nodes[0].id }).state;
-    entered.session!.run.bossFight = createBossFightState({ bossId: 'famine', maxResolve: 1000, rng: MID });
-    const c1 = dispatchV2(entered, { type: 'fishing.start_cast', tier: 1, bobberX: 0.5, bobberY: 0.5, spotBonus: false, headSweetSpot: false }).state;
-    const bailed = dispatchV2(c1, { type: 'fishing.bail_cast' }).state;
-    const c2 = dispatchV2(bailed, { type: 'fishing.start_cast', tier: 1, bobberX: 0.5, bobberY: 0.5, spotBonus: false, headSweetSpot: false }).state;
-    const bite2 = dispatchV2(c2, { type: 'fishing.tick_wait', dtMs: 4000 }).state;
-    const reel2 = dispatchV2(bite2, { type: 'fishing.hook_bite' }).state;
-    if (reel2.session!.phase.kind === 'fishing' && reel2.session!.phase.stage.kind === 'reeling') {
-      expect(reel2.session!.phase.stage.config.physicsMod.undertowDrainAdd).toBeGreaterThanOrEqual(2);
-    }
+  it('uses the advertised special moves before their normal unlock Tide', () => {
+    const config = bossReelConfig('mb_puddlemoss_eel', 1);
+    expect(config.unlocks.shockMove).toBe(false);
+    const shocks = (c: V2ReelConfig) => {
+      const rng = makeLocalRng(7);
+      let s = createV2ReelState(c, rng);
+      for (let i = 0; i < 60 * 40; i++) {
+        s = stepV2Reel({ ...s, progress: 50, outcome: 'active' }, DT, { pull: -1 }, c, rng);
+        if (s.move.activeKind === 'shock') return true;
+      }
+      return false;
+    };
+    expect(shocks(config)).toBe(true);
+    expect(shocks({ ...config, signatureMoves: [] })).toBe(false);
   });
 });
 
@@ -945,26 +911,14 @@ describe('Wave 2A: Elite vs Boss math, Endless Mode overhaul, and zero-dollar au
     const baseSnag = createBossFightState({ bossId: 'snag', maxResolve: 1000, tide: 5, rng: MID });
     const t15Snag = createBossFightState({ bossId: 'snag', maxResolve: 1000, tide: 15, rng: MID });
     const t25Snag = createBossFightState({ bossId: 'snag', maxResolve: 1000, tide: 25, rng: MID });
-    expect(t15Snag.armorPlatesRemaining).toBe(baseSnag.armorPlatesRemaining + 1);
-    expect(t25Snag.armorPlatesRemaining).toBe(baseSnag.armorPlatesRemaining + 2);
-    expect(getEffectiveBossPhysicsMod(t25Snag, 0, 25).speedMult).toBeGreaterThan(
-      getEffectiveBossPhysicsMod(baseSnag, 0, 5).speedMult,
-    );
-    expect(getEffectiveBossCreatureMoves(baseSnag, 5)).toEqual([]);
-    expect(getEffectiveBossCreatureMoves(t15Snag, 15)).toEqual(['ink']);
-    expect(getEffectiveBossCreatureMoves(t25Snag, 25)).toEqual(['ink', 'shock', 'mimic']);
-    expect(getEndlessBossScaling(30).tier).toBe(5);
-
-    // Phase shifts preserve Endless armor bonus
-    const shifted = evaluateBossCatchHit(t15Snag, {
-      currentScore: 0,
-      rawPoints: 600,
-      fish: { family: 'shoreline', traits: [], rarity: 'rare', weightKg: 4, edition: 'standard' },
-      tide: 15,
-      rng: MID,
-    });
-    expect(shifted.phaseChanged).toBe(true);
-    expect(shifted.nextFight.armorPlatesRemaining).toBe(V2_BOSS_BY_ID.snag.phases[1].armorPlates + 1);
+    for (const fight of [baseSnag, t15Snag, t25Snag]) expect(fight.armorPlatesRemaining).toBe(0);
+    // Endless Tide Bosses get faster instead
+    expect(getEndlessBossTier(10)).toBe(0);
+    expect(getEndlessBossTier(30)).toBe(5);
+    const speeds = [1, 5, 10, 11, 15, 20, 25, 30].map((t) => getDuelSpeed(t, 0));
+    expect([...speeds].sort((a, b) => a - b)).toEqual(speeds);
+    expect(new Set(speeds).size).toBe(speeds.length);
+    expect(getDuelSpeed(5, 5)).toBeCloseTo(getDuelSpeed(5, 0) * 1.08, 2);
 
     // Mini-bosses stay isolated from Endless boss scaling
     const baseMini = createBossFightState({
@@ -982,8 +936,7 @@ describe('Wave 2A: Elite vs Boss math, Endless Mode overhaul, and zero-dollar au
       rng: MID,
     });
     expect(endlessMini.armorPlatesRemaining).toBe(baseMini.armorPlatesRemaining);
-    expect(getEffectiveBossPhysicsMod(endlessMini, 0, 30)).toEqual(getEffectiveBossPhysicsMod(baseMini, 0, 2));
-    expect(getEffectiveBossCreatureMoves(endlessMini, 30)).toEqual(MINI_BOSS_BY_ID.mb_gull_gang.creatureMoves);
+    expect(getMiniBossPhysicsMod(endlessMini)).toEqual(getMiniBossPhysicsMod(baseMini));
   });
 
   it('rotates all 8 locations & 10 mini-bosses in Endless charts, scales cash & boss pearls, and lifts interest cap', () => {
@@ -1129,7 +1082,6 @@ describe('Wave 2A: Elite vs Boss math, Endless Mode overhaul, and zero-dollar au
     for (const n of endless2.session!.run.chart.nodes) n.state = n === t15Boss ? 'reachable' : 'cleared';
     const inT15Boss = dispatchV2(endless2, { type: 'chart.enter_node', nodeId: t15Boss.id }).state;
     expect(inT15Boss.session!.run.bossFight?.bossId).toBe('leviathan');
-    expect(inT15Boss.session!.run.bossFight?.armorPlatesRemaining).toBe(V2_BOSS_BY_ID.leviathan.phases[0].armorPlates + 1);
     // Milestone clear bonus at Endless Tide 15: -10 Dread & +2 Pearls
     const winT15 = structuredClone(inT15Boss);
     winT15.session!.run.narrative.dread = 35;
@@ -1138,12 +1090,8 @@ describe('Wave 2A: Elite vs Boss math, Endless Mode overhaul, and zero-dollar au
     const beforePearls = winT15.session!.run.pearls;
     const clearedT15 = dispatchV2(
       dispatchV2(winT15, {
-        type: 'fishing.start_cast',
+        type: 'fishing.start_duel',
         tier: 1,
-        bobberX: 0.5,
-        bobberY: 0.5,
-        spotBonus: false,
-        headSweetSpot: false,
       }).state,
       { type: 'fishing.bail_cast' },
     );
@@ -1183,14 +1131,7 @@ describe('Wave 2A: Elite vs Boss math, Endless Mode overhaul, and zero-dollar au
     const loseT15 = structuredClone(inT15Boss);
     loseT15.session!.run.castsRemaining = 1;
     loseT15.session!.run.roundScore = 0;
-    const castFail = dispatchV2(loseT15, {
-      type: 'fishing.start_cast',
-      tier: 1,
-      bobberX: 0.5,
-      bobberY: 0.5,
-      spotBonus: false,
-      headSweetSpot: false,
-    }).state;
+    const castFail = dispatchV2(loseT15, { type: 'fishing.start_duel', tier: 1 }).state;
     const lostEndless = dispatchV2(castFail, { type: 'fishing.bail_cast' }).state;
     expect(lostEndless.session!.phase).toEqual({ kind: 'gameover', reason: 'quota_shortfall' });
     expect(lostEndless.profile.pearls).toBe(expectedAfterWin); // no double-bank

@@ -5,6 +5,7 @@ import { pick } from '../engine/seaChart';
 import { canSocket, crewPrice } from '../engine/economy';
 import { lureLimit } from '../engine/rules';
 import { legalV2Actions } from '../engine/gameEngine';
+import { createDuelBot } from '../bosses/duelBot';
 import { SKILL_COOLDOWNS } from '../fishing/reelPhysics';
 
 const cursedPicks = ['greedy_maw', 'drowned_clock', 'blood_treble'];
@@ -51,6 +52,7 @@ export function makePolicy(name: Policy, rng: () => number) {
     expert = name === 'skilled' || name === 'exploiter';
   const average = name === 'average';
   const exploiter = name === 'exploiter';
+  const duelBot = createDuelBot({ reactionMs, accuracy }, rng);
   const nextAttempt = { anchor: 0, sonar: 0 };
   let rerolled = false;
   const bossBaits = [
@@ -121,12 +123,14 @@ export function makePolicy(name: Policy, rng: () => number) {
             );
             const f = rng() < aim ? fish[0] : pick(fish, rng);
             const head = rng() < aim;
+            const tier =
+              r.money > r.debt.currentTideDue + 9 && expert && r.tide >= 6 && r.line.durability > 15 ? 3 : 1;
+            if (r.bossFight && !r.bossFight.miniBossId) {
+              return { type: 'fishing.start_duel', tier, targetedSpeciesId: rng() < aim ? f?.speciesId : undefined };
+            }
             return {
               type: 'fishing.start_cast',
-              tier:
-                r.money > r.debt.currentTideDue + 9 && expert && r.tide >= 6 && r.line.durability > 15
-                  ? 3
-                  : 1,
+              tier,
               bobberX: f?.x ?? 0.5,
               bobberY: f?.y ?? 0.5,
               headSweetSpot: head,
@@ -200,6 +204,15 @@ export function makePolicy(name: Policy, rng: () => number) {
               skillPressed,
               parryPressed: x.lunge.phase === 'windup' && rng() < aim,
             };
+          }
+          case 'duel': {
+            const crewIdx = r.crew.findIndex(
+              (x) =>
+                !x.activeUsedThisBlind &&
+                (x.id === 'deck_tomas' || (x.id === 'deck_kora' && st.duel.mistakes > 0)),
+            );
+            if (crewIdx >= 0 && expert) return { type: 'fishing.use_crew', crewIdx };
+            return { type: 'fishing.tick_duel', dtSec: 1 / 30, input: duelBot(st.duel) };
           }
           case 'reveal':
             return { type: 'catch.collect' };
@@ -378,7 +391,7 @@ export function makePolicy(name: Policy, rng: () => number) {
     }
   }
   function seconds(c: V2Command) {
-    if (c.type === 'fishing.tick_reel') return c.dtSec;
+    if (c.type === 'fishing.tick_reel' || c.type === 'fishing.tick_duel') return c.dtSec;
     if (c.type === 'fishing.tick_wait') return c.dtMs / 1000;
     if (c.type === 'fishing.jig_tap' || c.type === 'fishing.hook_bite') return 0;
     const costs: Partial<Record<V2Command['type'], number>> = {

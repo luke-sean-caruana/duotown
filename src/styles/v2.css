@@ -1454,6 +1454,111 @@
   cursor: pointer;
 }
 
+.v2-pond-canvas.dueling {
+  cursor: none;
+  touch-action: none;
+}
+
+/* Boss duels */
+.v2-duel-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.v2-duel-prompt {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.24rem 0.7rem;
+  background: rgba(8, 16, 26, 0.86);
+  color: var(--v2-ink-main);
+  font-size: 1.1rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.v2-duel-prompt.urgent {
+  background: #7a1526;
+  color: #fff3bb;
+}
+
+.v2-duel-side {
+  position: absolute;
+  top: 43%;
+  transform: translateX(-50%);
+  padding: 0.1rem 0.5rem;
+  background: rgba(8, 16, 26, 0.86);
+  font-weight: 700;
+}
+
+.v2-duel-card {
+  position: absolute;
+  top: 60%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #2a1a10;
+  font-size: 0.95rem;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.v2-duel-card strong {
+  font-size: 1.2rem;
+}
+
+.v2-duel-rules {
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+
+.v2-duel-stakes {
+  white-space: normal;
+}
+
+.v2-duel-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.v2-duel-progress {
+  flex: 1 1 0;
+  min-width: 8rem;
+}
+
+.v2-duel-fill {
+  background: var(--v2-teal);
+}
+
+.v2-duel-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+
+.v2-duel-pips {
+  display: flex;
+  gap: 0.25rem;
+  padding-top: 0.15rem;
+}
+
+.v2-duel-pip {
+  width: 0.72rem;
+  height: 0.72rem;
+  background: #1a2736;
+}
+
+.v2-duel-pip.spent {
+  background: var(--v2-crimson);
+}
+
 /* Context-Aware Mouse + Keyboard UX Guidance Bar */
 .v2-ux-guide {
   font-size: 0.8rem;

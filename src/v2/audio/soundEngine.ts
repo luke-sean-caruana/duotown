@@ -1,7 +1,8 @@
 import type { ActId, DreadTier } from '../types/ids';
 
 export type SoundBus = 'music' | 'ambience' | 'sfx';
-export type SoundCue = 'cast' | 'bite' | 'catch' | 'parry' | 'shock' | 'ink' | 'snag' | 'snap' | 'tension' | 'win' | 'lose' | 'creak' | 'stinger';
+export type SoundCue = 'cast' | 'bite' | 'catch' | 'parry' | 'shock' | 'ink' | 'snag' | 'snap' | 'tension' | 'win' | 'lose' | 'creak' | 'stinger'
+  | 'bell0' | 'bell1' | 'bell2' | 'bell3';
 type MusicBar = readonly [root: number, third: 3 | 4, melody: readonly (number | null)[]];
 
 interface ActScore {
@@ -408,6 +409,16 @@ export class V2SoundEngine {
         this.duck(0.55, 0.35);
         tone('triangle', 275, 0.46, 0.22, 82);
         this.noise(240, now, 0.35, amp * 0.15); break;
+      case 'bell0':
+      case 'bell1':
+      case 'bell2':
+      case 'bell3': {
+        // One pitch per choir bell, so a verse can be learned by ear.
+        const hz = frequency([57, 60, 64, 67][Number(cue.slice(4))]);
+        this.duck(0.35, 0.3);
+        tone('triangle', hz, 0.42, 0.24, hz);
+        tone('sine', hz * 2, 0.3, 0.1, hz * 2); break;
+      }
       case 'win':
       case 'stinger':
         this.duck(0.7, 0.48);

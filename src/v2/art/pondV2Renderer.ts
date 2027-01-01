@@ -5,6 +5,7 @@ import { HOT_DRAG_MAX, HOT_DRAG_MIN } from '../fishing/reelPhysics';
 import type { ActId, DreadTier, MiniBossId, V2BossRuleId, V2FishFamily, V2FishId, V2LocationId } from '../types/ids';
 import type { SnagBand, WaitJigState, WeatherCurrent } from '../types/state';
 import type { V2ReelLiveState } from '../types/ui';
+import type { DuelState } from '../bosses/duels';
 import { getAbyssTheme, getActTheme, type ActTheme } from './actThemes';
 import {
   dotRing, drawAbyssTeeth, drawArrivalLightning, drawBeastArena, drawBiomeAmbience, drawDeepEyes,
@@ -13,6 +14,7 @@ import {
 import {
   drawBoatRail, drawFirstPersonRod, easeRodPose, rodCurve, targetRodPose, type RodPose,
 } from './firstPersonRod';
+import { drawDuelForeground, drawDuelScene, type DuelScene } from './duelRenderer';
 import { bossChampions, type ChampionId } from './fishMatrices';
 import { drawV2Sprite, type SpriteFrame } from './spriteCache';
 
@@ -62,6 +64,9 @@ export interface PondV2RenderState {
   bossDecreeFamily?: V2FishFamily | null;
   hoverPos?: Point | null;
   hoverSnoutLock?: boolean;
+  /** A boss duel in progress. It replaces the fish, the line and the rod. */
+  duel?: DuelState | null;
+  bossPortraitId?: string;
   castSplashAtSec?: number | null;
   biteActive?: boolean;
   reducedMotion?: boolean;
@@ -429,7 +434,7 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   if (!reducedMotion && state.bossArrivedAtSec != null) {
     drawArrivalLightning(px, w, surface, t - state.bossArrivedAtSec);
   }
-  horizon(far, theme, farW, surface, t, state.bossArchetype === 'rival');
+  horizon(far, theme, farW, surface, t, state.bossArchetype === 'rival' && !state.duel);
   drawWater(far, theme, farW, h, surface, t);
   // Background drama goes here, under every fish, line and warning.
   // The angler's lamp is the only sun, so its darkness gets the deep-sea life.
@@ -438,13 +443,25 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   if (angler && bossPhase >= 4) drawAbyssTeeth(px, w, h, surface);
   if (bossActive) drawHorizonLanterns(px, theme, w, surface, bossPhase);
   if (wrongWater && !live) drawDeepEyes(px, w, h, surface, t);
-  if (beast) {
+  if (beast && !(state.duel && state.bossRuleId === 'kraken_tax')) {
     drawBeastArena(
       px, state.bossRuleId, badge, w, h, surface,
       live ? clamp(live.fishX) * w : w * 0.6, live ? waterY(live.fishY) : waterY(0.5), motion,
     );
   }
-  if (state.bossArchetype === 'rival') drawRivalSkiff(far, badge, farW, h, surface, motion);
+  if (state.bossArchetype === 'rival' && !state.duel) drawRivalSkiff(far, badge, farW, h, surface, motion);
+
+  if (state.duel) {
+    const scene: DuelScene = {
+      ctx, px, w, h, surface, t, motion, reducedMotion,
+      portraitId: state.bossPortraitId ?? '', rival: !beast, rodId: state.rodId ?? 'bamboo',
+    };
+    drawDuelScene(scene, state.duel);
+    drawBoatRail(px, w, h, 0);
+    drawDuelForeground(scene, state.duel);
+    ctx.restore();
+    return;
+  }
 
   const champion = state.championId && bossChampions[state.championId];
   // The fish looms larger as it is brought to the boat.

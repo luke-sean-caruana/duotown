@@ -2,6 +2,7 @@ import { createV2Game, dispatchV2, validateV2State } from '../engine';
 import { makeLocalRng } from '../core/rng';
 import { makePolicy, type Policy } from './policies';
 import type { RodId } from '../types/ids';
+const MAX_COMMANDS = 80000;
 export function emptyCoverage() {
   return {
     debtPayments: 0,
@@ -32,7 +33,7 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     invalid = '',
     maxScore = 0;
   const seen = new Set<string>();
-  for (; commands < 40000; commands++) {
+  for (; commands < MAX_COMMANDS; commands++) {
     const { phase, run } = state.session!;
     if (phase.kind === 'gameover' || phase.kind === 'victory') break;
     const c = agent.choose(state);
@@ -41,7 +42,7 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
       invalid = c.type + ' ' + result.reason;
       break;
     }
-    if (c.type !== 'fishing.tick_wait' && c.type !== 'fishing.tick_reel') decisionSeconds += agent.seconds(c);
+    if (!['fishing.tick_wait', 'fishing.tick_reel', 'fishing.tick_duel'].includes(c.type)) decisionSeconds += agent.seconds(c);
     if (c.type === 'audit.pay_debt') coverage.debtPayments++;
     if (c.type === 'audit.sign_amendment') coverage.amendments++;
     if (c.type === 'shop.merge_lures') coverage.merges++;
@@ -63,7 +64,7 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     if (c.type === 'drydock.cleanse_salt_mark') coverage.saltCleanses++;
     if (c.type === 'chart.enter_node' && run.chart.nodes.find((n) => n.id === c.nodeId)?.targetScore)
       fishingNodes++;
-    if (c.type === 'fishing.start_cast') casts++;
+    if (c.type === 'fishing.start_cast' || c.type === 'fishing.start_duel') casts++;
     if (c.type === 'shop.leave') shops++;
     if (
       c.type === 'clear.continue' &&
@@ -106,6 +107,6 @@ export function runSimulation(seed: number, policy: Policy, rodId: RodId = 'bamb
     lures: seen.size,
     reason: phase.kind === 'gameover' ? phase.reason : phase.kind,
     won: phase.kind === 'victory',
-    invalid: invalid || (commands === 40000 ? 'timeout' : ''),
+    invalid: invalid || (commands === MAX_COMMANDS ? 'timeout' : ''),
   };
 }

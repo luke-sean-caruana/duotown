@@ -1,5 +1,6 @@
 // V2 Bosses (all 11 V2BossRuleId), 10 Sea Chart Mini-Bosses, Heat 0..10 modifiers,
-// multi-phase Breakbars, Armor Plates, Weak Points, and dynamic taunts.
+// multi-phase Breakbars, mini-boss Armor Plates and Weak Points, and dynamic taunts.
+// Tide Bosses are fought as first-person duels: see duels.ts for the rules each `duel` text describes.
 
 import { RARITY_ORDER } from '../../data/fish';
 import { createDefaultPhysicsMod, mergePhysicsMod } from '../core/modifiers';
@@ -19,6 +20,7 @@ import type {
 import type {
   BossFightState,
   BossPhaseSpec,
+  MiniBossPhaseSpec,
   ModifierRule,
   PhysicsMod,
 } from '../types/state';
@@ -35,6 +37,9 @@ export type BossTauntTrigger =
   | 'player_ahead'
   | 'victory'
   | 'defeat';
+
+/** Triggers a Tide Boss reacts to. Only mini-bosses have armor and weak points. */
+export type BossEventTrigger = Exclude<BossTauntTrigger, 'armor_break' | 'weak_point'>;
 
 export interface WeakPointRule {
   desc: string;
@@ -62,14 +67,20 @@ export interface V2BossDef {
   isSecret?: boolean;
   shortDesc: string;
   mechanicTitle: string;
-  mechanicSummary: string;
+  duel: BossDuelCopy;
   dropHatId?: HatId;
   dropRelicRodId?: RelicRodId;
-  creatureMoves: CreatureMoveKind[];
-  weakPoint: WeakPointRule;
   phases: BossPhaseSpec[];
-  rules: ModifierRule[];
-  taunts: Record<BossTauntTrigger, string[]>;
+  taunts: Record<BossEventTrigger, string[]>;
+}
+
+/** Player-facing rules. {L}, {R} and {ACT} stand for the player's own key bindings. */
+export interface BossDuelCopy {
+  objective: string;
+  /** What costs a mistake. */
+  strike: string;
+  mouse: string;
+  keys: string;
 }
 
 export interface MiniBossDef {
@@ -153,61 +164,23 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_barnacle_pete',
     badgeColor: '#a7793f',
     minTide: 1,
-    shortDesc: 'Tangles lines with kelp snags and barnacle-plated flanks.',
-    mechanicTitle: 'Barnacle Crates',
-    mechanicSummary: 'Tighter kelp snag cadence; shattering his barnacle Armor triggers a +15% resolve spike.',
-    dropHatId: 'rusty_cap',
-    creatureMoves: [],
-    weakPoint: {
-      desc: 'Shoreline or Crustacean catch (or Perfect Hook) shatters his barnacle crust.',
-      families: ['shoreline', 'crustacean'],
-      requiresPerfectHook: true,
+    shortDesc: 'Ties your line to the pilings. Cut his numbered knots in order before the line gives.',
+    mechanicTitle: 'Cut the Tangle',
+    duel: {
+      objective: 'Cut the knots in number order before the fuse runs out.',
+      strike: 'Cutting the wrong knot, or letting the fuse run out',
+      mouse: 'Click a knot to cut it',
+      keys: 'Move the knife with {L}/{R}/W/S, cut with {ACT}',
     },
+    dropHatId: 'rusty_cap',
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Shallow Reef',
-        thresholdRatio: 1.0,
-        desc: 'Periodic kelp snags lock the line.',
-        physicsPatch: { snagIntervalMult: 0.85 },
-        armorPlates: 1,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Shoreline, Crustacean, or Perfect Hook',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Tangled Pilings',
-        thresholdRatio: 0.65,
-        desc: 'Snag cadence tightens and fish dart harder.',
-        physicsPatch: { snagIntervalMult: 0.72, speedMult: 1.08 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Shoreline, Crustacean, or Perfect Hook',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Anchor Reef',
-        thresholdRatio: 0.3,
-        desc: 'Dense snags and heavier tension drain.',
-        physicsPatch: { snagIntervalMult: 0.62, drainMult: 1.12 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.18,
-        weakPointDesc: 'Shoreline, Crustacean, or Perfect Hook',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_snag_physics',
-        phase: 'reel_physics',
-        when: { kind: 'always' },
-        ops: [{ op: 'physics_mod', patch: { snagIntervalMult: 0.8 } }],
-      },
+      { phaseIndex: 1, name: 'Shallow Reef', thresholdRatio: 1, desc: 'Four knots at a time. Cut 1, 2, 3, 4.' },
+      { phaseIndex: 2, name: 'Tangled Pilings', thresholdRatio: 0.65, desc: 'The knots drift while you cut.' },
+      { phaseIndex: 3, name: 'Anchor Reef', thresholdRatio: 0.3, desc: 'Five drifting knots, and the order is reversed: cut the highest number first.' },
     ],
     taunts: {
       intro: ["Yer line's already tangled, tadpole!"],
       phase_shift: ['Ha! Wrapped right around the pilings!'],
-      armor_break: ['Oi! Mind the barnacles, that took me decades!'],
-      weak_point: ['Clean slice right through the kelp!'],
       breakbar_hit: ['Hold on, me knot slipped!'],
       line_snap: ['Snap goes the twine! Better buy thicker rope!'],
       low_casts: ['Last couple casts, kid. Dont snag on the dock!'],
@@ -225,62 +198,24 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_old_foggy',
     badgeColor: '#5c7a4a',
     minTide: 1,
-    shortDesc: 'Shrouds shadows in marsh fog and periodic ink wisps.',
-    mechanicTitle: 'Marsh Phantom',
-    mechanicSummary: 'Sends periodic ink wisps across the lane even at low Tides; Bioluminescent catches and Sonar pierce the murk.',
+    shortDesc: 'Smothers the water in fog. Sweep a lantern through the dark to tell his true wisp from the false ones.',
+    mechanicTitle: 'Lantern in the Fog',
+    duel: {
+      objective: 'Find the gold wisp and hold your lantern on it.',
+      strike: 'Resting the lantern on a red wisp',
+      mouse: 'The lantern follows your mouse',
+      keys: 'Move the lantern with {L}/{R}/W/S',
+    },
     dropHatId: 'lantern_beanie',
     dropRelicRodId: 'bog_witch_reed',
-    creatureMoves: ['ink'],
-    weakPoint: {
-      desc: 'Bioluminescent, Bog, or Phantom fish pierce the murk.',
-      families: ['bog', 'phantom'],
-      traits: ['biolum'],
-    },
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Peat Fog',
-        thresholdRatio: 1.0,
-        desc: 'Shadows dim across the water.',
-        physicsPatch: { ghostFlickerAmp: 0.15 },
-        armorPlates: 1,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Bog, Phantom, or Biolum trait',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Silt Cloud',
-        thresholdRatio: 0.65,
-        desc: 'Reversals come quicker through the haze.',
-        physicsPatch: { ghostFlickerAmp: 0.25, switchIntervalMult: 0.9 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Bog, Phantom, or Biolum trait',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Shroud Mire',
-        thresholdRatio: 0.3,
-        desc: 'Thick murk obscures the lane.',
-        physicsPatch: { ghostFlickerAmp: 0.4, speedMult: 1.1 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.18,
-        weakPointDesc: 'Bog, Phantom, or Biolum trait',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_murk_physics',
-        phase: 'reel_physics',
-        when: { kind: 'always' },
-        ops: [{ op: 'physics_mod', patch: { ghostFlickerAmp: 0.2 } }],
-      },
+      { phaseIndex: 1, name: 'Peat Fog', thresholdRatio: 1, desc: 'One gold wisp and two red ones. Their color only shows in lantern light.' },
+      { phaseIndex: 2, name: 'Silt Cloud', thresholdRatio: 0.65, desc: 'Four red wisps hide among the glimmers.' },
+      { phaseIndex: 3, name: 'Shroud Mire', thresholdRatio: 0.3, desc: 'The gold wisp flees from your light. Chase it down.' },
     ],
     taunts: {
       intro: ["Can't hook what you can't see, heh heh."],
       phase_shift: ['Breathe deep—the marsh swallows the lantern!'],
-      armor_break: ['Ack! Too bright! Who lit a flare in my bog?!'],
-      weak_point: ['That glow cuts right through my silt!'],
       breakbar_hit: ['The fog parted... just for a second!'],
       line_snap: ['Lost it in the reeds, didn’t ya?'],
       low_casts: ['Mist is rising. Only a cast or two left!'],
@@ -298,62 +233,24 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_riptide_rita',
     badgeColor: '#2f7fb8',
     minTide: 2,
-    shortDesc: 'Drags lines with relentless undertow and reversing cross-currents.',
-    mechanicTitle: 'Reversing Cross-Current Wake',
-    mechanicSummary: 'Sweeps a cross-current wake that reverses every 3.5s alongside heavy undertow drag.',
+    shortDesc: 'Drags your boat through her buoys on a current that turns every few seconds.',
+    mechanicTitle: 'Ride the Rip',
+    duel: {
+      objective: 'Steer through the buoy gates while the current drags you sideways. It reverses every 3.5 seconds.',
+      strike: 'Missing a gate',
+      mouse: 'Point left or right of center to steer',
+      keys: 'Steer with {L}/{R}',
+    },
     dropHatId: 'storm_souwester',
     dropRelicRodId: 'clockwork_winch',
-    creatureMoves: [],
-    weakPoint: {
-      desc: 'Pelagic, Tidal, or Reef catches ride her undertow.',
-      families: ['pelagic', 'reef'],
-      traits: ['tidal'],
-    },
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Pulling Tide',
-        thresholdRatio: 1.0,
-        desc: 'Steady undertow drains reel progress.',
-        physicsPatch: { undertowDrainAdd: 2.4 },
-        armorPlates: 1,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Pelagic, Reef, or Tidal trait',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Cross-Current',
-        thresholdRatio: 0.65,
-        desc: 'Undertow strengthens and surges spike.',
-        physicsPatch: { undertowDrainAdd: 3.2, surgeSpikeMult: 1.15 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Pelagic, Reef, or Tidal trait',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Maelstrom Lip',
-        thresholdRatio: 0.3,
-        desc: 'Raging drag threatens every slack moment.',
-        physicsPatch: { undertowDrainAdd: 4.0, speedMult: 1.12 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.2,
-        weakPointDesc: 'Pelagic, Reef, or Tidal trait',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_undertow_physics',
-        phase: 'reel_physics',
-        when: { kind: 'always' },
-        ops: [{ op: 'physics_mod', patch: { undertowDrainAdd: 2.8 } }],
-      },
+      { phaseIndex: 1, name: 'Pulling Tide', thresholdRatio: 1, desc: 'Steady gates and a strong sideways current.' },
+      { phaseIndex: 2, name: 'Cross-Current', thresholdRatio: 0.65, desc: 'The gates slide as they come, and the current is stronger.' },
+      { phaseIndex: 3, name: 'Maelstrom Lip', thresholdRatio: 0.3, desc: 'Narrower sliding gates in her strongest current.' },
     ],
     taunts: {
       intro: ['Blink and the tide takes your rod, darling.'],
       phase_shift: ['Feel that pull? The whole shelf is sliding out!'],
-      armor_break: ['Missed a crest—nice timing, sailor!'],
-      weak_point: ['You surfed right up my current!'],
       breakbar_hit: ['Tch! That swell broke against my bow!'],
       line_snap: ['Down to the sandbar goes your tackle!'],
       low_casts: ['Tide is turning fast—last casts!'],
@@ -371,61 +268,23 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_famine_jack',
     badgeColor: '#c9a24b',
     minTide: 2,
-    shortDesc: 'Starves your casts (-1 Max Cast) and punishes bailed casts with hunger drain.',
-    mechanicTitle: 'Lean Shoals',
-    mechanicSummary: 'Cuts -1 Max Cast; bailing a cast in these waters adds +2 hunger drain on your next reel.',
-    dropHatId: 'straw_sunhat',
-    creatureMoves: [],
-    weakPoint: {
-      desc: 'Heavy fish (>= 10 kg) or Schooling catches break his famine.',
-      minWeightKg: 10,
-      traits: ['schooling'],
+    shortDesc: 'Flings his leftovers at you. Net the fish and let the bones go by.',
+    mechanicTitle: 'Fill the Net',
+    duel: {
+      objective: 'Catch the fish Jack throws and dodge the bones.',
+      strike: 'Netting a bone, or missing three fish',
+      mouse: 'The net follows your mouse',
+      keys: 'Move the net with {L}/{R}',
     },
+    dropHatId: 'straw_sunhat',
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Lean Shoals',
-        thresholdRatio: 1.0,
-        desc: '1 fewer cast; smaller catches fight lean and fast.',
-        physicsPatch: { switchIntervalMult: 0.92 },
-        armorPlates: 1,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Weight >= 10 kg or Schooling trait',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Hollow Bucket',
-        thresholdRatio: 0.65,
-        desc: 'Fish fatigue slower when starved.',
-        physicsPatch: { fatigueGainMult: 0.88, switchIntervalMult: 0.88 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Weight >= 10 kg or Schooling trait',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Last Scrap',
-        thresholdRatio: 0.3,
-        desc: 'Desperate speed and slippery pumps.',
-        physicsPatch: { speedMult: 1.14, wrongPumpSlipMult: 1.25 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.18,
-        weakPointDesc: 'Weight >= 10 kg or Schooling trait',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_famine_casts',
-        phase: 'run_passive',
-        when: { kind: 'always' },
-        ops: [{ op: 'passive_mod', key: 'maxCasts', delta: -1 }],
-      },
+      { phaseIndex: 1, name: 'Lean Shoals', thresholdRatio: 1, desc: 'One throw at a time.' },
+      { phaseIndex: 2, name: 'Hollow Bucket', thresholdRatio: 0.65, desc: 'Some fish come with a bone thrown beside them.' },
+      { phaseIndex: 3, name: 'Last Scrap', thresholdRatio: 0.3, desc: 'Every throw curves in the air before it lands.' },
     ],
     taunts: {
       intro: ['I ate the bait. And the bucket.'],
       phase_shift: ['Still hungry! Hope you packed spare casts!'],
-      armor_break: ['Oof—now THAT is a proper meal!'],
-      weak_point: ['A fat haul like that fills even my net!'],
       breakbar_hit: ['Belly’s full... barely!'],
       line_snap: ['No fish for dinner tonight!'],
       low_casts: ['One cast left? Might as well chew your boots!'],
@@ -443,61 +302,23 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_baron_tentacle',
     badgeColor: '#b04ac2',
     minTide: 1,
-    shortDesc: 'Charges $1 toll per catch at $5+ and sweeps ink tentacles behind sucker plates.',
-    mechanicTitle: 'Sucker Vault & Tentacle Ink',
-    mechanicSummary: 'Sweeps tentacle ink across the water and collects a $1 sucker toll on catches while holding $5+.',
-    dropHatId: 'gilded_tricorne',
-    creatureMoves: ['ink'],
-    weakPoint: {
-      desc: 'Foil, Holo, or Polychrome catches (or Deepwater) outbid the Baron.',
-      editions: ['foil', 'holo', 'polychrome'],
-      families: ['deepwater'],
+    shortDesc: 'Raises his arms over your deck. Strike each one in its gold moment or it slams down and takes $1.',
+    mechanicTitle: 'Eight Grasping Arms',
+    duel: {
+      objective: 'Strike each arm while it glows gold.',
+      strike: 'Striking early or letting an arm slam, which also costs $1',
+      mouse: 'Click the arm to strike it',
+      keys: 'Pick an arm with {L}/{R}, strike with {ACT}',
     },
+    dropHatId: 'gilded_tricorne',
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Toll Gate',
-        thresholdRatio: 1.0,
-        desc: '$1 catch tax while holding $5+.',
-        physicsPatch: { drainMult: 1.04 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.14,
-        weakPointDesc: 'Special Edition or Deepwater fish',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Eightfold Audit',
-        thresholdRatio: 0.65,
-        desc: 'Extra suction slows pumps slightly.',
-        physicsPatch: { pumpGainMult: 0.92, speedMult: 1.08 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Special Edition or Deepwater fish',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Vault Grip',
-        thresholdRatio: 0.3,
-        desc: 'Thick ink and heavy drag.',
-        physicsPatch: { drainMult: 1.15, switchIntervalMult: 0.85 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Special Edition or Deepwater fish',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_kraken_tax',
-        phase: 'score_penalty',
-        when: { kind: 'stat_cmp', metric: 'money', op: '>=', value: 5 },
-        ops: [{ op: 'money_add', value: -1 }],
-      },
+      { phaseIndex: 1, name: 'Toll Gate', thresholdRatio: 1, desc: 'One arm rises at a time.' },
+      { phaseIndex: 2, name: 'Eightfold Audit', thresholdRatio: 0.65, desc: 'Two arms rise at once.' },
+      { phaseIndex: 3, name: 'Vault Grip', thresholdRatio: 0.3, desc: 'Some arms are feints. They never glow gold, so leave them alone.' },
     ],
     taunts: {
       intro: ['Eight arms, and every one is in your wallet.'],
       phase_shift: ['Interest compounds, little minnow!'],
-      armor_break: ['Unhand my coin-purse!'],
-      weak_point: ['Gilded scales! Even I must appraise that!'],
       breakbar_hit: ['My vault door—cracked!'],
       line_snap: ['Confiscated as collateral!'],
       low_casts: ['Pay up before the bell rings!'],
@@ -515,62 +336,24 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_swellbeard',
     badgeColor: '#4a64d8',
     minTide: 1,
-    shortDesc: 'Narrows the sweet zone and slams rogue rollers after every reversal.',
-    mechanicTitle: 'Rogue Roller',
-    mechanicSummary: 'Triggers a brief speed surge right after each direction reversal; steady the deck with Brake or Parries.',
+    shortDesc: 'Rolls your deck and sends rogue waves over it. Stay level, then brace.',
+    mechanicTitle: 'Level the Deck',
+    duel: {
+      objective: 'Lean against the roll to keep the deck level, and brace as each wave hits. You can barely lean while braced.',
+      strike: 'Rolling right over, or taking a wave without bracing',
+      mouse: 'Point left or right of center to lean, hold the button to brace',
+      keys: 'Lean with {L}/{R}, hold {ACT} to brace',
+    },
     dropHatId: 'diving_helm',
     dropRelicRodId: 'captains_harpoon',
-    creatureMoves: [],
-    weakPoint: {
-      desc: 'Trophy catches (>= 15 kg) or Parries cut straight through the swell.',
-      minWeightKg: 15,
-      minParries: 1,
-    },
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Whitecaps',
-        thresholdRatio: 1.0,
-        desc: 'Sweet zone narrowed by heavy rollers.',
-        physicsPatch: { sweetZoneAdd: -0.05 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.14,
-        weakPointDesc: 'Weight >= 15 kg or >= 1 Parry',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Cross-Swell',
-        thresholdRatio: 0.65,
-        desc: 'Stronger surging spikes across the lane.',
-        physicsPatch: { sweetZoneAdd: -0.06, surgeSpikeMult: 1.2 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Weight >= 15 kg or >= 1 Parry',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Rogue Wave',
-        thresholdRatio: 0.3,
-        desc: 'Relentless swell speed and tight margins.',
-        physicsPatch: { sweetZoneAdd: -0.07, speedMult: 1.15, drainMult: 1.12 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Weight >= 15 kg or >= 1 Parry',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_heavy_swell_physics',
-        phase: 'reel_physics',
-        when: { kind: 'always' },
-        ops: [{ op: 'physics_mod', patch: { sweetZoneAdd: -0.06 } }],
-      },
+      { phaseIndex: 1, name: 'Whitecaps', thresholdRatio: 1, desc: 'Single waves and a light wind.' },
+      { phaseIndex: 2, name: 'Cross-Swell', thresholdRatio: 0.65, desc: 'Harder gusts push the deck over.' },
+      { phaseIndex: 3, name: 'Rogue Wave', thresholdRatio: 0.3, desc: 'The hardest gusts yet, and waves that come in pairs.' },
     ],
     taunts: {
       intro: ["Call that a fish? I've got bigger in me beard!"],
       phase_shift: ['All hands brace! Swell is doubling!'],
-      armor_break: ['Bwahaha! Now THAT broke over the gunwale!'],
-      weak_point: ['A proper sea beast! Respect, deckhand!'],
       breakbar_hit: ['Steady! Who loosened the mainmast?!'],
       line_snap: ['Swallowed by a thirty-footer!'],
       low_casts: ['Last wave coming through—hold tight!'],
@@ -588,67 +371,23 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_tetanus_ned',
     badgeColor: '#c85a32',
     minTide: 3,
-    shortDesc: 'Corrodes Surge (×0.75), sparks shock, and wears down your line faster.',
-    mechanicTitle: 'Rust Overload',
-    mechanicSummary: 'Sparks periodic shock and adds +15% pump heat past 70% heat unless feathered with Brake [Shift].',
-    dropHatId: 'tinfoil_bucket',
-    creatureMoves: ['shock'],
-    weakPoint: {
-      desc: 'Armored or Electric catches (or Rare+ editions) resist Ned’s rust.',
-      traits: ['armored', 'electric'],
-      editions: ['foil', 'holo', 'polychrome'],
+    shortDesc: 'Swings rusted hooks from every side. Hold your rod to the side each one comes from.',
+    mechanicTitle: 'Hook Guard',
+    duel: {
+      objective: 'Guard the side each hook is swinging from.',
+      strike: 'A hook landing on an open side',
+      mouse: 'Point toward the side you want to guard',
+      keys: 'Guard with {L}/{R}/W/S',
     },
+    dropHatId: 'tinfoil_bucket',
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Salt Corrosion',
-        thresholdRatio: 1.0,
-        desc: 'Catches lose 25% Surge; rusted gear bites back.',
-        physicsPatch: { drainMult: 1.06 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Armored/Electric trait or Special Edition',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Jagged Barb',
-        thresholdRatio: 0.65,
-        desc: 'Wrong pumps slip further.',
-        physicsPatch: { wrongPumpSlipMult: 1.35, speedMult: 1.1 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.17,
-        weakPointDesc: 'Armored/Electric trait or Special Edition',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Scrapstorm',
-        thresholdRatio: 0.3,
-        desc: 'High tension and rapid turn cadence.',
-        physicsPatch: { drainMult: 1.16, switchIntervalMult: 0.85 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Armored/Electric trait or Special Edition',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_rust_hook_mult',
-        phase: 'score_penalty',
-        when: { kind: 'always' },
-        ops: [{ op: 'mult_x', value: 0.75 }],
-      },
-      {
-        id: 'boss_rust_hook_wear',
-        phase: 'run_passive',
-        when: { kind: 'always' },
-        ops: [{ op: 'passive_mod', key: 'lineWearMult', delta: 1.25, mode: 'mult' }],
-      },
+      { phaseIndex: 1, name: 'Salt Corrosion', thresholdRatio: 1, desc: 'One honest swing at a time.' },
+      { phaseIndex: 2, name: 'Jagged Barb', thresholdRatio: 0.65, desc: 'Some swings change sides partway through.' },
+      { phaseIndex: 3, name: 'Scrapstorm', thresholdRatio: 0.3, desc: 'Quick three-hook combos that can still change sides.' },
     ],
     taunts: {
       intro: ['Go on, touch the hook. Best day of my life!'],
       phase_shift: ['Hear that screech? Your swivel is seizing up!'],
-      armor_break: ['Clang! Hey, you knocked off my best rust!'],
-      weak_point: ['Chrome-plated catch! Rust slides right off it!'],
       breakbar_hit: ['My tetanus charm cracked!'],
       line_snap: ['Frayed clean through! Shoulda oiled it!'],
       low_casts: ['Clock’s ticking, and the salt never sleeps!'],
@@ -666,68 +405,24 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     portraitId: 'boss_choog_sovereign',
     badgeColor: '#e23b5a',
     minTide: 4,
-    shortDesc: 'Halves Surge on Common/Uncommon catches while elevating Bog & Leviathan tribute (×1.25 Surge).',
-    mechanicTitle: 'Swamp Crown Tithe',
-    mechanicSummary: 'Curses Common/Uncommon catches (×0.5 Surge) while elevating Bog and Leviathan tribute (×1.25 Surge).',
+    shortDesc: 'Commands you to sing. Repeat each verse of the choir without a wrong note.',
+    mechanicTitle: 'Choir of the Abyss',
+    duel: {
+      objective: 'Watch the verse, then sing it back. Every verse is one note longer.',
+      strike: 'Singing a wrong note, or waiting more than 4 seconds',
+      mouse: 'Click the bells',
+      keys: 'Ring the bells with {L}/{R}/W/S',
+    },
     dropHatId: 'choog_crown',
     dropRelicRodId: 'prismglass_rod',
-    creatureMoves: ['shock', 'ink'],
-    weakPoint: {
-      desc: 'Rare+ catches, Leviathans, or Bog oddities pierce the Sovereign’s crown.',
-      families: ['leviathan', 'bog'],
-      minRarity: 'rare',
-    },
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Royal Decree',
-        thresholdRatio: 1.0,
-        desc: 'Common/Uncommon fish score half Surge; Bog & Leviathan tribute surges ×1.25.',
-        physicsPatch: { speedMult: 1.06 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Rare+ rarity, Leviathan, or Bog',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Sovereign Choir',
-        thresholdRatio: 0.65,
-        desc: 'Faster surges and heavier fatigue resistance.',
-        physicsPatch: { speedMult: 1.12, fatigueGainMult: 0.85, switchIntervalMult: 0.88 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Rare+ rarity, Leviathan, or Bog',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Choog Awakening',
-        thresholdRatio: 0.3,
-        desc: 'Abyssal pressure across all depths.',
-        physicsPatch: { speedMult: 1.18, drainMult: 1.18, undertowDrainAdd: 1.8 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.18,
-        weakPointDesc: 'Rare+ rarity, Leviathan, or Bog',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_leviathan_penalty',
-        phase: 'score_penalty',
-        when: { kind: 'rarity_at_most', max: 'uncommon' },
-        ops: [{ op: 'mult_x', value: 0.5 }],
-      },
-      {
-        id: 'boss_leviathan_tribute',
-        phase: 'score_finisher',
-        when: { kind: 'family', in: ['bog', 'leviathan'] },
-        ops: [{ op: 'mult_x', value: 1.25 }],
-      },
+      { phaseIndex: 1, name: 'Royal Decree', thresholdRatio: 1, desc: 'Verses start at three notes.' },
+      { phaseIndex: 2, name: 'Sovereign Choir', thresholdRatio: 0.65, desc: 'Verses start at four notes and are sung faster.' },
+      { phaseIndex: 3, name: 'Choog Awakening', thresholdRatio: 0.3, desc: 'Sing every verse backward.' },
     ],
     taunts: {
       intro: ['CHOOG. (Kneel.)'],
       phase_shift: ['CHOOOOG! (The trench answers.)'],
-      armor_break: ['...Choog?! (A plate shatters.)'],
-      weak_point: ['CHOOG! (Worthy tribute!)'],
       breakbar_hit: ['(The crown tilts.)'],
       line_snap: ['CHOOG. (Returned to the dark.)'],
       low_casts: ['(Only echoes remain.)'],
@@ -742,75 +437,27 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     archetype: 'rival',
     name: 'Harbor Comptroller Vane',
     title: 'Tide 9 — The Ledger Audit',
-    portraitId: 'boss_vane_audit',
+    portraitId: 'npc_vane',
     badgeColor: '#d4a64a',
     minTide: 9,
     isStoryFinal: true,
-    shortDesc:
-      'Rotates Harbor Decrees, audits Surge bonuses on non-decreed catches, and enforces debt liens across 4 phases.',
-    mechanicTitle: 'Contraband Decree',
-    mechanicSummary: 'Rotates Harbor Decrees across phases; non-Decree catches strike Audit Armor while Decree catches shred armor for a +15% resolve surge.',
-    creatureMoves: ['shock', 'mimic'],
-    weakPoint: {
-      desc: 'Catching Vane’s active Decree family (or Polychrome) voids his audit seal.',
-      matchesDecreeFamily: true,
-      editions: ['polychrome'],
+    shortDesc: 'Audits your catch against a changing decree. Seize contraband, pass everything else.',
+    mechanicTitle: 'Contraband Inspection',
+    duel: {
+      objective: 'Read the decree, then seize or pass each fish before it slides away.',
+      strike: 'A wrong stamp, or letting a fish slide past',
+      mouse: 'Click the left side to seize, the right side to pass',
+      keys: '{L} to seize, {R} to pass',
     },
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'Opening Docket',
-        thresholdRatio: 1.0,
-        desc: 'Decree rotates; non-decreed catches face 2 plates of audit armor.',
-        physicsPatch: { speedMult: 1.08, switchIntervalMult: 0.92 },
-        armorPlates: 2,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Active Decree family or Polychrome',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Margin Call',
-        thresholdRatio: 0.72,
-        desc: 'Faster currents and tighter pump margins.',
-        physicsPatch: { speedMult: 1.14, drainMult: 1.12, wrongPumpSlipMult: 1.25 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Active Decree family or Polychrome',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Foreclosure Stamp',
-        thresholdRatio: 0.42,
-        desc: 'Mimic feints and heavy undertow tax every slack moment.',
-        physicsPatch: { speedMult: 1.2, undertowDrainAdd: 2.0, switchIntervalMult: 0.85 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.17,
-        weakPointDesc: 'Active Decree family or Polychrome',
-      },
-      {
-        phaseIndex: 4,
-        name: 'Final Balance',
-        thresholdRatio: 0.18,
-        desc: 'Full syndicate pressure; high-heat stamina required.',
-        physicsPatch: { speedMult: 1.25, drainMult: 1.22, fatigueGainMult: 0.85 },
-        armorPlates: 4,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Active Decree family or Polychrome',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_ledger_audit_tax',
-        phase: 'score_penalty',
-        when: { kind: 'stat_cmp', metric: 'debtOwed', op: '>=', value: 1 },
-        ops: [{ op: 'mult_x', value: 0.85 }],
-      },
+      { phaseIndex: 1, name: 'Opening Docket', thresholdRatio: 1, desc: 'Seize one family. The decree changes every four fish.' },
+      { phaseIndex: 2, name: 'Margin Call', thresholdRatio: 0.72, desc: 'Two families are contraband at once.' },
+      { phaseIndex: 3, name: 'Foreclosure Stamp', thresholdRatio: 0.42, desc: 'The decree is reversed: seize everything except the named family.' },
+      { phaseIndex: 4, name: 'Final Balance', thresholdRatio: 0.18, desc: 'Two families, a new decree every three fish, and it flips between normal and reversed.' },
     ],
     taunts: {
       intro: ['Line item by line item, captain. Your boat belongs to the Syndicate by sundown.'],
       phase_shift: ['Amending the manifest! New family quota effective immediately.'],
-      armor_break: ['Tch—who signed off on that exemption?!'],
-      weak_point: ['Exact manifest match! The seal is voided!'],
       breakbar_hit: ['Audited past the threshold! Hold the stamps!'],
       line_snap: ['Default recorded in red ink.'],
       low_casts: ['Two entries left on the docket before seizure.'],
@@ -829,72 +476,23 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     badgeColor: '#5eead4',
     minTide: 10,
     isStoryFinal: true,
-    shortDesc:
-      'The Keeper of the Drowned Ledger cycles the Three Ledger Seals across 4 phases with ink, shock, mimicry, and dread pressure.',
-    mechanicTitle: 'Three Ledger Seals',
-    mechanicSummary: 'Cycles the Three Seals across phases (Ink → Shock → Mimic → All Seals) with escalating abyssal drain.',
-    creatureMoves: ['ink', 'shock', 'mimic'],
-    weakPoint: {
-      desc: 'Bioluminescent, Spectral, or Rare+ catches (or Parries) rekindle the Keeper’s light.',
-      traits: ['biolum', 'spectral'],
-      minRarity: 'rare',
-      minParries: 1,
+    shortDesc: 'Sends the drowned for your lantern. Burn them back before they reach you, and do not run out of oil.',
+    mechanicTitle: 'Keep the Light',
+    duel: {
+      objective: 'Shine your beam on the wraiths before they reach the boat. Oil burns while the beam is on and refills while it is off.',
+      strike: 'A wraith reaching the boat',
+      mouse: 'Aim with the mouse, hold the button to shine',
+      keys: 'Aim with {L}/{R}/W/S, hold {ACT} to shine',
     },
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'First Wick',
-        thresholdRatio: 1.0,
-        desc: 'First Seal (Ink): steady abyssal drag and ink shrouds.',
-        physicsPatch: { speedMult: 1.12, undertowDrainAdd: 1.6 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.14,
-        weakPointDesc: 'Biolum/Spectral, Rare+, or >= 1 Parry',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Wax & Salt',
-        thresholdRatio: 0.72,
-        desc: 'Second Seal (Shock): arcing line shocks and quicker reversals.',
-        physicsPatch: { speedMult: 1.18, drainMult: 1.1, switchIntervalMult: 0.88, ghostFlickerAmp: 0.25 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Biolum/Spectral, Rare+, or >= 1 Parry',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Gutter Flame',
-        thresholdRatio: 0.42,
-        desc: 'Third Seal (Mimic): false turns, snags, and heavier abyssal drain.',
-        physicsPatch: { speedMult: 1.24, drainMult: 1.18, undertowDrainAdd: 2.0, snagIntervalMult: 0.78 },
-        armorPlates: 4,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Biolum/Spectral, Rare+, or >= 1 Parry',
-      },
-      {
-        phaseIndex: 4,
-        name: 'Last Light',
-        thresholdRatio: 0.18,
-        desc: 'All Three Seals break; ink, shock, and mimicry converge in total dark.',
-        physicsPatch: { speedMult: 1.3, drainMult: 1.25, undertowDrainAdd: 2.6, fatigueGainMult: 0.82, surgeSpikeMult: 1.2 },
-        armorPlates: 4,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Biolum/Spectral, Rare+, or >= 1 Parry',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_last_light_dread',
-        phase: 'post_catch',
-        when: { kind: 'always' },
-        ops: [{ op: 'dread_add', value: 4 }],
-      },
+      { phaseIndex: 1, name: 'First Wick', thresholdRatio: 1, desc: 'Wraiths come straight at you.' },
+      { phaseIndex: 2, name: 'Wax & Salt', thresholdRatio: 0.72, desc: 'Wraiths weave from side to side.' },
+      { phaseIndex: 3, name: 'Gutter Flame', thresholdRatio: 0.42, desc: 'Some wraiths are larger and split in two when burned.' },
+      { phaseIndex: 4, name: 'Last Light', thresholdRatio: 0.18, desc: 'Weaving wraiths, and the large ones split.' },
     ],
     taunts: {
       intro: ['Every name written in salt must eventually be balanced in ink.'],
       phase_shift: ['Another page turns. The lantern dims.'],
-      armor_break: ['A wax seal cracks—the old ink bleeds!'],
-      weak_point: ['Light from the trench! You remember the surface!'],
       breakbar_hit: ['The binding splits! Keep pulling!'],
       line_snap: ['Your name dries into the margin.'],
       low_casts: ['Only embers in the glass now.'],
@@ -913,72 +511,23 @@ export const V2_BOSS_LIST: V2BossDef[] = [
     badgeColor: '#ff3870',
     minTide: 10,
     isSecret: true,
-    shortDesc:
-      'True secret sea monster lurking beneath the Drowned Ledger. Chains mimic feints, piercing deep currents, shock, ink, and 4 thick-plated phases.',
-    mechanicTitle: 'False-Sun Ambush',
-    mechanicSummary: 'Spawns deceptive mimic feints behind a piercing deep-trench current.',
-    creatureMoves: ['mimic', 'shock', 'ink'],
-    weakPoint: {
-      desc: 'Apex, Spectral, or Polychrome catches (or 2+ Parries) shatter the False Sun.',
-      traits: ['apex', 'spectral'],
-      editions: ['polychrome'],
-      minParries: 2,
+    shortDesc: 'Opens its eyes in the dark beneath a false sun. Strike while it is dark. Freeze when it flares.',
+    mechanicTitle: 'Under the False Sun',
+    duel: {
+      objective: 'Hold your aim on a gold eye to strike it. When the sun flares, do not move at all.',
+      strike: 'Moving during a flare, or striking a red eye',
+      mouse: 'Aim with the mouse, and keep it still during a flare',
+      keys: 'Aim with {L}/{R}/W/S, and let go during a flare',
     },
     phases: [
-      {
-        phaseIndex: 1,
-        name: 'False Dawn',
-        thresholdRatio: 1.0,
-        desc: 'Decoy lures and heavy abyssal pull.',
-        physicsPatch: { speedMult: 1.18, ghostFlickerAmp: 0.3, undertowDrainAdd: 2.0 },
-        armorPlates: 3,
-        armorPctPerPlate: 0.16,
-        weakPointDesc: 'Apex/Spectral, Polychrome, or >= 2 Parries',
-      },
-      {
-        phaseIndex: 2,
-        name: 'Esophagus Trench',
-        thresholdRatio: 0.72,
-        desc: 'Aggressive snags and rapid reversals.',
-        physicsPatch: { speedMult: 1.24, snagIntervalMult: 0.72, switchIntervalMult: 0.82 },
-        armorPlates: 4,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Apex/Spectral, Polychrome, or >= 2 Parries',
-      },
-      {
-        phaseIndex: 3,
-        name: 'Lure Mimicry',
-        thresholdRatio: 0.42,
-        desc: 'High drain and intense electric/ink pressure.',
-        physicsPatch: { speedMult: 1.3, drainMult: 1.24, fatigueGainMult: 0.8 },
-        armorPlates: 4,
-        armorPctPerPlate: 0.15,
-        weakPointDesc: 'Apex/Spectral, Polychrome, or >= 2 Parries',
-      },
-      {
-        phaseIndex: 4,
-        name: 'The Maw Opens',
-        thresholdRatio: 0.18,
-        desc: 'Full abyssal fury; breaks only to true mastery.',
-        physicsPatch: { speedMult: 1.36, drainMult: 1.3, surgeSpikeMult: 1.25, wrongPumpSlipMult: 1.3 },
-        armorPlates: 5,
-        armorPctPerPlate: 0.12,
-        weakPointDesc: 'Apex/Spectral, Polychrome, or >= 2 Parries',
-      },
-    ],
-    rules: [
-      {
-        id: 'boss_abyssal_angler_dread',
-        phase: 'score_penalty',
-        when: { kind: 'rarity_at_most', max: 'rare' },
-        ops: [{ op: 'mult_x', value: 0.7 }],
-      },
+      { phaseIndex: 1, name: 'False Dawn', thresholdRatio: 1, desc: 'Gold eyes only.' },
+      { phaseIndex: 2, name: 'Esophagus Trench', thresholdRatio: 0.72, desc: 'Red eyes open among the gold ones. Leave them alone.' },
+      { phaseIndex: 3, name: 'Lure Mimicry', thresholdRatio: 0.42, desc: 'The sun gives less warning before it flares.' },
+      { phaseIndex: 4, name: 'The Maw Opens', thresholdRatio: 0.18, desc: 'The eyes drift, and the warning stays short.' },
     ],
     taunts: {
       intro: ['You followed every page past the edge of the map. Now stare into my lantern.'],
       phase_shift: ['Closer to the teeth, little hook-bearer!'],
-      armor_break: ['A rib-plate fractures—warm blood in cold water!'],
-      weak_point: ['You struck the lantern-bulb itself!'],
       breakbar_hit: ['The false sun flickers!'],
       line_snap: ['Only the light remains down here.'],
       low_casts: ['One last cast before the trench closes above you.'],
@@ -1005,7 +554,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Gull Gang',
     title: 'Pier Scavengers',
     actRange: [1, 2],
-    shortDesc: 'Swarming seabirds harass your cast; fast lateral darts.',
+    shortDesc: 'Fish dart sideways faster and turn sooner. One armor plate blocks part of each catch.',
     targetScoreMult: 1.25,
     moneyRewardBonus: 4,
     pearlRewardBonus: 1,
@@ -1033,7 +582,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Tollbooth Crab',
     title: 'Claw of the Breakwater',
     actRange: [1, 2],
-    shortDesc: 'Heavy shell plates block raw score until cracked.',
+    shortDesc: 'Two thick shell plates block part of each catch until you break them. Your line drains faster.',
     targetScoreMult: 1.3,
     moneyRewardBonus: 5,
     pearlRewardBonus: 1,
@@ -1061,7 +610,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Ledger Clerk',
     title: 'Junior Syndicate Auditor',
     actRange: [2, 3],
-    shortDesc: 'Taxes standard catches; seeks an audited family match.',
+    shortDesc: 'Names one fish family for inspection. Other catches lose points to his armor, and wrong pumps slip further.',
     targetScoreMult: 1.3,
     moneyRewardBonus: 5,
     pearlRewardBonus: 1,
@@ -1089,7 +638,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Puddlemoss Eel',
     title: 'Bog-Spark Stalker',
     actRange: [2, 3],
-    shortDesc: 'Lurks in brackish reeds and discharges line shocks.',
+    shortDesc: 'Hooked fish swim faster, tire slower, and can shock your line.',
     targetScoreMult: 1.35,
     moneyRewardBonus: 6,
     pearlRewardBonus: 2,
@@ -1117,7 +666,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Ghost Trawler',
     title: 'Wreck of the Pale Hull',
     actRange: [3, 4],
-    shortDesc: 'Drags spectral wakes across the lane and shrouds telegraphs.',
+    shortDesc: 'A steady undertow drains your reel, and fish can fake a turn with a decoy.',
     targetScoreMult: 1.35,
     moneyRewardBonus: 6,
     pearlRewardBonus: 2,
@@ -1145,7 +694,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Bottle Imp',
     title: 'Corked Trickster',
     actRange: [2, 4],
-    shortDesc: 'Unpredictable erratic shifts and cheeky ink puffs.',
+    shortDesc: 'Fish change direction quickly, puff ink, and throw decoys.',
     targetScoreMult: 1.32,
     moneyRewardBonus: 6,
     pearlRewardBonus: 2,
@@ -1173,7 +722,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Diver Dan',
     title: 'Brass-Helm Salvager',
     actRange: [3, 4],
-    shortDesc: 'Heavy diving suit cuts pump progress until armor plates crack.',
+    shortDesc: 'Every pump pulls 10% less, and three armor plates block part of each catch.',
     targetScoreMult: 1.38,
     moneyRewardBonus: 7,
     pearlRewardBonus: 2,
@@ -1201,7 +750,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Siren Trio',
     title: 'Harmonic Reef Choir',
     actRange: [3, 5],
-    shortDesc: 'Three-part mimicry and ink clouds test your parry rhythm.',
+    shortDesc: 'Fast fish that puff ink and throw decoys. A parry breaks a plate.',
     targetScoreMult: 1.4,
     moneyRewardBonus: 7,
     pearlRewardBonus: 2,
@@ -1230,7 +779,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Iron Lamprey',
     title: 'Hull-Biter of the Trench',
     actRange: [4, 5],
-    shortDesc: 'Latches on with high drain and shock discharges.',
+    shortDesc: 'Your line drains faster, and fish can shock it.',
     targetScoreMult: 1.42,
     moneyRewardBonus: 8,
     pearlRewardBonus: 3,
@@ -1258,7 +807,7 @@ export const MINI_BOSS_LIST: MiniBossDef[] = [
     name: 'Mirror Carp',
     title: 'Silver-Foil Illusion',
     actRange: [4, 5],
-    shortDesc: 'Mirrors movement with mimic decoys and rapid reversals.',
+    shortDesc: 'Fast fish that turn quickly and throw decoys.',
     targetScoreMult: 1.45,
     moneyRewardBonus: 8,
     pearlRewardBonus: 3,
@@ -1322,7 +871,7 @@ export const HEAT_STEPS: readonly HeatStepSpec[] = [
   {
     level: 5,
     name: 'Reinforced Scales',
-    desc: 'Bosses and Mini-Bosses gain +1 Armor Plate.',
+    desc: 'Mini-Bosses gain +1 Armor Plate. Tide Boss duels run 8% faster.',
     targetScoreMultDelta: 0.05,
     bonusBossArmorPlates: 1,
   },
@@ -1444,7 +993,7 @@ function getMiniBossPhase2Patch(mini: MiniBossDef): Partial<PhysicsMod> {
   return { speedMult: 1.1, drainMult: 1.08, switchIntervalMult: 0.9 };
 }
 
-export function getMiniBossPhaseSpecs(mini: MiniBossDef): [BossPhaseSpec, BossPhaseSpec] {
+export function getMiniBossPhaseSpecs(mini: MiniBossDef): [MiniBossPhaseSpec, MiniBossPhaseSpec] {
   const phase2Physics = mergePhysicsMod(
     mergePhysicsMod(createDefaultPhysicsMod(), mini.physicsPatch),
     getMiniBossPhase2Patch(mini),
@@ -1464,7 +1013,7 @@ export function getMiniBossPhaseSpecs(mini: MiniBossDef): [BossPhaseSpec, BossPh
       phaseIndex: 2,
       name: `${mini.name} Surge`,
       thresholdRatio: 0.5,
-      desc: `${mini.name} escalates with tighter currents and quicker turns.`,
+      desc: `Second half: fish swim ${Math.round((getMiniBossPhase2Patch(mini).speedMult! - 1) * 100)}% faster and turn sooner.`,
       physicsPatch: phase2Physics,
       armorPlates: mini.armorPlates,
       armorPctPerPlate: mini.armorPctPerPlate,
@@ -1501,98 +1050,27 @@ export function getActiveBossPhaseSpec(fight: BossFightState): BossPhaseSpec {
   return phases[idx];
 }
 
-export interface EndlessBossScaling {
-  tier: number;
-  bonusArmorPlates: number;
-  physicsPatch: Partial<PhysicsMod>;
-  extraMoves: CreatureMoveKind[];
+/** Endless milestones (Tides 11, 15, 20, 25 and 30) that each speed up Tide Boss duels. */
+export function getEndlessBossTier(tide = 0): number {
+  return [11, 15, 20, 25, 30].filter((t) => tide >= t).length;
 }
 
-/** Milestone Endless scaling for Tide 11+ bosses (never applied to Sea Chart mini-bosses). */
-export function getEndlessBossScaling(tide = 0): EndlessBossScaling {
-  const t = Math.floor(tide);
-  if (t < 11) {
-    return { tier: 0, bonusArmorPlates: 0, physicsPatch: {}, extraMoves: [] };
-  }
-  if (t < 15) {
-    return {
-      tier: 1,
-      bonusArmorPlates: 0,
-      physicsPatch: { speedMult: 1.04, drainMult: 1.04 },
-      extraMoves: [],
-    };
-  }
-  if (t < 20) {
-    return {
-      tier: 2,
-      bonusArmorPlates: 1,
-      physicsPatch: { speedMult: 1.08, drainMult: 1.08, switchIntervalMult: 0.96 },
-      extraMoves: ['ink'],
-    };
-  }
-  if (t < 25) {
-    return {
-      tier: 3,
-      bonusArmorPlates: 1,
-      physicsPatch: { speedMult: 1.12, drainMult: 1.12, switchIntervalMult: 0.92 },
-      extraMoves: ['ink', 'shock'],
-    };
-  }
-  if (t < 30) {
-    return {
-      tier: 4,
-      bonusArmorPlates: 2,
-      physicsPatch: { speedMult: 1.16, drainMult: 1.16, switchIntervalMult: 0.88, snagIntervalMult: 0.92 },
-      extraMoves: ['ink', 'shock', 'mimic'],
-    };
-  }
-  return {
-    tier: 5,
-    bonusArmorPlates: 2,
-    physicsPatch: { speedMult: 1.22, drainMult: 1.2, switchIntervalMult: 0.85, snagIntervalMult: 0.88 },
-    extraMoves: ['ink', 'shock', 'mimic'],
-  };
+/** How fast a Tide Boss duel runs: later Tides, Heat 5 and Endless milestones all quicken it. */
+export function getDuelSpeed(tide: number, heat: HeatLevel): number {
+  const pace = 0.9 + 0.02 * Math.min(10, Math.max(1, tide)) + 0.06 * getEndlessBossTier(tide);
+  return Math.round(pace * (heat >= 5 ? 1.08 : 1) * 1000) / 1000;
 }
 
-export function getEffectiveBossPhysicsMod(
-  fight: BossFightState,
-  heat: HeatLevel = 0,
-  tide?: number,
-): PhysicsMod {
-  let mod = createDefaultPhysicsMod();
-  const phase = getActiveBossPhaseSpec(fight);
-  mod = mergePhysicsMod(mod, phase.physicsPatch);
-  if (!fight.miniBossId && tide !== undefined && tide >= 11) {
-    mod = mergePhysicsMod(mod, getEndlessBossScaling(tide).physicsPatch);
-  }
-  return applyHeatToPhysicsMod(mod, heat);
-}
-
-const LAST_LIGHT_SEAL_MOVES: readonly CreatureMoveKind[][] = [
-  ['ink'],
-  ['shock'],
-  ['mimic'],
-  ['ink', 'shock', 'mimic'],
-];
-
-export function getEffectiveBossCreatureMoves(
-  fight: Pick<BossFightState, 'bossId' | 'miniBossId'> & { currentPhaseIndex?: number },
-  tide?: number,
-): CreatureMoveKind[] {
-  if (fight.miniBossId) {
-    return [...MINI_BOSS_BY_ID[fight.miniBossId].creatureMoves];
-  }
-  const base =
-    fight.bossId === 'last_light' && fight.currentPhaseIndex !== undefined
-      ? LAST_LIGHT_SEAL_MOVES[Math.max(0, Math.min(LAST_LIGHT_SEAL_MOVES.length - 1, fight.currentPhaseIndex))]
-      : V2_BOSS_BY_ID[fight.bossId].creatureMoves;
-  const extra = tide !== undefined && tide >= 11 ? getEndlessBossScaling(tide).extraMoves : [];
-  return [...new Set([...base, ...extra])];
+/** Reel physics of a mini-boss fight, including its second-half surge and Heat. */
+export function getMiniBossPhysicsMod(fight: BossFightState, heat: HeatLevel = 0): PhysicsMod {
+  const phases = getMiniBossPhaseSpecs(MINI_BOSS_BY_ID[fight.miniBossId!]);
+  const phase = phases[Math.min(phases.length - 1, fight.currentPhaseIndex)];
+  return applyHeatToPhysicsMod(mergePhysicsMod(createDefaultPhysicsMod(), phase.physicsPatch), heat);
 }
 
 export function getBossTaunt(
   bossId: V2BossRuleId,
-  trigger: BossTauntTrigger,
+  trigger: BossEventTrigger,
   rng: () => number = Math.random,
 ): string {
   const pool = V2_BOSS_BY_ID[bossId].taunts[trigger];
@@ -1618,7 +1096,6 @@ export function createBossFightState(params: {
   const heatMods = getHeatModifiers(heat);
   const boss = V2_BOSS_BY_ID[params.bossId];
   const mini = params.miniBossId ? MINI_BOSS_BY_ID[params.miniBossId] : null;
-  const endlessScaling = mini ? null : getEndlessBossScaling(params.tide);
   const maxResolve = Math.max(100, Math.round(params.maxResolve));
 
   const phases = mini ? getMiniBossPhaseSpecs(mini) : boss.phases;
@@ -1628,9 +1105,7 @@ export function createBossFightState(params: {
     thresholds.unshift(Math.max(1, Math.round(maxResolve * 0.18)));
   }
 
-  const phase1 = phases[0];
-  const basePlates = mini ? mini.armorPlates : phase1.armorPlates;
-  const needsDecree = params.bossId === 'ledger_audit' || params.miniBossId === 'mb_ledger_clerk';
+  const needsDecree = params.miniBossId === 'mb_ledger_clerk';
 
   return {
     bossId: params.bossId,
@@ -1639,7 +1114,7 @@ export function createBossFightState(params: {
     currentPhaseIndex: 0,
     breakbarThresholds: thresholds,
     activeBreakbarIndex: 0,
-    armorPlatesRemaining: basePlates + heatMods.bonusBossArmorPlates + (endlessScaling?.bonusArmorPlates ?? 0),
+    armorPlatesRemaining: mini ? mini.armorPlates + heatMods.bonusBossArmorPlates : 0,
     weakPointTriggeredCount: 0,
     championSpawnedInPhase: false,
     grudgeActive: false,
@@ -1689,7 +1164,7 @@ export interface BossCatchHitResult {
 }
 
 /**
- * Evaluates a catch against boss/mini-boss armor plates, weak points, and breakbars.
+ * Evaluates a catch against breakbars, plus the armor plates and weak points of mini-bosses.
  * - Weak Points bypass current armor mitigation and shatter 1 Armor Plate.
  * - Breakbars cap single-catch overflow, advance to the next phase, and refresh phase Armor Plates.
  */
@@ -1707,20 +1182,16 @@ export function evaluateBossCatchHit(
   const rng = params.rng ?? Math.random;
   const heat = params.heat ?? 0;
   const heatMods = getHeatModifiers(heat);
-  const boss = V2_BOSS_BY_ID[fight.bossId];
   const mini = fight.miniBossId ? MINI_BOSS_BY_ID[fight.miniBossId] : null;
-  const endlessArmorBonus = mini ? 0 : getEndlessBossScaling(params.tide).bonusArmorPlates;
   const phases = getFightPhases(fight);
-  const phaseSpec = getActiveBossPhaseSpec(fight);
+  const weakPointHit = mini !== null && checkWeakPointHit(mini.weakPoint, params.fish, fight.currentDecreeFamily);
 
-  const weakRule = mini ? mini.weakPoint : boss.weakPoint;
-  const weakPointHit = checkWeakPointHit(weakRule, params.fish, fight.currentDecreeFamily);
-
-  let armorPlatesRemaining = fight.armorPlatesRemaining;
+  // Tide Bosses have no armor. Ignore plates left over in fights saved before duels.
+  let armorPlatesRemaining = mini ? fight.armorPlatesRemaining : 0;
   let armorBlockedPct = 0;
   let brokeArmorPlate = false;
 
-  const pctPerPlate = mini ? mini.armorPctPerPlate : phaseSpec.armorPctPerPlate;
+  const pctPerPlate = mini?.armorPctPerPlate ?? 0;
   if (weakPointHit) {
     if (armorPlatesRemaining > 0) {
       armorPlatesRemaining -= 1;
@@ -1736,20 +1207,7 @@ export function evaluateBossCatchHit(
     }
   }
 
-  let resolveBonusMult = 1;
-  if (!mini && fight.bossId === 'snag' && brokeArmorPlate) {
-    resolveBonusMult *= 1.15;
-  }
-  if (
-    !mini &&
-    fight.bossId === 'ledger_audit' &&
-    Boolean(fight.currentDecreeFamily) &&
-    params.fish.family === fight.currentDecreeFamily
-  ) {
-    resolveBonusMult *= 1.15;
-  }
-
-  const afterArmor = Math.max(0, Math.round(params.rawPoints * (1 - armorBlockedPct) * resolveBonusMult));
+  const afterArmor = Math.max(0, Math.round(params.rawPoints * (1 - armorBlockedPct)));
   let cappedPoints = afterArmor;
   let hitBreakbar = false;
   let phaseChanged = false;
@@ -1807,10 +1265,8 @@ export function evaluateBossCatchHit(
     currentPhaseIndex = targetPhaseIndex;
     phaseChanged = true;
     championSpawnedInPhase = false;
-    const newPhase = phases[currentPhaseIndex];
-    armorPlatesRemaining =
-      (mini ? mini.armorPlates : newPhase.armorPlates) + heatMods.bonusBossArmorPlates + endlessArmorBonus;
-    if (fight.bossId === 'ledger_audit' || fight.miniBossId === 'mb_ledger_clerk') {
+    armorPlatesRemaining = mini ? mini.armorPlates + heatMods.bonusBossArmorPlates : 0;
+    if (fight.miniBossId === 'mb_ledger_clerk') {
       nextDecree = rollDecreeFamily(rng);
     }
   }
@@ -1829,12 +1285,12 @@ export function evaluateBossCatchHit(
   } else if (hitBreakbar) {
     tauntTrigger = 'breakbar_hit';
     taunt = mini ? mini.taunts.armor_break : getBossTaunt(fight.bossId, 'breakbar_hit', rng);
-  } else if (weakPointHit) {
+  } else if (mini && weakPointHit) {
     tauntTrigger = 'weak_point';
-    taunt = mini ? mini.taunts.weak_point : getBossTaunt(fight.bossId, 'weak_point', rng);
-  } else if (brokeArmorPlate) {
+    taunt = mini.taunts.weak_point;
+  } else if (mini && brokeArmorPlate) {
     tauntTrigger = 'armor_break';
-    taunt = mini ? mini.taunts.armor_break : getBossTaunt(fight.bossId, 'armor_break', rng);
+    taunt = mini.taunts.armor_break;
   } else if (!mini && (grudgeActive || newScore >= fight.maxResolve * 0.5) && cappedPoints > 0) {
     tauntTrigger = 'player_ahead';
     taunt = getBossTaunt(fight.bossId, 'player_ahead', rng);
@@ -1866,7 +1322,7 @@ export function evaluateBossCatchHit(
 /** Updates boss fight state for non-catch dynamic triggers (line snap, low casts, tax, victory/defeat). */
 export function applyBossFightEvent(
   fight: BossFightState,
-  trigger: BossTauntTrigger,
+  trigger: BossEventTrigger,
   extra: {
     durabilityLost?: number;
     taxPaid?: number;
