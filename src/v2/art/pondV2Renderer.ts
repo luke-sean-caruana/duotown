@@ -396,6 +396,27 @@ function currentRodPose(ctx: CanvasRenderingContext2D, state: PondV2RenderState,
   return pose;
 }
 
+function drawSky(px: Pixels, theme: ActTheme, w: number, surface: number) {
+  px.rect(theme.sky, 0, 0, w, surface);
+  for (let row = 0; row < surface; row += 3) {
+    const alpha = Math.round(255 * (row / surface) ** 2).toString(16).padStart(2, '0');
+    px.rect(theme.horizonGlow + alpha, 0, row, w, 3);
+  }
+}
+
+/** The view with nobody fishing in it, for story scenes. `skyline` is the share of sky. Its water is dark enough to read over. */
+export function drawOutlook(ctx: CanvasRenderingContext2D, theme: ActTheme, skyline: number, t: number): void {
+  const { width: w, height: h } = ctx.canvas;
+  const px = pixelTools(ctx);
+  const surface = Math.round(h * skyline);
+  drawSky(px, theme, w, surface);
+  horizon(px, theme, w, surface, t, false);
+  drawWater(px, theme, w, h, surface, t);
+  for (let band = 0; band < 6; band++) {
+    px.rect('#07182a' + ['55', '90', 'b4', 'c8', 'd4', 'dc'][band], 0, surface + band * 5, w, band === 5 ? h : 5);
+  }
+}
+
 export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderState, t: number): void {
   const { width: w, height: h } = ctx.canvas;
   if (w < 2 || h < 2) return;
@@ -428,11 +449,7 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   const far = panned(px, -overscan - Math.round(yaw * overscan));
   const farW = w + overscan * 2;
   const { rect, line, shine } = px;
-  rect(theme.sky, 0, 0, w, surface);
-  for (let row = 0; row < surface; row += 3) {
-    const alpha = Math.round(255 * (row / surface) ** 2).toString(16).padStart(2, '0');
-    rect(theme.horizonGlow + alpha, 0, row, w, 3);
-  }
+  drawSky(px, theme, w, surface);
   if (!reducedMotion && state.bossArrivedAtSec != null) {
     drawArrivalLightning(px, w, surface, t - state.bossArrivedAtSec);
   }

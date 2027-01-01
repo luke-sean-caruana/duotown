@@ -867,15 +867,224 @@
 }
 
 /* ========================================================================= */
-/* SEA CHART VIEW (5x3 DAG + Fixed 5.5rem Footer)                            */
+/* STORY SCENES: conversations fill the window                                */
+/* ========================================================================= */
+.v2-story-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  background: #07182a;
+}
+
+.v2-story {
+  --story-text: clamp(2.4rem, 2.4vw + 3.4vh, 5.2rem);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.v2-story-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.v2-story-portrait {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: 3vw;
+  line-height: 0;
+  animation: v2-story-enter 0.3s steps(5);
+}
+
+@keyframes v2-story-enter {
+  from {
+    transform: translateX(-4rem);
+    opacity: 0;
+  }
+}
+
+.v2-story-words {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 2rem 5vw 2rem 4vw;
+}
+
+.v2-story-title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-weight: 400;
+  font-size: 2.6rem;
+  line-height: 1;
+  color: var(--v2-ink-main);
+  text-shadow: 3px 3px 0 var(--v2-abyss);
+}
+
+.v2-story-line {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  animation: v2-story-line 0.3s ease-out;
+}
+
+/* The chapter title keeps its place whoever is talking. */
+.v2-story-screen:not(.v2-story-dialog) .v2-story-title {
+  position: fixed;
+  top: 2rem;
+  left: 3vw;
+}
+
+/* Spoken lines sit on the water, clear of the horizon. */
+.v2-story-screen:not(.v2-story-dialog) .v2-story-line {
+  margin-top: auto;
+  height: 62vh;
+  justify-content: center;
+}
+
+@keyframes v2-story-line {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+}
+
+.v2-story-line h3 {
+  margin: 0;
+  font-family: var(--font-head);
+  font-weight: 400;
+  font-size: 2.6rem;
+  line-height: 1;
+  color: var(--v2-gold);
+}
+
+.v2-story-line p {
+  margin: 0;
+  max-width: 26em;
+  font-size: var(--story-text);
+  line-height: 1.12;
+  color: var(--v2-ink-main);
+  text-wrap: pretty;
+}
+
+.v2-story-narrated .v2-story-words {
+  align-items: center;
+  padding-inline: 8vw;
+}
+
+.v2-story-narrated .v2-story-line {
+  text-align: center;
+  align-items: center;
+}
+
+.v2-story-ink .v2-story-line :is(h3, p) {
+  color: #ff6d84;
+}
+
+.v2-story-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-self: stretch;
+  gap: 1rem;
+  flex-shrink: 0;
+}
+
+.v2-story-screen .v2-btn {
+  font-size: 1.9rem;
+  padding: 0.45rem 1.4rem;
+}
+
+/* Conversations with choices: events and the debt audit. */
+.v2-story-talk {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  outline: none;
+}
+
+.v2-story-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.5rem;
+}
+
+.v2-story-purse {
+  font-size: var(--fs-l);
+  padding: 0.1rem 0.6rem;
+  background: var(--v2-panel-deep);
+}
+
+.v2-story-purse b {
+  font-family: var(--font-head);
+  font-weight: 400;
+  color: var(--v2-gold);
+  margin-right: 0.6rem;
+}
+
+.v2-story-purse b:last-child {
+  margin-right: 0;
+}
+
+.v2-story-dialog .v2-story {
+  --story-text: clamp(1.8rem, 1.2vw + 1.9vh, 3rem);
+  --fs-s: 1.28rem;
+  --fs-m: 1.45rem;
+  --fh-s: 1.6rem;
+}
+
+.v2-story-dialog .v2-story-words {
+  padding: 1.6rem 3vw 1.4rem;
+}
+
+.v2-story-body {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: calc(20vh - 4.6rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  overflow-y: auto;
+}
+
+.v2-story-body > :first-child {
+  margin-top: auto;
+}
+
+.v2-story-body .v2-choice-btn {
+  flex-shrink: 0;
+  padding: 0.5rem 0.9rem;
+  box-shadow: inset 0 0 0 2px var(--v2-border);
+}
+
+.v2-story-outcome {
+  margin: 0;
+  font-size: var(--story-text);
+  line-height: 1.12;
+  color: var(--v2-gold);
+}
+
+/* ========================================================================= */
+/* SEA CHART VIEW: a parchment map on the chart table, with a details strip   */
 /* ========================================================================= */
 .v2-chart-view {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
   height: 100%;
   min-height: 0;
-  padding: 0.55rem;
+  background: #16273a;
+  border: 2px solid var(--v2-border-dark);
   overflow: hidden;
 }
 
@@ -884,8 +1093,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
+  padding: 0.35rem 0.6rem;
+  background: var(--v2-panel-deep);
   flex-shrink: 0;
   min-width: 0;
+}
+
+.v2-chart-act {
+  margin: 0 auto 0 0.4rem;
+  font-family: var(--font-head);
+  font-size: var(--fh-s);
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .v2-campaign-strip {
@@ -943,131 +1163,168 @@
   position: relative;
   flex: 1 1 0;
   min-height: 0;
-  background: var(--v2-sea);
   overflow: hidden;
-  padding: 0.5rem 0.65rem;
 }
 
-.v2-chart-svg {
+.v2-chart-map {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
+  image-rendering: pixelated;
 }
 
-.v2-chart-grid {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  grid-template-rows: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem 0.65rem;
-  align-items: center;
-  justify-items: stretch;
+.v2-chart-stops {
+  position: absolute;
+  inset: 0;
 }
 
+/* The picture's center sits on the stop's spot; the name hangs under it. */
 .v2-chart-node {
-  width: 100%;
-  max-width: 100%;
-  min-height: 3.9rem;
-  padding: 0.32rem 0.42rem;
-  background: var(--v2-panel);
+  --chart-ink: #2b2740;
+  position: absolute;
+  width: 17%;
+  transform: translate(-50%, -24px);
+  padding: 0;
+  background: none;
   border: 0;
-  box-shadow: none;
-  color: var(--v2-ink-main);
-  display: flex;
-  align-items: center;
-  gap: 0.42rem;
-  text-align: left;
-  cursor: pointer;
-  min-width: 0;
-}
-
-.v2-chart-node.reachable {
-  background: #172b3e;
-  box-shadow: inset 0 -2px 0 0 var(--v2-teal);
-}
-
-.v2-chart-node.reachable:hover {
-  background: #1f3952;
-}
-
-.v2-chart-node.selected {
-  background: var(--v2-panel-raised);
-  box-shadow: inset 0 -2px 0 0 var(--v2-gold);
-}
-
-.v2-chart-node.cleared {
-  background: #10241b;
-  box-shadow: inset 0 -2px 0 0 var(--v2-emerald-dark);
-  opacity: 0.86;
-}
-
-.v2-chart-node.locked {
-  background: #10283f;
-  color: #8fb0c8;
-  cursor: pointer;
-}
-
-.v2-chart-node.locked .v2-sprite-wrap {
-  opacity: 0.6;
-}
-
-.v2-chart-node.skipped {
-  opacity: 0.36;
-}
-
-.v2-chart-node-body {
+  color: var(--chart-ink);
   display: flex;
   flex-direction: column;
-  gap: 0.08rem;
-  min-width: 0;
-  flex: 1 1 0;
+  align-items: center;
+  text-align: center;
+  cursor: pointer;
+}
+
+.v2-chart-node .v2-sprite-wrap {
+  position: relative;
+}
+
+.v2-chart-node.reachable .v2-sprite-wrap {
+  animation: v2-chart-bob 1.4s steps(4) infinite alternate;
+}
+
+@keyframes v2-chart-bob {
+  to {
+    transform: translateY(-6px);
+  }
+}
+
+.v2-chart-node.locked .v2-sprite-wrap img {
+  filter: sepia(1) saturate(0.55) brightness(0.9);
+  opacity: 0.5;
+}
+
+/* Names are lettered straight onto the chart, with the paper left bare around the ink. */
+.v2-chart-node-body {
+  --halo: #f6e8c2;
+  max-width: 100%;
+  margin-top: 0.1rem;
+  padding: 0.05rem 0.4rem 0.1rem;
+  text-shadow:
+    2px 0 var(--halo), -2px 0 var(--halo), 0 2px var(--halo), 0 -2px var(--halo),
+    2px 2px var(--halo), -2px 2px var(--halo), 2px -2px var(--halo), -2px -2px var(--halo);
+}
+
+.v2-chart-node:is(.locked, .skipped) .v2-chart-node-body {
+  --halo: #ecd8a6;
+  color: #5f4523;
+}
+
+.v2-chart-node.skipped .v2-sprite-wrap {
+  opacity: 0.5;
+}
+
+.v2-chart-node:hover .v2-chart-node-body {
+  --halo: #fffdf0;
 }
 
 .v2-chart-node-title {
+  display: block;
   font-family: var(--font-head);
-  font-size: calc(var(--fh-s) * 0.92);
+  font-size: calc(var(--fh-s) * 0.95);
   font-weight: 400;
-  line-height: 1;
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-
-.v2-chart-node-glyph {
-  display: inline-block;
-  margin-right: 0.24rem;
-  font-weight: 700;
-}
-
-.v2-glyph-reachable {
-  color: var(--v2-teal);
-}
-
-.v2-glyph-cleared {
-  color: var(--v2-emerald);
-}
-
-.v2-glyph-skipped {
-  color: var(--v2-ink-muted);
+  line-height: 0.92;
+  text-wrap: balance;
 }
 
 .v2-chart-node-sub {
+  display: block;
   font-size: var(--fs-xs);
-  color: var(--v2-ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1;
 }
 
-/* Fixed 5.5rem Sea Chart Footer (Node Detail OR Story Beat) */
+.v2-chart-node-glyph {
+  margin-right: 0.24rem;
+}
+
+.v2-glyph-cleared {
+  color: #b8302f;
+}
+
+/* Red wax-pencil corners around the chosen stop. */
+.v2-chart-node.selected {
+  z-index: 1;
+}
+
+.v2-chart-node.selected .v2-chart-node-body {
+  text-shadow: none;
+  background: #b8302f;
+  color: #fff6dd;
+}
+
+.v2-chart-node.selected :is(.v2-glyph-cleared, .v2-glyph-skipped) {
+  color: inherit;
+}
+
+.v2-chart-node.selected .v2-sprite-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  --c: #b8302f;
+  background:
+    linear-gradient(var(--c) 0 0) 0 0 / 14px 4px, linear-gradient(var(--c) 0 0) 0 0 / 4px 14px,
+    linear-gradient(var(--c) 0 0) 100% 0 / 14px 4px, linear-gradient(var(--c) 0 0) 100% 0 / 4px 14px,
+    linear-gradient(var(--c) 0 0) 0 100% / 14px 4px, linear-gradient(var(--c) 0 0) 0 100% / 4px 14px,
+    linear-gradient(var(--c) 0 0) 100% 100% / 14px 4px, linear-gradient(var(--c) 0 0) 100% 100% / 4px 14px;
+  background-repeat: no-repeat;
+}
+
+.v2-root .v2-chart-node:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.v2-root .v2-chart-node:focus-visible .v2-chart-node-body {
+  outline: 3px solid #2b2740;
+}
+
+/* The pictures grow and shrink with the map, in whole steps of their 24-pixel grid. */
+@media (max-height: 650px) {
+  .v2-chart-node {
+    transform: translate(-50%, -12px);
+  }
+
+  .v2-chart-node .v2-sprite-wrap,
+  .v2-chart-node .v2-sprite-img {
+    width: 24px !important;
+    height: 24px !important;
+  }
+}
+
+@media (min-height: 1000px) {
+  .v2-chart-node {
+    transform: translate(-50%, -36px);
+  }
+
+  .v2-chart-node .v2-sprite-wrap,
+  .v2-chart-node .v2-sprite-img {
+    width: 72px !important;
+    height: 72px !important;
+  }
+}
+
+/* Fixed-height details for the selected stop */
 .v2-chart-footer {
   height: var(--v2-chart-footer-h);
   flex: 0 0 var(--v2-chart-footer-h);
@@ -1078,6 +1335,15 @@
   justify-content: space-between;
   gap: 0.85rem;
   overflow: hidden;
+}
+
+.v2-chart-footer > * {
+  transition: opacity 0.25s;
+}
+
+.v2-chart-footer.waiting > * {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .v2-footer-left {
@@ -2474,7 +2740,10 @@
   .v2-lane-pull-right,
   .v2-parry-starburst,
   .v2-ux-guide-bite,
-  .v2-reveal-pop {
+  .v2-reveal-pop,
+  .v2-story-portrait,
+  .v2-story-line,
+  .v2-chart-node .v2-sprite-wrap {
     animation: none !important;
   }
 }

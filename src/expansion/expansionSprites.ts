@@ -2,7 +2,7 @@ import type { Edition } from '../types/game';
 import type { ExpansionSpriteId } from './types';
 
 // A dot is transparent. All art, including edition highlights, lives on the native pixel grid.
-const colors: Record<string, string> = {
+export const expansionPalette: Record<string, string> = {
   '#': '#0d1522',
   'n': '#223050',
   'b': '#415475',
@@ -500,7 +500,7 @@ function frameCanvas(id: ExpansionSpriteId, edition: Edition, phase: number) {
     for (let x = 0; x < w; x++) {
       const pixel = row[x];
       if (pixel === '.') continue;
-      ctx.fillStyle = colors[pixel];
+      ctx.fillStyle = expansionPalette[pixel];
       ctx.fillRect(x, y, 1, 1);
       if (!tint || pixel === '#') continue;
 

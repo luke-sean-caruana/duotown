@@ -353,18 +353,31 @@ export function TitleScreenV2({
                   aria-pressed={origin.rodId === selectedRodId}
                   data-testid={`origin-card-${origin.rodId}`}
                 >
-                  {origin.anglerName}
-                  <small>{ANGLER_PITCH[origin.rodId]}</small>
+                  <V2Sprite id={`angler_${origin.rodId}`} size={72} />
+                  <span>
+                    {origin.anglerName}
+                    <small>{ANGLER_PITCH[origin.rodId]}</small>
+                  </span>
                 </button>
               ))}
             </div>
             <section className="bt-sheet" aria-live="polite">
               <div className="bt-sheet-head">
+                <V2Sprite
+                  key={selectedRodId}
+                  className="bt-portrait"
+                  id={`angler_${selectedRodId}`}
+                  size={192}
+                  alt={selected.anglerName}
+                />
                 <div>
                   <h3>{selected.title}</h3>
                   <p>{selected.backstory}</p>
+                  <p className="bt-rod">
+                    <V2Sprite id={ROD_BY_ID[selectedRodId].spriteId} size={48} />
+                    {ROD_BY_ID[selectedRodId].name}
+                  </p>
                 </div>
-                <V2Sprite id={ROD_BY_ID[selectedRodId].spriteId} size={96} alt={ROD_BY_ID[selectedRodId].name} />
               </div>
               <AnglerFacts rodId={selectedRodId} heat={selectedHeat} />
             </section>
@@ -389,6 +402,7 @@ export function TitleScreenV2({
           </header>
           <section className="bt-sheet bt-sheet-narrow">
             <div className="bt-sheet-head">
+              <V2Sprite className="bt-portrait" id={`angler_${daily.rodId}`} size={192} alt={dailyAngler.anglerName} />
               <div>
                 <h3>{daily.title}</h3>
                 <p>{toNauticalCopy(daily.ruleDesc)}.</p>
@@ -397,7 +411,6 @@ export function TitleScreenV2({
                   midnight UTC.
                 </p>
               </div>
-              <V2Sprite id={ROD_BY_ID[daily.rodId].spriteId} size={96} alt={ROD_BY_ID[daily.rodId].name} />
             </div>
             <dl className="bt-facts">
               <Fact label="Date">{daily.dateKey}</Fact>

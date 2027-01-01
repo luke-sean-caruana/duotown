@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TIDE_TAG_BY_ID } from '../../data/catalog';
 import { MINI_BOSS_BY_ID, V2_BOSS_BY_ID } from '../bosses/bosses';
 import { V2_LOCATION_BY_ID, V2_WATER_TYPE_LABELS } from '../content/registry';
-import { NPCS } from '../narrative/npcs';
+import { layoutChart } from '../art/chartLayout';
+import { ACTS } from '../narrative/campaign';
 import type { V2BossRuleId, V2LocationId } from '../types/ids';
 import type { ChartNode, ChartNodeKind, ChartNodeState, V2RunState } from '../types/state';
+import { ChartParchment, type Unroll } from './ChartParchment';
 import { toNauticalCopy } from './nauticalCopy';
 import { formatCompact } from './SidebarHud';
 import { V2Sprite } from './V2Sprite';
@@ -15,8 +17,6 @@ export interface SeaChartViewProps {
   onSelectLocation: (locationId: V2LocationId) => void;
   onEnterNode: (nodeId: string) => void;
   onSkipNode: (nodeId: string) => void;
-  onAdvanceBeat: () => void;
-  onSkipBeat: () => void;
 }
 
 const CAMPAIGN_PIPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
@@ -65,15 +65,10 @@ function formatPearls(count: number): string {
   return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
 }
 
-function nodeCenter(node: ChartNode): { x: number; y: number } {
-  return {
-    x: 10 + node.col * 20,
-    y: 17 + node.row * 33,
-  };
-}
+/** The last chart opened. A new tide's chart is tied with a ribbon; this one just springs open. */
+let chartOnTable = '';
 
 const NODE_STATUS_GLYPH: Partial<Record<ChartNodeState, string>> = {
-  reachable: '▸',
   cleared: '✓',
   skipped: '⊘',
 };
@@ -146,11 +141,17 @@ export function SeaChartView({
   onSelectLocation,
   onEnterNode,
   onSkipNode,
-  onAdvanceBeat,
-  onSkipBeat,
 }: SeaChartViewProps) {
   const { chart } = run;
-  const pendingBeat = run.narrative.pendingBeat;
+  const chartKey = `${run.runId}:${chart.tide}`;
+  const [unroll, setUnroll] = useState<Unroll>(() => (chartOnTable === chartKey ? 'loose' : 'tied'));
+  const rolledUp = unroll !== 'flat';
+  const layout = useMemo(() => layoutChart(chart.nodes), [chart.nodes]);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const layFlat = useCallback(() => {
+    chartOnTable = chartKey;
+    setUnroll('flat');
+  }, [chartKey]);
 
   const firstReachableId = useMemo(
     () => chart.nodes.find((n) => n.state === 'reachable')?.id ?? chart.nodes[0]?.id ?? null,
@@ -166,24 +167,6 @@ export function SeaChartView({
     setSelectedNodeId(firstReachableId);
   }, [chart.tide, firstReachableId]);
 
-  // Keyboard Space/Enter advance and Esc skip for active Story Beats (guarded against key repeat)
-  useEffect(() => {
-    if (!pendingBeat || modalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
-      if (e.code === 'Space' || e.code === 'Enter') {
-        e.preventDefault();
-        onAdvanceBeat();
-      } else if (e.code === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onSkipBeat();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [pendingBeat, modalOpen, onAdvanceBeat, onSkipBeat]);
-
   const nodeById = useMemo(
     () => new Map(chart.nodes.map((node) => [node.id, node])),
     [chart.nodes],
@@ -193,19 +176,6 @@ export function SeaChartView({
     (selectedNodeId ? nodeById.get(selectedNodeId) : null) ??
     (firstReachableId ? nodeById.get(firstReachableId) : null) ??
     null;
-
-  const edges = useMemo(() => {
-    const result: { key: string; from: ChartNode; to: ChartNode }[] = [];
-    for (const node of chart.nodes) {
-      for (const nextId of node.nextIds) {
-        const target = nodeById.get(nextId);
-        if (target) {
-          result.push({ key: `${node.id}->${target.id}`, from: node, to: target });
-        }
-      }
-    }
-    return result;
-  }, [chart.nodes, nodeById]);
 
   const secretBossUnlocked =
     run.tide === 10 &&
@@ -217,12 +187,6 @@ export function SeaChartView({
   const resolveBossId = (node: ChartNode): V2BossRuleId | undefined =>
     node.kind === 'tide_boss' && secretBossUnlocked ? 'abyssal_angler' : node.bossId;
 
-  const currentBeatLine = pendingBeat?.lines[0] ?? null;
-  const beatSpeakerSprite =
-    currentBeatLine && currentBeatLine.speaker !== 'narrator' && currentBeatLine.speaker !== 'boss'
-      ? NPCS[currentBeatLine.speaker].spriteId
-      : 'ui_chart_shoreline';
-
   const selectedBossId = selectedNode ? resolveBossId(selectedNode) : undefined;
   const selectedLoc = selectedNode?.locationId
     ? V2_LOCATION_BY_ID[selectedNode.locationId]
@@ -233,7 +197,7 @@ export function SeaChartView({
 
   const handleEnterSelected = useCallback(
     (node: ChartNode) => {
-      if (node.state !== 'reachable' || pendingBeat) return;
+      if (node.state !== 'reachable') return;
       if (
         (node.col === 0 || node.kind === 'water_choice') &&
         node.locationId &&
@@ -243,14 +207,23 @@ export function SeaChartView({
       }
       onEnterNode(node.id);
     },
-    [chart.selectedLocationId, onEnterNode, onSelectLocation, pendingBeat],
+    [chart.selectedLocationId, onEnterNode, onSelectLocation],
   );
 
   // Full 2D Arrow-Key roving focus + selection, Enter to sail, and S for Skip Tag
   useEffect(() => {
-    if (modalOpen || pendingBeat) return;
+    if (modalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
+
+      // Someone tapping through the story should open the chart, not sail off it.
+      if (rolledUp) {
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          if (!e.repeat) layFlat();
+        }
+        return;
+      }
 
       if (
         e.key === 'ArrowUp' ||
@@ -292,10 +265,10 @@ export function SeaChartView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chart.nodes, handleEnterSelected, modalOpen, onSkipNode, pendingBeat, selectedNode]);
+  }, [chart.nodes, handleEnterSelected, layFlat, modalOpen, onSkipNode, rolledUp, selectedNode]);
 
   return (
-    <section className="v2-panel v2-chart-view" aria-label="Sea chart" data-testid="v2-sea-chart">
+    <section className="v2-chart-view" aria-label="Sea chart" data-testid="v2-sea-chart">
       {/* Top Strip: 10-Pip Campaign Progress + Active Tags */}
       <div className="v2-chart-top">
         <div className="v2-campaign-strip" aria-label="Campaign tide progress">
@@ -314,6 +287,11 @@ export function SeaChartView({
           })}
           {run.endless && <span className="v2-tag v2-tag-evolved">Endless {run.tide}</span>}
         </div>
+        {!run.endless && (
+          <h2 className="v2-chart-act">
+            Act {chart.act}: {ACTS[chart.act].title}
+          </h2>
+        )}
 
         {run.pendingTags.length > 0 && (
           <div className="v2-active-tags" aria-label="Active tide tags">
@@ -334,45 +312,12 @@ export function SeaChartView({
         )}
       </div>
 
-      {/* 5-Col x 3-Row SVG + Grid Sea Chart DAG */}
-      <div className="v2-chart-canvas-wrap">
-        <svg
-          className="v2-chart-svg"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {edges.map(({ key, from, to }) => {
-            const p1 = nodeCenter(from);
-            const p2 = nodeCenter(to);
-            const isActivePath = from.state === 'cleared' && to.state === 'reachable';
-            const isClearedPath = from.state === 'cleared' && to.state === 'cleared';
-            const stroke = isActivePath
-              ? '#3dc7b5'
-              : isClearedPath
-                ? '#2ec96e'
-                : '#4a6b8c';
-            const strokeOpacity = isActivePath ? 1 : isClearedPath ? 0.8 : 0.6;
-            const isLockedEdge = !isActivePath && !isClearedPath;
-            return (
-              <line
-                key={key}
-                x1={p1.x}
-                y1={p1.y}
-                x2={p2.x}
-                y2={p2.y}
-                stroke={stroke}
-                strokeWidth={isActivePath ? 3 : 2}
-                strokeOpacity={strokeOpacity}
-                strokeDasharray={isLockedEdge ? '4 4' : undefined}
-                vectorEffect="non-scaling-stroke"
-              />
-            );
-          })}
-        </svg>
-
-        <div className="v2-chart-grid" role="group" aria-label="Sea chart nodes">
+      {/* The parchment, with a button on every stop */}
+      <div className="v2-chart-canvas-wrap" onPointerDown={rolledUp ? layFlat : undefined}>
+        <ChartParchment chart={chart} layout={layout} unroll={unroll} contentRef={mapRef} onOpened={layFlat} />
+        <div className="v2-chart-stops" role="group" aria-label="Sea chart nodes" ref={mapRef}>
           {chart.nodes.map((node) => {
+            const spot = layout.get(node.id)!;
             const isSelected = node.id === selectedNode?.id;
             const effectiveBossId = resolveBossId(node);
             const spriteId = getNodeSpriteId(node, effectiveBossId);
@@ -395,7 +340,7 @@ export function SeaChartView({
                 }}
                 type="button"
                 className={`v2-chart-node ${node.state} ${isSelected ? 'selected' : ''}`}
-                style={{ gridColumn: node.col + 1, gridRow: node.row + 1 }}
+                style={{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%` }}
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => setSelectedNodeId(node.id)}
                 onFocus={() => setSelectedNodeId(node.id)}
@@ -404,7 +349,7 @@ export function SeaChartView({
                 aria-label={ariaLabel}
                 data-testid={`chart-node-${node.id}`}
               >
-                <V2Sprite id={spriteId} size={32} alt="" />
+                <V2Sprite id={spriteId} size={48} alt="" />
                 <div className="v2-chart-node-body">
                   <span className="v2-chart-node-title">
                     {statusGlyph && (
@@ -417,7 +362,9 @@ export function SeaChartView({
                     )}
                     <span>{displayTitle}</span>
                   </span>
-                  <span className="v2-chart-node-sub">{subLabel}</span>
+                  {node.targetScore && node.state === 'reachable' && (
+                    <span className="v2-chart-node-sub">{subLabel}</span>
+                  )}
                 </div>
               </button>
             );
@@ -425,42 +372,9 @@ export function SeaChartView({
         </div>
       </div>
 
-      {/* Fixed 5.5rem Footer: Story Beat Dialogue OR Selected Node Detail */}
-      <footer className="v2-chart-footer" data-testid="v2-chart-footer">
-        {pendingBeat && currentBeatLine ? (
-          <>
-            <div className="v2-footer-left">
-              <V2Sprite id={beatSpeakerSprite} size={48} alt={currentBeatLine.speakerName} />
-              <div className="v2-footer-copy">
-                <div className="v2-footer-title">
-                  <span className={currentBeatLine.isInk ? 'v2-crimson' : 'v2-gold'}>
-                    {currentBeatLine.speakerName}
-                  </span>
-                  <span className="v2-dim" style={{ fontSize: 'var(--fs-s)', fontWeight: 400 }}>
-                    {pendingBeat.title}
-                  </span>
-                </div>
-                <div className={`v2-footer-text ${currentBeatLine.isInk ? 'v2-crimson' : ''}`}>
-                  {currentBeatLine.text}
-                </div>
-              </div>
-            </div>
-
-            <div className="v2-footer-actions">
-              <button type="button" className="v2-btn v2-btn-ghost" onClick={onSkipBeat}>
-                Skip (Esc)
-              </button>
-              <button
-                type="button"
-                className="v2-btn v2-btn-primary"
-                onClick={onAdvanceBeat}
-                data-testid="btn-advance-beat"
-              >
-                {pendingBeat.lines.length > 1 ? `Next (${pendingBeat.lines.length})` : 'Continue'}
-              </button>
-            </div>
-          </>
-        ) : selectedNode ? (
+      {/* Fixed-height details for the selected stop */}
+      <footer className={`v2-chart-footer ${rolledUp ? 'waiting' : ''}`} data-testid="v2-chart-footer">
+        {selectedNode ? (
           <>
             <div className="v2-footer-left">
               <V2Sprite
@@ -483,6 +397,11 @@ export function SeaChartView({
                           ? cleanSeparators(selectedBoss.title)
                           : NODE_KIND_FALLBACK_COPY[selectedNode.kind].heading}
                   </span>
+                  {selectedNode.targetScore ? (
+                    <span className="v2-teal" style={{ fontSize: 'var(--fs-s)' }}>
+                      Goal {formatCompact(selectedNode.targetScore)}
+                    </span>
+                  ) : null}
                   {selectedNode.moneyReward ? (
                     <span className="v2-gold" style={{ fontSize: 'var(--fs-s)' }}>
                       +${selectedNode.moneyReward}

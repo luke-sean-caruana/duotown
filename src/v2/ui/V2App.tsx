@@ -74,6 +74,7 @@ import {
   TankDraftModal,
 } from './ModalsAndOverlays';
 import { SeaChartView } from './SeaChartView';
+import { StoryScreen } from './StoryStage';
 import { ShopAndBenchView } from './ShopAndBenchView';
 import { SidebarHud } from './SidebarHud';
 import { TitleScreenV2 } from './TitleScreenV2';
@@ -612,6 +613,11 @@ export function V2App() {
 
   const isFishingIdle = phase.kind === 'fishing' && phase.stage.kind === 'idle';
   const canManageLures = phase.kind === 'shop' || phase.kind === 'chart' || isFishingIdle;
+  // Story scenes take the whole window: before a chart opens, and before an ending is summed up.
+  const storyBeat =
+    run && (phase.kind === 'chart' || phase.kind === 'victory') ? run.narrative.pendingBeat : null;
+  const advanceStory = useCallback(() => dispatchCommand({ type: 'story.advance_beat' }), [dispatchCommand]);
+  const skipStory = useCallback(() => dispatchCommand({ type: 'story.skip_beat' }), [dispatchCommand]);
   const modalBlockingInput =
     activeOverlay !== null ||
     phase.kind === 'encounter_clear' ||
@@ -620,7 +626,7 @@ export function V2App() {
     phase.kind === 'debt_audit' ||
     phase.kind === 'drydock' ||
     phase.kind === 'limp_home' ||
-    phase.kind === 'victory' ||
+    (phase.kind === 'victory' && !storyBeat) ||
     phase.kind === 'gameover';
 
   // Dynamic per-bait gating matching engine legality in fishing.ts and shop
@@ -725,6 +731,16 @@ export function V2App() {
             setActiveOverlay('library');
           }}
           onOpenSettings={() => setActiveOverlay('menu')}
+        />
+      ) : storyBeat ? (
+        <StoryScreen
+          beat={storyBeat}
+          act={actForTide(run.tide)}
+          dreadTier={run.narrative.dreadTier}
+          rodId={run.rodId}
+          blocked={activeOverlay !== null}
+          onAdvance={advanceStory}
+          onSkip={skipStory}
         />
       ) : (
         <div className="v2-shell">
@@ -838,8 +854,6 @@ export function V2App() {
                   }
                   onEnterNode={(nodeId) => dispatchCommand({ type: 'chart.enter_node', nodeId })}
                   onSkipNode={(nodeId) => dispatchCommand({ type: 'chart.skip_node', nodeId })}
-                  onAdvanceBeat={() => dispatchCommand({ type: 'story.advance_beat' })}
-                  onSkipBeat={() => dispatchCommand({ type: 'story.skip_beat' })}
                 />
               )}
             </main>
@@ -914,7 +928,7 @@ export function V2App() {
           }
           onClose={() => setActiveOverlay(null)}
         />
-      ) : run && phase.kind === 'encounter_clear' ? (
+      ) : storyBeat ? null : run && phase.kind === 'encounter_clear' ? (
         <EncounterClearModal
           run={run}
           summary={phase.summary}
@@ -930,6 +944,7 @@ export function V2App() {
         />
       ) : run && phase.kind === 'event' ? (
         <EventModalV2
+          run={run}
           event={phase.event}
           onChoose={(choiceId) => dispatchCommand({ type: 'event.choose', choiceId })}
           onContinue={() => dispatchCommand({ type: 'event.continue' })}

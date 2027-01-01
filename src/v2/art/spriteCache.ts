@@ -2,19 +2,26 @@ import { fishSprites } from '../../art/fishSprites';
 import { itemSprites } from '../../art/itemSprites';
 import { palette, type Matrix } from '../../art/palette';
 import { getSpriteCanvas, getSpriteDataUrl, hasSprite } from '../../art/spriteRenderer';
-import { getExpansionSpriteCanvas, getExpansionSpriteDataUrl, hasExpansionSprite } from '../../expansion/expansionSprites';
+import {
+  expansionPalette, getExpansionSpriteCanvas, getExpansionSpriteDataUrl, hasExpansionSprite,
+} from '../../expansion/expansionSprites';
 import {
   baitMatrices, bossChampions, bossPortraitMatrices, crewMatrices, curseMatrices,
   fishMatrices, lureMatrices, npcPortraitMatrices, relicMatrices, tackleModMatrices, tideChartMatrices,
   type ChampionId, type SpriteFrames,
 } from './fishMatrices';
+import { portraits, type PortraitId } from './portraits';
 
 const matrices = {
   ...fishMatrices, ...lureMatrices, ...baitMatrices, ...crewMatrices, ...tackleModMatrices,
   ...relicMatrices, ...curseMatrices, ...tideChartMatrices, ...bossPortraitMatrices,
   ...npcPortraitMatrices,
+  ...portraits,
 };
 const legacyMatrices = { ...fishSprites, ...itemSprites };
+
+/** Portraits are drawn with the boss portraits' colours. */
+const paletteFor = (id: string) => (Object.hasOwn(portraits, id as PortraitId) ? expansionPalette : palette);
 
 export type V2SpriteId = keyof typeof matrices | ChampionId | keyof typeof legacyMatrices
   | Parameters<typeof getExpansionSpriteCanvas>[0];
@@ -51,10 +58,11 @@ export function getV2SpriteCanvas(id: string, frame: SpriteFrame = 0): HTMLCanva
   canvas.width = canvas.height = matrix.length;
   const ctx = canvas.getContext('2d');
   if (!ctx) return undefined;
+  const colors = paletteFor(id);
   for (const [y, row] of matrix.entries()) {
     for (let x = 0; x < row.length; x++) {
       if (row[x] === '.') continue;
-      ctx.fillStyle = palette[row[x]];
+      ctx.fillStyle = colors[row[x]];
       ctx.fillRect(x, y, 1, 1);
     }
   }

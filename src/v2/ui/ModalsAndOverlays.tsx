@@ -43,7 +43,7 @@ import {
   MECHANIC_REVEAL_CAPTIONS,
   MECHANIC_UNLOCK_ORDER,
 } from '../fishing/unlocks';
-import { ENDINGS, ENDING_PRIORITY } from '../narrative/campaign';
+import { actForTide, ENDINGS, ENDING_PRIORITY } from '../narrative/campaign';
 import { buildEntryZeroFromProfile, displayLogEntry } from '../narrative/journal';
 import { FACTION_NAMES, getNpcBark, NPCS } from '../narrative/npcs';
 import type { AmendmentId, CharmId, EndingId, V2FishId } from '../types/ids';
@@ -56,6 +56,7 @@ import type {
 import type { LibraryTab } from '../types/ui';
 import { toNauticalCopy } from './nauticalCopy';
 import { formatCompact } from './SidebarHud';
+import { StoryStage, type StoryStageProps } from './StoryStage';
 import { V2Sprite } from './V2Sprite';
 
 const FOCUSABLE_SELECTOR = [
@@ -139,16 +140,38 @@ function ModalDialog({
   cardClassName = '',
   labelledBy,
   onBackdropClick,
+  stage,
   children,
 }: {
   testId: string;
   cardClassName?: string;
   labelledBy: string;
   onBackdropClick?: () => void;
+  /** Plays the dialog as a full-window conversation instead of a card. */
+  stage?: Omit<StoryStageProps, 'children'>;
   children: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useModalFocusTrap(dialogRef);
+
+  if (stage) {
+    return (
+      <div className="v2-story-screen v2-story-dialog" data-testid={testId}>
+        <StoryStage {...stage}>
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={labelledBy}
+            tabIndex={-1}
+            className="v2-story-talk"
+          >
+            {children}
+          </div>
+        </StoryStage>
+      </div>
+    );
+  }
 
   return (
     <div className="v2-modal-backdrop" data-testid={testId} onClick={onBackdropClick}>
@@ -166,6 +189,14 @@ function ModalDialog({
     </div>
   );
 }
+
+const stageFor = (run: V2RunState, portrait: string): Omit<StoryStageProps, 'children'> => ({
+  act: actForTide(run.tide),
+  dreadTier: run.narrative.dreadTier,
+  portrait,
+  ink: portrait === NPCS.the_ink.spriteId,
+  skyline: 0.2,
+});
 
 function formatPearls(count: number): string {
   return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
@@ -377,6 +408,7 @@ export function TankDraftModal({ options, onPick }: TankDraftModalProps) {
 /* 3. EVENT MODAL V2                                                         */
 /* ========================================================================= */
 export interface EventModalV2Props {
+  run: V2RunState;
   event: V2ActiveEventState;
   onChoose: (choiceId: string) => void;
   onContinue: () => void;
@@ -389,34 +421,30 @@ const BADGE_LABELS: Record<'ORIGIN' | 'DREAD' | 'DEBT' | 'TRUTH', string> = {
   TRUTH: 'Truth',
 };
 
-export function EventModalV2({ event, onChoose, onContinue }: EventModalV2Props) {
+export function EventModalV2({ run, event, onChoose, onContinue }: EventModalV2Props) {
   const titleId = useId();
-  const spriteId = event.spriteId || NPCS[event.speakerNpc].spriteId;
 
   return (
-    <ModalDialog testId="modal-event-v2" labelledBy={titleId}>
-        <div className="v2-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <V2Sprite id={spriteId} size={72} alt={event.speakerName} />
-            <div>
-              <h2 id={titleId} className="v2-modal-title">{event.title}</h2>
-              <div className="v2-muted">{event.speakerName}</div>
-            </div>
-          </div>
+    <ModalDialog
+      testId="modal-event-v2"
+      labelledBy={titleId}
+      stage={stageFor(run, NPCS[event.speakerNpc].spriteId)}
+    >
+        <div className="v2-story-heading">
+          <h2 id={titleId} className="v2-story-title">{event.title}</h2>
+          <span className="v2-story-purse">
+            Cash <b>${run.money}</b> Dread <b>{run.narrative.dread}</b>
+          </span>
         </div>
 
-        <div className="v2-modal-body v2-scroll">
-          <div className="v2-well" style={{ padding: '0.65rem 0.75rem', fontSize: 'var(--fs-m)' }}>
-            {event.prompt}
+        <div className="v2-story-body v2-scroll">
+          <div className="v2-story-line">
+            <h3>{event.speakerName}</h3>
+            <p>{event.prompt}</p>
           </div>
 
           {event.outcomeSummary ? (
-            <div
-              className="v2-well-raised"
-              style={{ padding: '0.65rem 0.75rem', color: 'var(--v2-gold)' }}
-            >
-              {event.outcomeSummary}
-            </div>
+            <p className="v2-story-outcome">{event.outcomeSummary}</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
               {event.choices.map((choice) => (
@@ -530,28 +558,23 @@ export function DebtAuditModal({
   );
 
   return (
-    <ModalDialog testId="modal-debt-audit" labelledBy={titleId}>
-        <div className="v2-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <V2Sprite id={NPCS.vane.spriteId} size={72} alt={NPCS.vane.name} />
-            <div>
-              <h2 id={titleId} className="v2-modal-title">Syndicate Debt Audit</h2>
-              <div className="v2-muted">
-                Payment due: <strong className="v2-gold">${dueAmount}</strong>
-              </div>
-            </div>
-          </div>
+    <ModalDialog
+      testId="modal-debt-audit"
+      labelledBy={titleId}
+      stage={stageFor(run, NPCS.vane.spriteId)}
+    >
+        <div className="v2-story-heading">
+          <h2 id={titleId} className="v2-story-title">Syndicate Debt Audit</h2>
+          <span className="v2-story-purse">
+            Payment due <b>${dueAmount}</b> Cash <b>${run.money}</b>
+          </span>
         </div>
 
-        <div className="v2-modal-body v2-scroll">
-          {vaneBark && (
-            <div
-              className="v2-well"
-              style={{ padding: '0.55rem 0.7rem', color: 'var(--v2-ink-muted)' }}
-            >
-              “{vaneBark.text}”
-            </div>
-          )}
+        <div className="v2-story-body v2-scroll">
+          <div className="v2-story-line">
+            <h3>{NPCS.vane.name}</h3>
+            <p>{vaneBark?.text ?? 'Your payment, please.'}</p>
+          </div>
 
           {offersAmendment && availableAmendments.length > 0 && (
             <>
@@ -1756,22 +1779,6 @@ export function RunEndV2({ run, mode, onEnterEndless, onReturnTitle }: RunEndV2P
         </div>
 
         <div className="v2-modal-body v2-scroll">
-          {ending && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-              {ending.lines.map((line, idx) => (
-                <div key={idx} className="v2-well" style={{ padding: '0.45rem 0.65rem' }}>
-                  <span
-                    className={`v2-display ${line.isInk ? 'v2-crimson' : 'v2-gold'}`}
-                    style={{ fontSize: 'var(--fh-s)', marginRight: '0.45rem' }}
-                  >
-                    {line.speakerName}
-                  </span>
-                  <span className={line.isInk ? 'v2-crimson' : ''}>{line.text}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
           <div className="v2-grid-3">
             <div className="v2-res-cell">
               <span className="v2-res-label">Tide Reached</span>

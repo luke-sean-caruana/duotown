@@ -75,11 +75,12 @@ async function trial(browser, viewport, outDir) {
   await page.waitForTimeout(350);
 
   // Advance/skip opening story beat if shown
-  const skipBeat = page.getByRole('button', { name: /^Skip( \(Esc\))?$/i });
+  const skipBeat = page.getByRole('button', { name: /^Skip story/i });
   if (await skipBeat.isVisible().catch(() => false)) {
-    await capture('opening_beat', '02-chart-with-beat.png');
+    await capture('opening_beat', '02-opening-story.png');
     await skipBeat.click();
-    await page.waitForTimeout(250);
+    // The chart starts rolled up and opens over about three seconds.
+    await page.waitForTimeout(3200);
   }
 
   await capture('chart', '03-sea-chart.png');
