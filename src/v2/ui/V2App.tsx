@@ -705,6 +705,7 @@ export function V2App() {
       {phase.kind === 'title' || !run ? (
         <TitleScreenV2
           profile={gameState.profile}
+          hotkeys={hotkeys}
           selectedRodId={selectedRodId}
           selectedHeat={selectedHeat}
           hasSavedRun={canContinueRun}

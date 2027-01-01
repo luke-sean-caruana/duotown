@@ -64,6 +64,7 @@ async function trial(browser, viewport, outDir) {
   }
   await capture('title', `01-title-${size}.png`);
 
+  await page.getByTestId('btn-new-voyage').click();
   // Select Origin 2 & start run
   const origin2 = page.locator('[data-testid="origin-card-gacha_angler"]');
   if (await origin2.isVisible().catch(() => false)) {

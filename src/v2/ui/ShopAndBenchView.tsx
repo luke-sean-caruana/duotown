@@ -284,7 +284,7 @@ export function ShopAndBenchView({
       {/* Left Column: Tackle Shop */}
       <section className="v2-panel v2-shop-col" aria-label="Tackle shop">
         <div className="v2-shop-header">
-          <div className="v2-display v2-gold" style={{ fontSize: '1.18rem' }}>
+          <div className="v2-display v2-gold" style={{ fontSize: 'var(--fh-m)' }}>
             {shop.isDrydock ? 'Harbor Outpost' : "Marrow's Tackle"}
           </div>
 
@@ -334,7 +334,7 @@ export function ShopAndBenchView({
                 <div className="v2-offer-top">
                   <V2Sprite
                     id={offer.refId}
-                    size={44}
+                    size={48}
                     edition={offer.edition}
                     alt={offer.name}
                   />
@@ -342,7 +342,7 @@ export function ShopAndBenchView({
                     <div
                       className="v2-display"
                       style={{
-                        fontSize: '0.98rem',
+                        fontSize: 'var(--fh-s)',
                         color: `var(--rarity-${offer.rarity})`,
                       }}
                     >
@@ -460,7 +460,7 @@ export function ShopAndBenchView({
 
             <div className="v2-list-row">
               <div>
-                <div className="v2-display" style={{ fontSize: '0.98rem', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <div className="v2-display" style={{ fontSize: 'var(--fh-s)', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                   <span>{loc.name} Demand</span>
                   {demandBonusPct > 0 && (
                     <span className="v2-tag v2-tag-evolved">
@@ -468,7 +468,7 @@ export function ShopAndBenchView({
                     </span>
                   )}
                 </div>
-                <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
+                <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                   {V2_FAMILY_LABELS[loc.marketDemandFamily]} (×{loc.marketPriceMult.toFixed(2)})
                 </div>
               </div>
@@ -495,12 +495,12 @@ export function ShopAndBenchView({
                 return (
                   <div key={fish.uid} className="v2-list-row">
                     <div className="v2-list-main">
-                      <V2Sprite id={fish.speciesId} size={38} edition={fish.edition} alt={fish.name} />
+                      <V2Sprite id={fish.speciesId} size={48} edition={fish.edition} alt={fish.name} />
                       <div style={{ minWidth: 0 }}>
                         <div
                           className="v2-display"
                           style={{
-                            fontSize: '0.98rem',
+                            fontSize: 'var(--fh-s)',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '0.35rem',
@@ -515,7 +515,7 @@ export function ShopAndBenchView({
                           )}
                           {fish.icePacked && <span className="v2-tag v2-tag-parry">Ice +25%</span>}
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                        <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                           {fish.weightKg.toFixed(1)} kg, {V2_FAMILY_LABELS[fish.family]}
                         </div>
                       </div>
@@ -557,7 +557,7 @@ export function ShopAndBenchView({
             )}
 
             {/* 1. Socket / Unsocket Mods */}
-            <div className="v2-display v2-teal" style={{ fontSize: '1.02rem' }}>
+            <div className="v2-display v2-teal" style={{ fontSize: 'var(--fh-s)' }}>
               Socket Tackle Mods
             </div>
             {run.lures.length === 0 ? (
@@ -577,7 +577,7 @@ export function ShopAndBenchView({
                         className={`v2-btn v2-btn-sm ${active ? 'v2-btn-active' : 'v2-btn-ghost'}`}
                         onClick={() => setSelectedLureId(lure.instanceId)}
                       >
-                        <V2Sprite id={lure.id} size={24} />
+                        <V2Sprite id={lure.id} size={32} />
                         {def.name} ({lure.sockets.length}/{lure.maxSockets})
                       </button>
                     );
@@ -589,12 +589,12 @@ export function ShopAndBenchView({
                     className="v2-list-row"
                     style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.32rem' }}
                   >
-                    <div className="v2-muted" style={{ fontSize: '0.88rem' }}>
+                    <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                       Installed on {V2_LURE_BY_ID[selectedLure.id].name} (1 Hook, 1 Sinker, 1 Coating max):
                     </div>
                     <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
                       {selectedLure.sockets.length === 0 ? (
-                        <span className="v2-dim" style={{ fontSize: '0.86rem' }}>
+                        <span className="v2-dim" style={{ fontSize: 'var(--fs-s)' }}>
                           No mods installed
                         </span>
                       ) : (
@@ -610,7 +610,7 @@ export function ShopAndBenchView({
                                 `${MOD_KIND_LABELS[mod.kind]}: ${mod.shortDesc}. Click to unsocket`,
                               )}
                             >
-                              <V2Sprite id={modId} size={22} />
+                              <V2Sprite id={modId} size={16} />
                               <span className="v2-teal">{MOD_KIND_LABELS[mod.kind]}:</span>{' '}
                               {mod.name} (Remove)
                             </button>
@@ -628,12 +628,12 @@ export function ShopAndBenchView({
                       return (
                         <div key={`${baitId}-${slotIdx}`} className="v2-list-row">
                           <div className="v2-list-main">
-                            <V2Sprite id={baitId} size={40} alt={bait.name} />
+                            <V2Sprite id={baitId} size={48} alt={bait.name} />
                             <div>
-                              <div className="v2-display" style={{ fontSize: '0.96rem' }}>
+                              <div className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
                                 {bait.name}
                               </div>
-                              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                              <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                                 {toNauticalCopy(bait.shortDesc)}
                               </div>
                             </div>
@@ -668,12 +668,12 @@ export function ShopAndBenchView({
                       return (
                         <div key={`${modId}-${idx}`} className="v2-list-row">
                           <div className="v2-list-main">
-                            <V2Sprite id={modId} size={40} alt={mod.name} />
+                            <V2Sprite id={modId} size={48} alt={mod.name} />
                             <div>
                               <div
                                 className="v2-display"
                                 style={{
-                                  fontSize: '0.96rem',
+                                  fontSize: 'var(--fh-s)',
                                   display: 'flex',
                                   alignItems: 'center',
                                   gap: '0.35rem',
@@ -682,7 +682,7 @@ export function ShopAndBenchView({
                                 <span>{mod.name}</span>
                                 <span className="v2-tag">{kindLabel}</span>
                               </div>
-                              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                              <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                                 {toNauticalCopy(mod.shortDesc)}
                               </div>
                             </div>
@@ -711,13 +711,13 @@ export function ShopAndBenchView({
             )}
 
             {/* 2. Merge Evolved Lures */}
-            <div className="v2-display v2-gold" style={{ fontSize: '1.02rem', marginTop: '0.2rem' }}>
+            <div className="v2-display v2-gold" style={{ fontSize: 'var(--fh-s)', marginTop: '0.2rem' }}>
               Merge Evolved Lures
             </div>
             {mergeCandidates.length === 0 ? (
               <div
                 className="v2-well"
-                style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: '0.88rem' }}
+                style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: 'var(--fs-s)' }}
               >
                 Hold a matching pair of Lures to fuse them into a Mythic Evolved Lure using Pearls.
               </div>
@@ -727,12 +727,12 @@ export function ShopAndBenchView({
                 return (
                   <div key={pair.key} className="v2-list-row">
                     <div className="v2-list-main">
-                      <V2Sprite id={pair.result.id} size={40} alt={pair.result.name} />
+                      <V2Sprite id={pair.result.id} size={48} alt={pair.result.name} />
                       <div>
-                        <div className="v2-display v2-gold" style={{ fontSize: '0.98rem' }}>
+                        <div className="v2-display v2-gold" style={{ fontSize: 'var(--fh-s)' }}>
                           {pair.result.name}
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                        <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                           {pair.leftName} + {pair.rightName}: {toNauticalCopy(pair.result.shortDesc)}
                         </div>
                       </div>
@@ -753,14 +753,14 @@ export function ShopAndBenchView({
             {/* 3. Cleanse Curses */}
             <div
               className="v2-display v2-crimson"
-              style={{ fontSize: '1.02rem', marginTop: '0.2rem' }}
+              style={{ fontSize: 'var(--fh-s)', marginTop: '0.2rem' }}
             >
               Cleanse Curses
             </div>
             {run.curses.length === 0 ? (
               <div
                 className="v2-well"
-                style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: '0.88rem' }}
+                style={{ padding: '0.45rem', color: 'var(--v2-ink-dim)', fontSize: 'var(--fs-s)' }}
               >
                 No active curses on your vessel.
               </div>
@@ -770,12 +770,12 @@ export function ShopAndBenchView({
                 return (
                   <div key={curseId} className="v2-list-row">
                     <div className="v2-list-main">
-                      <V2Sprite id={curseId} size={40} alt={curse.name} />
+                      <V2Sprite id={curseId} size={48} alt={curse.name} />
                       <div>
-                        <div className="v2-display v2-crimson" style={{ fontSize: '0.96rem' }}>
+                        <div className="v2-display v2-crimson" style={{ fontSize: 'var(--fh-s)' }}>
                           {curse.name}
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                        <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                           {toNauticalCopy(curse.shortDesc)}
                         </div>
                       </div>
@@ -826,21 +826,21 @@ export function ShopAndBenchView({
                     <div className="v2-list-main" style={{ alignItems: 'flex-start' }}>
                       <V2Sprite id={crewId} size={48} alt={crew.name} />
                       <div>
-                        <div className="v2-display" style={{ fontSize: '1.02rem' }}>
+                        <div className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
                           {crew.name}{' '}
-                          <span className="v2-dim" style={{ fontSize: '0.86rem', fontWeight: 400 }}>
+                          <span className="v2-dim" style={{ fontSize: 'var(--fs-s)', fontWeight: 400 }}>
                             ({crew.station})
                           </span>
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.86rem' }}>
+                        <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                           {toNauticalCopy(crew.shortDesc)}
                         </div>
-                        <div className="v2-teal" style={{ fontSize: '0.84rem' }}>
+                        <div className="v2-teal" style={{ fontSize: 'var(--fs-s)' }}>
                           Active ({crew.activeName}): {toNauticalCopy(crew.activeDesc)}
                         </div>
                         <div
                           className={pairOnBoard ? 'v2-gold' : 'v2-dim'}
-                          style={{ fontSize: '0.82rem' }}
+                          style={{ fontSize: 'var(--fs-s)' }}
                         >
                           {toNauticalCopy(crew.pairBonusDesc)}
                         </div>
@@ -866,14 +866,14 @@ export function ShopAndBenchView({
           <div className="v2-scroll v2-tab-body">
             {run.debt.bloodLienActive && (
               <div className="v2-list-row">
-                <div className="v2-display v2-crimson" style={{ fontSize: '1rem' }}>
+                <div className="v2-display v2-crimson" style={{ fontSize: 'var(--fh-s)' }}>
                   Syndicate Blood Lien Active
                 </div>
                 <span className="v2-tag v2-tag-cursed">Blood Lien</span>
               </div>
             )}
 
-            <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
+            <div className="v2-display v2-muted" style={{ fontSize: 'var(--fh-s)' }}>
               Faction Standing
             </div>
             <div className="v2-grid-3">
@@ -891,7 +891,7 @@ export function ShopAndBenchView({
 
             {run.narrative.amendments.length > 0 && (
               <>
-                <div className="v2-display v2-crimson" style={{ fontSize: '0.98rem' }}>
+                <div className="v2-display v2-crimson" style={{ fontSize: 'var(--fh-s)' }}>
                   Signed Amendments
                 </div>
                 {run.narrative.amendments.map((amId) => {
@@ -899,10 +899,10 @@ export function ShopAndBenchView({
                   return (
                     <div key={amId} className="v2-list-row">
                       <div>
-                        <div className="v2-display v2-crimson" style={{ fontSize: '0.96rem' }}>
+                        <div className="v2-display v2-crimson" style={{ fontSize: 'var(--fh-s)' }}>
                           {am.name}
                         </div>
-                        <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                        <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                           {toNauticalCopy(am.shortDesc)}
                         </div>
                       </div>
@@ -914,7 +914,7 @@ export function ShopAndBenchView({
 
             {run.relics.length > 0 && (
               <>
-                <div className="v2-display v2-teal" style={{ fontSize: '0.98rem' }}>
+                <div className="v2-display v2-teal" style={{ fontSize: 'var(--fh-s)' }}>
                   Active Relics
                 </div>
                 {run.relics.map((relId) => {
@@ -922,12 +922,12 @@ export function ShopAndBenchView({
                   return (
                     <div key={relId} className="v2-list-row">
                       <div className="v2-list-main">
-                        <V2Sprite id={relId} size={40} alt={rel.name} />
+                        <V2Sprite id={relId} size={48} alt={rel.name} />
                         <div>
-                          <div className="v2-display" style={{ fontSize: '0.96rem' }}>
+                          <div className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
                             {rel.name}
                           </div>
-                          <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                          <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                             {toNauticalCopy(rel.shortDesc)}
                           </div>
                         </div>
@@ -938,7 +938,7 @@ export function ShopAndBenchView({
               </>
             )}
 
-            <div className="v2-display v2-muted" style={{ fontSize: '0.98rem' }}>
+            <div className="v2-display v2-muted" style={{ fontSize: 'var(--fh-s)' }}>
               Tide Chart Levels
             </div>
             <div className="v2-grid-2">
@@ -949,7 +949,7 @@ export function ShopAndBenchView({
                   style={{ flexDirection: 'row', justifyContent: 'space-between' }}
                 >
                   <span className="v2-muted">{V2_FAMILY_LABELS[fam]}</span>
-                  <span className="v2-display" style={{ fontSize: '0.96rem' }}>
+                  <span className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
                     Lv {run.familyLevels[fam] ?? 1}
                   </span>
                 </div>

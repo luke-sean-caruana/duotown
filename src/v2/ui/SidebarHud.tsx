@@ -218,7 +218,7 @@ export function SidebarHud({
         <div className="v2-well v2-progress-row">
           <div className="v2-progress-meta">
             <span className="v2-dim">Course</span>
-            <span className="v2-display v2-teal" style={{ fontSize: '0.98rem' }}>
+            <span className="v2-display v2-teal" style={{ fontSize: 'var(--fh-s)' }}>
               {phaseKind === 'shop'
                 ? 'Harbor Market'
                 : phaseKind === 'drydock'
@@ -231,7 +231,7 @@ export function SidebarHud({
         <div className="v2-well v2-progress-row">
           <div className="v2-progress-meta">
             <span className="v2-dim">Haul Goal</span>
-            <span className={`v2-display ${haulTextAnim}`} style={{ fontSize: '1rem' }}>
+            <span className={`v2-display ${haulTextAnim}`} style={{ fontSize: 'var(--fh-s)' }}>
               {formatCompact(run.roundScore)} / {formatCompact(run.targetScore)}
             </span>
           </div>
@@ -348,14 +348,14 @@ export function SidebarHud({
           className="v2-gear-item"
           title={toNauticalCopy(relicRod ? relicRod.shortDesc : rod.shortDesc)}
         >
-          <V2Sprite id={relicRod ? relicRod.id : rod.spriteId} size={28} />
+          <V2Sprite id={relicRod ? relicRod.id : rod.spriteId} size={32} />
           <span className="v2-gear-name">{relicRod ? relicRod.name : rod.name}</span>
         </div>
         {hat && (
           <div className="v2-gear-item">
             <V2Sprite
               id={hat.id}
-              size={28}
+              size={32}
               title={toNauticalCopy(`${hat.name}: ${hat.upside}`)}
             />
           </div>
@@ -373,7 +373,7 @@ export function SidebarHud({
             <V2Sprite
               key={fish.uid}
               id={fish.speciesId}
-              size={28}
+              size={32}
               edition={fish.edition}
               title={`${fish.name} (${fish.weightKg.toFixed(1)} kg, ${fish.scoreValue.toLocaleString()} pts)`}
             />

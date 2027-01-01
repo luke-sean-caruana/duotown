@@ -13,17 +13,18 @@ export interface ActTheme {
   light: string;
 }
 
+/** Each act keeps its own hour and weather, within the title screen's blues. */
 export const ACT_THEMES = {
-  1: { horizon: 'harbor', sky: '#41678a', horizonGlow: '#ffc582', silhouette: '#3d3446', water: '#28788a', deep: '#102b49', foam: '#a2e8df', light: '#ffe4a0' },
-  2: { horizon: 'reef', sky: '#218daf', horizonGlow: '#facda6', silhouette: '#754759', water: '#239e94', deep: '#11425c', foam: '#adfff0', light: '#fff3bd' },
-  3: { horizon: 'broadside', sky: '#424050', horizonGlow: '#e68b62', silhouette: '#301f33', water: '#465674', deep: '#1b253a', foam: '#cbd4ee', light: '#ffc069' },
-  4: { horizon: 'lighthouse', sky: '#241d47', horizonGlow: '#8d6a9e', silhouette: '#191a34', water: '#34506d', deep: '#11172e', foam: '#91e9f7', light: '#fff3bb' },
-  5: { horizon: 'abyss', sky: '#161026', horizonGlow: '#673353', silhouette: '#211026', water: '#462c5c', deep: '#100a21', foam: '#d7a8f0', light: '#ffa9d8' },
+  1: { horizon: 'harbor', sky: '#294f78', horizonGlow: '#e8b98a', silhouette: '#1c2f4e', water: '#25739a', deep: '#0c2a46', foam: '#a5dfd2', light: '#ffe9b8' },
+  2: { horizon: 'reef', sky: '#2c7fab', horizonGlow: '#f2d2a8', silhouette: '#37496e', water: '#2a90aa', deep: '#0e4062', foam: '#b4f4ec', light: '#fff3cf' },
+  3: { horizon: 'broadside', sky: '#33415f', horizonGlow: '#dd8f6c', silhouette: '#1b2138', water: '#3b5f88', deep: '#122441', foam: '#cbdcf2', light: '#ffc98a' },
+  4: { horizon: 'lighthouse', sky: '#14284a', horizonGlow: '#5f8ca8', silhouette: '#0e1a33', water: '#22517a', deep: '#091f37', foam: '#9be6f2', light: '#fff3bb' },
+  5: { horizon: 'abyss', sky: '#141032', horizonGlow: '#5d3a70', silhouette: '#150f2a', water: '#2f3070', deep: '#0a0d26', foam: '#b8acf4', light: '#ffa9d8' },
 } as const satisfies Record<ActId, ActTheme>;
 
 export const LOCATION_THEMES = {
-  tradewind_blue: { horizon: 'open_sea', sky: '#366ab2', horizonGlow: '#b3dbed', silhouette: '#414d7b', water: '#246eaa', deep: '#152d64', foam: '#a4f3ff', light: '#fff8ce' },
-  drowned_wharf: { horizon: 'drowned_wharf', sky: '#202b3e', horizonGlow: '#767b75', silhouette: '#242834', water: '#3b5b5b', deep: '#14252e', foam: '#a7cfb5', light: '#d8f3a2' },
+  tradewind_blue: { horizon: 'open_sea', sky: '#2f6cae', horizonGlow: '#b3dbed', silhouette: '#2f4570', water: '#2170ae', deep: '#0f2f5e', foam: '#a4f3ff', light: '#fff8ce' },
+  drowned_wharf: { horizon: 'drowned_wharf', sky: '#1f3350', horizonGlow: '#6f8f98', silhouette: '#18283c', water: '#2d6076', deep: '#0d2a3c', foam: '#a7d6c8', light: '#d8f3a2' },
 } as const satisfies Partial<Record<V2LocationId, ActTheme>>;
 
 function mix(hex: string, target: string, weight: number): string {

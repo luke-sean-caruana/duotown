@@ -80,7 +80,7 @@ export function LureAndCrewTray({
               <button
                 type="button"
                 className="v2-btn v2-btn-sm v2-btn-ghost"
-                style={{ padding: '0.08rem 0.34rem', fontSize: '0.82rem' }}
+                style={{ padding: '0.08rem 0.34rem', fontSize: 'var(--fh-s)' }}
                 disabled={selectedIndex <= 0}
                 onClick={() => onReorderLures(selectedIndex, selectedIndex - 1)}
                 title="Move lure left"
@@ -90,7 +90,7 @@ export function LureAndCrewTray({
               <button
                 type="button"
                 className="v2-btn v2-btn-sm v2-btn-ghost"
-                style={{ padding: '0.08rem 0.34rem', fontSize: '0.82rem' }}
+                style={{ padding: '0.08rem 0.34rem', fontSize: 'var(--fh-s)' }}
                 disabled={selectedIndex >= run.lures.length - 1}
                 onClick={() => onReorderLures(selectedIndex, selectedIndex + 1)}
                 title="Move lure right"
@@ -104,7 +104,7 @@ export function LureAndCrewTray({
                     ? 'v2-btn-danger'
                     : 'v2-btn-ghost-danger'
                 }`}
-                style={{ padding: '0.08rem 0.34rem', fontSize: '0.82rem' }}
+                style={{ padding: '0.08rem 0.34rem', fontSize: 'var(--fh-s)' }}
                 onClick={() => {
                   if (confirmSellId !== selectedLure.instanceId) {
                     setConfirmSellId(selectedLure.instanceId);
@@ -161,7 +161,7 @@ export function LureAndCrewTray({
                 aria-pressed={isSelected}
               >
                 {badgeText && <span className={`v2-slot-corner ${badgeTone}`}>{badgeText}</span>}
-                <V2Sprite id={lure.id} size={38} edition={lure.edition} alt={def.name} />
+                <V2Sprite id={lure.id} size={48} edition={lure.edition} alt={def.name} />
                 <span className="v2-slot-name">{def.name}</span>
                 {lure.maxSockets > 0 && (
                   <span
@@ -190,7 +190,7 @@ export function LureAndCrewTray({
               className="v2-slot-card locked"
               title="Locked by Syndicate Blood Lien"
             >
-              <span className="v2-crimson" style={{ fontSize: '0.78rem', margin: 'auto' }}>
+              <span className="v2-crimson" style={{ fontSize: 'var(--fs-xs)', margin: 'auto' }}>
                 Lien
               </span>
             </div>
@@ -231,7 +231,7 @@ export function LureAndCrewTray({
                 }
                 title={tooltip}
               >
-                <V2Sprite id={baitId} size={38} alt={bait.name} />
+                <V2Sprite id={baitId} size={48} alt={bait.name} />
                 <span className="v2-slot-name">{bait.name}</span>
               </button>
             );
@@ -264,7 +264,7 @@ export function LureAndCrewTray({
 
             return (
               <div key={member.id} className="v2-crew-slot" title={tooltip}>
-                <V2Sprite id={member.id} size={38} alt={def.name} />
+                <V2Sprite id={member.id} size={48} alt={def.name} />
                 <div className="v2-crew-info">
                   <span className="v2-slot-name" style={{ color: 'var(--v2-ink-main)' }}>
                     {def.name.split(' ')[0]}
@@ -277,7 +277,7 @@ export function LureAndCrewTray({
                       />
                     ))}
                     {pairActive && (
-                      <span className="v2-teal" style={{ fontSize: '0.72rem', marginLeft: 3 }}>
+                      <span className="v2-teal" style={{ fontSize: 'var(--fs-xs)', marginLeft: 3 }}>
                         Mate
                       </span>
                     )}
@@ -285,7 +285,7 @@ export function LureAndCrewTray({
                   <button
                     type="button"
                     className={`v2-btn v2-btn-sm ${activeReady ? 'v2-btn-blue' : 'v2-btn-ghost'}`}
-                    style={{ padding: '0.08rem 0.3rem', fontSize: '0.78rem' }}
+                    style={{ padding: '0.08rem 0.3rem', fontSize: 'var(--fh-s)' }}
                     disabled={!activeReady}
                     onClick={() => onUseCrew(idx)}
                   >

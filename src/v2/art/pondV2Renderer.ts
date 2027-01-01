@@ -222,14 +222,16 @@ function waterStreak(i: number, w: number, h: number, surface: number, t: number
   };
 }
 const STREAKS = 90;
+/** Hard steps of color from the horizon to the boat, like the title's sea. */
+const BANDS = 9;
 
 function drawWater(px: Pixels, theme: ActTheme, w: number, h: number, surface: number, t: number) {
   px.rect(theme.water, 0, surface, w, h - surface);
   const depth = h - surface;
-  for (let band = 0; band < 24; band++) {
-    const y = Math.floor(surface + band * depth / 24);
-    const next = Math.floor(surface + (band + 1) * depth / 24);
-    const alpha = Math.round(190 * (band / 23) ** 0.8).toString(16).padStart(2, '0');
+  for (let band = 0; band < BANDS; band++) {
+    const y = Math.floor(surface + band * depth / BANDS);
+    const next = Math.floor(surface + (band + 1) * depth / BANDS);
+    const alpha = Math.round(190 * (band / (BANDS - 1)) ** 0.8).toString(16).padStart(2, '0');
     px.rect(theme.deep + alpha, 0, y, w, next - y);
   }
   // Sky glow lying on the far water.

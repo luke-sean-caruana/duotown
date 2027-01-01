@@ -325,7 +325,7 @@ export function SeaChartView({
                   className="v2-tag-chip"
                   title={toNauticalCopy(tag.shortDesc)}
                 >
-                  <V2Sprite id={tag.spriteId} size={18} />
+                  <V2Sprite id={tag.spriteId} size={16} />
                   {tag.name}
                 </span>
               );
@@ -352,7 +352,7 @@ export function SeaChartView({
               : isClearedPath
                 ? '#2ec96e'
                 : '#4a6b8c';
-            const strokeOpacity = isActivePath ? 0.78 : isClearedPath ? 0.58 : 0.34;
+            const strokeOpacity = isActivePath ? 1 : isClearedPath ? 0.8 : 0.6;
             const isLockedEdge = !isActivePath && !isClearedPath;
             return (
               <line
@@ -362,7 +362,7 @@ export function SeaChartView({
                 x2={p2.x}
                 y2={p2.y}
                 stroke={stroke}
-                strokeWidth={isActivePath ? 1.5 : 1}
+                strokeWidth={isActivePath ? 3 : 2}
                 strokeOpacity={strokeOpacity}
                 strokeDasharray={isLockedEdge ? '4 4' : undefined}
                 vectorEffect="non-scaling-stroke"
@@ -404,7 +404,7 @@ export function SeaChartView({
                 aria-label={ariaLabel}
                 data-testid={`chart-node-${node.id}`}
               >
-                <V2Sprite id={spriteId} size={36} alt="" />
+                <V2Sprite id={spriteId} size={32} alt="" />
                 <div className="v2-chart-node-body">
                   <span className="v2-chart-node-title">
                     {statusGlyph && (
@@ -430,13 +430,13 @@ export function SeaChartView({
         {pendingBeat && currentBeatLine ? (
           <>
             <div className="v2-footer-left">
-              <V2Sprite id={beatSpeakerSprite} size={44} alt={currentBeatLine.speakerName} />
+              <V2Sprite id={beatSpeakerSprite} size={48} alt={currentBeatLine.speakerName} />
               <div className="v2-footer-copy">
                 <div className="v2-footer-title">
                   <span className={currentBeatLine.isInk ? 'v2-crimson' : 'v2-gold'}>
                     {currentBeatLine.speakerName}
                   </span>
-                  <span className="v2-dim" style={{ fontSize: '0.88rem', fontWeight: 400 }}>
+                  <span className="v2-dim" style={{ fontSize: 'var(--fs-s)', fontWeight: 400 }}>
                     {pendingBeat.title}
                   </span>
                 </div>
@@ -465,7 +465,7 @@ export function SeaChartView({
             <div className="v2-footer-left">
               <V2Sprite
                 id={getNodeSpriteId(selectedNode, selectedBossId)}
-                size={44}
+                size={48}
                 alt={
                   selectedBossId === 'abyssal_angler'
                     ? 'Abyssal Angler'
@@ -484,17 +484,17 @@ export function SeaChartView({
                           : NODE_KIND_FALLBACK_COPY[selectedNode.kind].heading}
                   </span>
                   {selectedNode.moneyReward ? (
-                    <span className="v2-gold" style={{ fontSize: '0.92rem' }}>
+                    <span className="v2-gold" style={{ fontSize: 'var(--fs-s)' }}>
                       +${selectedNode.moneyReward}
                     </span>
                   ) : null}
                   {selectedNode.pearlReward ? (
-                    <span className="v2-pearl" style={{ fontSize: '0.92rem' }}>
+                    <span className="v2-pearl" style={{ fontSize: 'var(--fs-s)' }}>
                       +{formatPearls(selectedNode.pearlReward)}
                     </span>
                   ) : null}
                   {selectedNode.dreadDelta && selectedNode.dreadDelta > 0 ? (
-                    <span className="v2-crimson" style={{ fontSize: '0.92rem' }}>
+                    <span className="v2-crimson" style={{ fontSize: 'var(--fs-s)' }}>
                       +{selectedNode.dreadDelta} Dread
                     </span>
                   ) : null}

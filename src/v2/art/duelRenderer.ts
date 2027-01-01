@@ -77,7 +77,8 @@ function boss(s: DuelScene, d: DuelState, sinceHit: number) {
   const { ctx, px, w, h, surface, motion } = s;
   const dark = d.bossId === 'murk' || d.bossId === 'abyssal_angler';
   const rise = clamp(d.elapsed / (DUEL_INTRO_SEC * 0.7));
-  const size = h * 0.3;
+  // Whole multiples of the portrait's own grid keep its pixels square.
+  const size = Math.max(1, Math.round((h * 0.3) / 24)) * 24;
   const shove = sinceHit < 0.25 && !s.reducedMotion ? Math.sin(sinceHit * 50) * 3 : 0;
   const x = w * 0.5 + shove - (d.bossId === 'undertow' ? (d.vars.boat - 0.5) * w * 0.12 : 0);
   const top = surface - size * (0.86 * rise - 0.02) + Math.sin(motion * 1.6) * 2;

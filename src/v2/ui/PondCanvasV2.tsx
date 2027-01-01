@@ -128,8 +128,10 @@ export function PondCanvasV2({
     const resize = () => {
       const rect = wrap.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
-      const targetW = Math.max(320, Math.round(rect.width / 2));
-      const targetH = Math.max(160, Math.round(rect.height / 2));
+      // Art pixels grow with the window, as they do on the title screen.
+      const dot = Math.max(2, Math.round(window.innerHeight / 400));
+      const targetW = Math.max(320, Math.round(rect.width / dot));
+      const targetH = Math.round(targetW * (rect.height / rect.width));
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;

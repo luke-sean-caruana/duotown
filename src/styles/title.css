@@ -1,0 +1,502 @@
+/* Title screen: the game's navy panels and pixel type, over a moonlit sea. */
+.bt-title {
+  --bt-ink: var(--v2-abyss);
+  --bt-gold: var(--v2-gold);
+  --bt-paper: var(--v2-ink-main);
+  --bt-pale: #c4dcec;
+  --bt-red: #d23c46;
+  --bt-sea: #0f3655;
+  --bt-head: 'Jersey 10', 'VT323', monospace;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bt-sea);
+  color: var(--bt-paper);
+  font-family: var(--font-body);
+  font-size: 1.55rem;
+  line-height: 1.15;
+}
+
+.bt-title :is(h1, h2, h3, p, dl, dd, ol) {
+  margin: 0;
+  padding: 0;
+}
+
+.bt-title :is(h1, h2, h3) {
+  font-family: var(--bt-head);
+  font-weight: 400;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.bt-title button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bt-title button:focus-visible {
+  outline: 3px solid var(--bt-paper);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+.bt-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.bt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* --- Front page --------------------------------------------------------- */
+.bt-front {
+  position: absolute;
+  left: 5%;
+  top: 53%;
+  bottom: 4%;
+  width: min(56%, 46rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.bt-front h1 {
+  font-size: 2.9rem;
+  color: var(--bt-gold);
+}
+
+.bt-lede {
+  margin-top: 0.2rem !important;
+  max-width: 30rem;
+  color: var(--bt-pale);
+}
+
+.bt-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: auto;
+}
+
+.bt-menu button {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  font-family: var(--bt-head);
+  font-weight: 400;
+  font-size: 3.1rem;
+  line-height: 1.02;
+  transition: transform 0.16s ease-out, color 0.16s;
+}
+
+.bt-menu small {
+  font: 400 1.45rem/1.15 var(--font-body);
+  color: var(--bt-pale);
+}
+
+/* The chosen line gets a fishing float. */
+.bt-menu button::before {
+  content: '';
+  position: absolute;
+  left: -1.5rem;
+  top: 50%;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: -0.42rem;
+  border-radius: 50%;
+  background: linear-gradient(var(--bt-red) 50%, var(--bt-paper) 50%);
+  transform: scale(0);
+  transition: transform 0.16s ease-out;
+}
+
+.bt-menu button:is(:hover, :focus-visible) {
+  color: var(--bt-gold);
+  transform: translateX(1.5rem);
+  outline: none !important;
+}
+
+.bt-menu button:is(:hover, :focus-visible)::before {
+  transform: none;
+}
+
+.bt-menu:hover button:focus-visible:not(:hover) {
+  color: inherit;
+  transform: none;
+}
+
+.bt-menu:hover button:focus-visible:not(:hover)::before {
+  transform: scale(0);
+}
+
+.bt-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.7rem;
+  margin-top: auto;
+  font-weight: 600;
+}
+
+.bt-extras button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0;
+  border-bottom: 2px solid transparent;
+}
+
+.bt-extras button:hover {
+  border-color: var(--bt-gold);
+}
+
+.bt-pearls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--bt-pale);
+}
+
+/* --- Pages under the water ---------------------------------------------- */
+.bt-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 1.6rem 5%;
+  overflow-y: auto;
+  animation: bt-surface 0.35s ease-out;
+}
+
+@keyframes bt-surface {
+  from {
+    opacity: 0;
+    transform: translateY(1.2rem);
+  }
+}
+
+.bt-page > header {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5rem;
+}
+
+.bt-page h2 {
+  font-size: 3.4rem;
+  color: var(--bt-paper);
+}
+
+.bt-title .bt-back {
+  font-weight: 600;
+  padding: 0.25rem 0;
+  border-bottom: 2px solid var(--bt-pale);
+}
+
+.bt-title .bt-back:hover {
+  color: var(--bt-gold);
+  border-color: var(--bt-gold);
+}
+
+.bt-voyage {
+  display: grid;
+  grid-template-columns: minmax(15rem, 2fr) 3fr;
+  gap: 0.9rem;
+  margin-block: auto;
+}
+
+.bt-anglers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.bt-title .bt-anglers button {
+  background: var(--v2-panel);
+  border: 2px solid var(--v2-border-dark);
+  box-shadow: inset 0 0 0 2px var(--v2-border);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.55rem 1rem;
+  font-family: var(--bt-head);
+  font-weight: 400;
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.bt-anglers small {
+  font: 400 1.45rem/1.15 var(--font-body);
+  color: var(--bt-pale);
+}
+
+.bt-title .bt-anglers button:hover {
+  background: var(--v2-panel-raised);
+}
+
+.bt-title .bt-anglers button[aria-pressed='true'] {
+  background: var(--v2-panel-raised);
+  box-shadow: inset 0 0 0 2px var(--bt-gold);
+}
+
+.bt-sheet {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 1.5rem 1.7rem;
+  background: var(--v2-panel);
+  border: 2px solid var(--v2-border-dark);
+  box-shadow: inset 0 0 0 2px var(--v2-border);
+}
+
+.bt-sheet-narrow {
+  max-width: 48rem;
+  margin-block: auto;
+}
+
+.bt-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.bt-sheet-head h3 {
+  font-size: 2.3rem;
+}
+
+.bt-sheet-head p {
+  margin-top: 0.35rem;
+  max-width: 34rem;
+}
+
+.bt-facts {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  align-items: end;
+  gap: 0.8rem 1.5rem;
+}
+
+.bt-fact dt {
+  font-size: 1.35rem;
+  color: var(--v2-ink-muted);
+}
+
+.bt-fact dd {
+  font-family: var(--bt-head);
+  font-weight: 400;
+  font-size: 1.9rem;
+  line-height: 1.1;
+}
+
+.bt-fact-wide {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  align-items: baseline;
+  border-top: 2px solid var(--v2-border);
+  padding-top: 0.45rem;
+}
+
+.bt-fact-wide dd {
+  font-size: 1.5rem;
+}
+
+.bt-fact-wide dd span {
+  font: 400 1.45rem/1.15 var(--font-body);
+}
+
+.bt-sheet-narrow .bt-facts {
+  grid-template-columns: repeat(2, max-content);
+  gap: 2.5rem;
+}
+
+.bt-page > footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-top: auto;
+}
+
+.bt-heat {
+  flex: 1;
+  max-width: 46rem;
+}
+
+.bt-heat-row {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+}
+
+.bt-heat h3 {
+  font-size: 1.5rem;
+}
+
+.bt-heat-pips {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.bt-title .bt-heat-pips button {
+  width: 2.1rem;
+  height: 2.1rem;
+  text-align: center;
+  font-weight: 700;
+  background: var(--v2-panel);
+}
+
+.bt-title .bt-heat-pips button:hover {
+  background: var(--v2-panel-raised);
+}
+
+.bt-title .bt-heat-pips button.lit {
+  background: var(--v2-mult);
+}
+
+.bt-title .bt-heat-pips button[aria-pressed='true'] {
+  background: var(--bt-paper);
+  color: var(--bt-ink);
+}
+
+.bt-heat-desc {
+  margin-top: 0.5rem !important;
+  min-height: 2.8em;
+  color: var(--bt-paper);
+}
+
+.bt-go {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.bt-warning {
+  color: #ffb49f;
+  background: var(--v2-panel);
+  padding: 0.2rem 0.6rem;
+  text-align: right;
+}
+
+.bt-title .bt-primary {
+  padding: 0.5rem 1.5rem 0.6rem;
+  font-family: var(--bt-head);
+  font-weight: 400;
+  font-size: 1.9rem;
+  line-height: 1.1;
+  white-space: nowrap;
+  background: var(--v2-emerald);
+  box-shadow: inset 0 -4px 0 0 var(--v2-emerald-dark);
+  color: #06180d;
+}
+
+.bt-title .bt-primary:hover {
+  background: #45dd83;
+}
+
+.bt-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.2rem 3rem;
+  max-width: 76%;
+  margin-block: auto !important;
+}
+
+.bt-steps h3 {
+  font-size: 2.1rem;
+  color: var(--bt-paper);
+}
+
+.bt-steps p {
+  margin-top: 0.35rem;
+  max-width: 34rem;
+  font-size: 1.5rem;
+  color: var(--bt-pale);
+}
+
+.bt-steps kbd {
+  font: 400 1.45rem/1.15 var(--font-body);
+  padding: 0.05rem 0.4rem;
+  background: var(--bt-paper);
+  color: var(--bt-ink);
+  white-space: nowrap;
+}
+
+@media (max-height: 720px) {
+  .bt-title {
+    font-size: 1.3rem;
+  }
+
+  .bt-page {
+    gap: 0.7rem;
+    padding-block: 1rem;
+  }
+
+  .bt-page h2 {
+    font-size: 2.7rem;
+  }
+
+  .bt-menu button {
+    font-size: 2.5rem;
+  }
+
+  .bt-sheet {
+    gap: 0.8rem;
+    padding: 1rem 1.4rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .bt-steps {
+    max-width: none;
+  }
+
+  .bt-front {
+    width: 90%;
+  }
+
+  .bt-voyage,
+  .bt-steps {
+    grid-template-columns: 1fr;
+  }
+
+
+  .bt-facts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .bt-page > footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bt-heat-pips {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bt-title *,
+  .bt-title *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

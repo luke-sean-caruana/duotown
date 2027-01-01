@@ -757,12 +757,12 @@ export function FishingStage({
           <div className="v2-boss-id">
             <V2Sprite
               id={miniDef ? miniDef.id : bossDef.portraitId}
-              size={52}
+              size={miniDef ? 80 : 72}
               alt={miniDef ? miniDef.name : bossDef.name}
             />
             <div className="v2-boss-meta">
               <div className="v2-boss-title-row">
-                <span className="v2-display v2-gold" style={{ fontSize: '1.08rem' }}>
+                <span className="v2-display v2-gold" style={{ fontSize: 'var(--fh-m)' }}>
                   {miniDef ? miniDef.name : bossDef.name}
                 </span>
                 {bossArchetypeLabel && (
@@ -780,7 +780,7 @@ export function FishingStage({
                   </span>
                 )}
               </div>
-              <div className="v2-muted" style={{ fontSize: '0.84rem' }}>
+              <div className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                 {miniDef
                   ? `Phase ${Math.min(2, bossFight.currentPhaseIndex + 1)}/2`
                   : `Phase ${bossPhase.phaseIndex}/${bossDef.phases.length}`}{' '}
@@ -980,7 +980,7 @@ export function FishingStage({
                 <div className="v2-jig-panel">
                   <div className="v2-jig-meter">
                     <div className="v2-progress-meta">
-                      <span className="v2-display" style={{ fontSize: '1.04rem' }}>
+                      <span className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
                         Wait Jigging
                       </span>
                       <span className="v2-teal">
@@ -1035,7 +1035,7 @@ export function FishingStage({
           <div className="v2-jig-panel">
             <div className="v2-jig-meter">
               <div className="v2-progress-meta">
-                <span className="v2-display v2-gold" style={{ fontSize: '1.14rem' }}>
+                <span className="v2-display v2-gold" style={{ fontSize: 'var(--fh-m)' }}>
                   Bite
                 </span>
                 <span className="v2-muted">
@@ -1072,7 +1072,7 @@ export function FishingStage({
       ) : stage.kind === 'casting' ? (
         <div className="v2-panel v2-reelbar-frame">
           <div className="v2-idle-controls">
-            <span className="v2-display v2-teal" style={{ fontSize: '1.08rem' }}>
+            <span className="v2-display v2-teal" style={{ fontSize: 'var(--fh-m)' }}>
               Casting
             </span>
           </div>
@@ -1115,10 +1115,10 @@ export function FishingStage({
                           : 'Trophy cast: +2 Surge, ×1.25 Surge finisher, +30% Rare+ luck'
                     }
                   >
-                    <span className="v2-display" style={{ fontSize: '0.98rem' }}>
+                    <span className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
                       {label}
                     </span>
-                    <span className="v2-muted" style={{ fontSize: '0.84rem' }}>
+                    <span className="v2-muted" style={{ fontSize: 'var(--fs-s)' }}>
                       {detail}
                     </span>
                   </button>
@@ -1172,13 +1172,13 @@ export function FishingStage({
                 alt={stage.caught.name}
               />
               <div style={{ flex: '1 1 0', minWidth: 0 }}>
-                <div className="v2-display v2-gold" style={{ fontSize: '1.28rem' }}>
+                <div className="v2-display v2-gold" style={{ fontSize: 'var(--fh-l)' }}>
                   {stage.caught.name}
                 </div>
                 <div
                   className="v2-muted"
                   style={{
-                    fontSize: '0.94rem',
+                    fontSize: 'var(--fs-m)',
                     display: 'flex',
                     gap: '0.7rem',
                     rowGap: '0.18rem',
@@ -1225,22 +1225,22 @@ export function FishingStage({
                     ? 'Base Catch'
                     : step.sourceType === 'fish' && step.sourceId === 'weight'
                       ? 'Weight Bonus'
-                      : step.label;
+                      : step.label.charAt(0).toUpperCase() + step.label.slice(1);
                 return (
                 <div key={`${step.sourceId}-${idx}`} className="v2-reveal-step">
                   <span className="v2-muted">{stepLabel}</span>
                   <span
                     className="v2-display"
-                    style={{ fontSize: '0.96rem', display: 'flex', gap: '0.45rem' }}
+                    style={{ fontSize: 'var(--fh-s)', display: 'flex', gap: '0.45rem' }}
                   >
                     {step.scoreDelta ? (
                       <span style={{ color: '#6cb2ff' }}>
-                        {step.scoreDelta > 0 ? `+${step.scoreDelta}` : step.scoreDelta}
+                        {step.scoreDelta > 0 ? '+' : ''}{+step.scoreDelta.toFixed(1)}
                       </span>
                     ) : null}
                     {step.multDelta ? (
                       <span className="v2-crimson">
-                        {step.multDelta > 0 ? `+${step.multDelta}` : step.multDelta} Surge
+                        {step.multDelta > 0 ? '+' : ''}{+step.multDelta.toFixed(2)} Surge
                       </span>
                     ) : null}
                     {step.multFactor && step.multFactor !== 1 ? (
@@ -1299,7 +1299,7 @@ export function FishingStage({
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <div style={{ textAlign: 'right' }}>
-                  <div className="v2-display v2-emerald" style={{ fontSize: '1.25rem' }}>
+                  <div className="v2-display v2-emerald" style={{ fontSize: 'var(--fh-l)' }}>
                     +
                     {stage.breakdown.cappedPoints >= 1_000_000_000
                       ? formatCompact(stage.breakdown.cappedPoints)
@@ -1310,7 +1310,7 @@ export function FishingStage({
                     <div
                       className="v2-muted"
                       style={{
-                        fontSize: '0.88rem',
+                        fontSize: 'var(--fs-s)',
                         display: 'flex',
                         justifyContent: 'flex-end',
                         gap: '0.5rem',

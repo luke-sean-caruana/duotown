@@ -340,14 +340,14 @@ export function ReelBarV2({
 
         <div className="v2-reel-progress-wrap">
           <div className="v2-progress-meta">
-            <span className="v2-display" style={{ fontSize: '0.94rem' }}>
+            <span className="v2-display" style={{ fontSize: 'var(--fh-s)' }}>
               {live.totalStages > 1
                 ? `Stage ${live.stageIndex + 1}/${live.totalStages}`
                 : 'Reel'}
             </span>
             <span
               className={`v2-display ${pumpPctAnim}`}
-              style={{ fontSize: '0.94rem' }}
+              style={{ fontSize: 'var(--fh-s)' }}
             >
               {Math.round(live.progress)}%
             </span>
