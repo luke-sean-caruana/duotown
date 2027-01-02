@@ -11,6 +11,7 @@ import {
 import { BITE_HABITS, keenestFish, PERFECT_HOOK_MS, type TemptState } from '../fishing/tempt';
 import type { RunCommand } from '../run/run';
 import { formatKeyCode, matchesHotkey, type HotkeyMap } from '../systems/hotkeys';
+import { isCalm } from '../systems/displaySettings';
 import { formatKg, formatMoney } from './format';
 import { PondCanvas, type CastControl } from './PondCanvas';
 import { ReelBar } from './ReelBar';
@@ -138,8 +139,7 @@ export function FishingStage({ game, hotkeys, holdToPump, isNew, paused, onToggl
     setCardUp(false);
     if (!caught) return;
     caughtAt.current = performance.now();
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const timer = window.setTimeout(() => setCardUp(true), calm ? 0 : SHOW_CATCH_MS);
+    const timer = window.setTimeout(() => setCardUp(true), isCalm() ? 0 : SHOW_CATCH_MS);
     return () => window.clearTimeout(timer);
   }, [caught]);
   const sell = () => {

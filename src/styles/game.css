@@ -1360,8 +1360,12 @@ canvas,
   background: repeating-linear-gradient(rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px);
 }
 
+[data-motion='off'] .app * {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .app * {
+  [data-motion='auto'] .app * {
     animation: none !important;
   }
 }

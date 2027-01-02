@@ -329,15 +329,38 @@ async function trial(context, viewport, waters) {
   check(again === `ContinueSaturday, $${cash.toLocaleString('en-US')}`, `the run is not kept after a reload: ${again}`);
 }
 
+/** A device that asks for stillness gets it, until the player turns motion on. */
+async function motionTrial(browser) {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 680 }, reducedMotion: 'reduce' })).newPage();
+  const moves = (selector) => page.evaluate(async (selector) => {
+    const canvas = document.querySelector(selector);
+    const before = canvas.toDataURL();
+    await new Promise((done) => setTimeout(done, 500));
+    return canvas.toDataURL() !== before;
+  }, selector);
+  const check = (ok, what) => ok || problems.push(`motion: ${what}`);
+  await page.goto(`http://127.0.0.1:${port}/?test=1`, { waitUntil: 'networkidle' });
+  check(!(await moves('.bt-art')), 'the title moves on a calm device');
+  await page.getByTestId('btn-settings').click();
+  await page.screenshot({ path: path.join(outDir, 'motion-settings.png') });
+  await page.getByTestId('motion-on').click();
+  check(await moves('.bt-art'), 'turning motion on does nothing');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByTestId('btn-play').click();
+  await page.waitForTimeout(900);
+  check(await moves('.day-card canvas'), 'the day card is still with motion on');
+  check(await page.evaluate(() => getComputedStyle(document.querySelector('.day-card-words h1')).animationName !== 'none'), 'the title does not fade in');
+}
+
 await fs.mkdir(outDir, { recursive: true });
 const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'silent' });
 try {
   const browser = await chromium.launch({ executablePath: option('--chrome', undefined) });
   try {
     const viewports = [{ width: 1280, height: 680 }, { width: 1440, height: 900 }];
-    await Promise.all(viewports.flatMap((viewport) => GROUPS.map(async (waters) => {
+    await Promise.all([motionTrial(browser), ...viewports.flatMap((viewport) => GROUPS.map(async (waters) => {
       await trial(await browser.newContext({ viewport }), viewport, waters);
-    })));
+    }))]);
   } finally {
     await browser.close();
   }
