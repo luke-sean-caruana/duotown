@@ -61,7 +61,7 @@ export type Command =
   | { type: 'cut_line' }
   | { type: 'sell' };
 
-export type Cue = 'plop' | 'notice' | 'nibble' | 'yank' | 'bite' | 'catch' | 'snap' | 'snag' | 'sale';
+export type Cue = 'plop' | 'notice' | 'nibble' | 'yank' | 'bite' | 'catch' | 'snap' | 'snag' | 'sale' | 'bell';
 
 export function createGame(seed: number, cash: number, baits: number, perks = NO_PERKS): GameState {
   return { cash, baits, perks, waterId: null, pond: [], stage: { kind: 'idle' }, nextId: 1, rngCursor: seed >>> 0 };

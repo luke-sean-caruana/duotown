@@ -727,6 +727,85 @@ canvas,
   image-rendering: pixelated;
 }
 
+/* Mornings follow on from the title card, which ends in the dark. */
+.story-opening .story {
+  animation: appear 0.45s ease-out;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.day-card {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: #07182a;
+  cursor: pointer;
+}
+
+.day-card-view,
+.day-card-view canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.day-card-words {
+  position: absolute;
+  inset: 0 4vw 48%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  text-align: center;
+  font-family: var(--font-head);
+  color: var(--ink-main);
+}
+
+.day-card-words > * {
+  margin: 0;
+  font-weight: 400;
+  line-height: 0.95;
+  text-shadow: 0.08em 0.08em 0 var(--abyss);
+  animation: card-words 0.9s ease-out 0.7s backwards;
+}
+
+.day-card-words h1 {
+  font-size: clamp(4.5rem, 7vw + 5vh, 12rem);
+  text-wrap: balance;
+}
+
+.day-card-words p {
+  font-size: clamp(2.4rem, 2vw + 2.4vh, 4.5rem);
+  color: var(--gold);
+}
+
+.day-card-words p + h1 {
+  animation-delay: 1.15s;
+}
+
+.day-card-words .day-card-day {
+  color: var(--ink-main);
+  animation-delay: 1.9s;
+}
+
+.day-card-view.paused .day-card-words > * {
+  animation-play-state: paused;
+}
+
+@keyframes card-words {
+  from {
+    opacity: 0;
+    transform: translateY(0.25em);
+  }
+}
+
 .story-portrait {
   position: relative;
   flex-shrink: 0;

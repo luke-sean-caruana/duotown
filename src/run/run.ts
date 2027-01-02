@@ -16,6 +16,8 @@ const LATE_FEE = 1.25;
 const SHELF_SIZE = 3;
 
 export type Phase =
+  /** The title card each morning. */
+  | { kind: 'dawn' }
   | { kind: 'story'; beat: Beat; line: number }
   | { kind: 'chart' }
   | { kind: 'sea' }
@@ -45,6 +47,7 @@ export interface RunState {
 
 export type RunCommand =
   | Command
+  | { type: 'wake' }
   | { type: 'next_line' }
   | { type: 'skip_story' }
   /** Ends the day's fishing. */
@@ -69,7 +72,7 @@ export const interestTonight = (run: RunState) => Math.min(perksOf(run.tackle).i
 export function createRun(seed: number): RunState {
   return {
     day: 1, extraDue: 0, missed: false, tackle: [], baitLost: 0, baitGift: 0, seenEvents: [], caught: [],
-    phase: { kind: 'story', beat: 'open', line: 0 },
+    phase: { kind: 'dawn' },
     game: createGame(seed, 0, DAILY_BAIT),
   };
 }
@@ -86,6 +89,9 @@ export function playRun(run: RunState, command: RunCommand): { state: RunState; 
   const openShop = (tackle: readonly TackleId[]): Phase => ({ kind: 'shop', shelf: rollTackle(tackle, day, SHELF_SIZE, rng.next) });
 
   switch (command.type) {
+    case 'wake':
+      return phase.kind === 'dawn' ? done({ phase: tell('open') }) : null;
+
     case 'next_line':
     case 'skip_story': {
       if (phase.kind !== 'story') return null;
@@ -149,8 +155,9 @@ export function playRun(run: RunState, command: RunCommand): { state: RunState; 
     case 'sleep':
       if (phase.kind !== 'shop') return null;
       return done(
-        { phase: tell('open'), day: day + 1, baitGift: 0 },
+        { phase: { kind: 'dawn' }, day: day + 1, baitGift: 0 },
         { cash: game.cash + interestTonight(run), baits: baitTomorrow(run), perks: perksOf(run.tackle) },
+        'bell',
       );
 
     case 'visit': {

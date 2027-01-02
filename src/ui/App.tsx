@@ -9,6 +9,7 @@ import { applyDisplaySettings, loadDisplaySettings, saveDisplaySettings, type Di
 import {
   loadHotkeys, matchesHotkey, rebindHotkey, resetHotkeys, saveHotkeys, type HotkeyActionId, type HotkeyMap,
 } from '../systems/hotkeys';
+import { DayCard } from './DayCard';
 import { FishingStage } from './FishingStage';
 import { formatMoney } from './format';
 import { DuskScreen, EventScreen, RunOverScreen, ShopScreen } from './HarborScreen';
@@ -109,7 +110,9 @@ export function App() {
     keep(newRun());
     setLastWater('freshwater_creek');
     setOnTitle(false);
+    soundEngine.play('bell');
   };
+  const wake = useCallback(() => send({ type: 'wake' }), [send]);
   const nextLine = useCallback(() => send({ type: 'next_line' }), [send]);
   const skipStory = useCallback(() => send({ type: 'skip_story' }), [send]);
 
@@ -195,6 +198,8 @@ export function App() {
             onOpenJournal={() => setBook({ at: null })}
             onOpenSettings={openMenu}
           />
+        ) : phase.kind === 'dawn' ? (
+          <DayCard day={day} paused={covered} onDone={wake} />
         ) : phase.kind === 'story' ? (
           <StoryScreen
             day={day} beat={phase.beat} at={phase.line} waterId={view} paused={covered} onAdvance={nextLine} onSkip={skipStory}

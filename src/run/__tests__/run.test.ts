@@ -26,7 +26,7 @@ const shop = (...shelf: TackleId[]) => ({ kind: 'shop', shelf }) as const;
 
 describe('a run', () => {
   it('goes from story to sea to dusk to shop to the next day', () => {
-    let run = go(createRun(1), { type: 'next_line' });
+    let run = go(createRun(1), { type: 'wake' }, { type: 'next_line' });
     expect(run.phase).toEqual({ kind: 'story', beat: 'open', line: 1 });
     run = go(run, skip, { type: 'visit', waterId: 'freshwater_creek' }, { type: 'head_in' });
     expect(run.phase.kind).toBe('dusk');
@@ -34,7 +34,10 @@ describe('a run', () => {
     expect(run.game.cash).toBe(50 - PAYMENTS[0]);
     expect(run.phase.kind).toBe('shop');
     run = go(run, { type: 'sleep' });
-    expect([run.day, run.phase.kind, run.game.baits]).toEqual([2, 'story', DAILY_BAIT]);
+    expect([run.day, run.phase.kind, run.game.baits]).toEqual([2, 'dawn', DAILY_BAIT]);
+    expect(playRun(run, skip)).toBeNull();
+    expect(go(run, { type: 'wake' }).phase).toEqual({ kind: 'story', beat: 'open', line: 0 });
+    expect(playRun(go(run, { type: 'wake' }), { type: 'wake' })).toBeNull();
   });
 
   it('clears the debt by paying every night', () => {
@@ -42,7 +45,8 @@ describe('a run', () => {
     while (run.phase.kind !== 'over') {
       const { kind } = run.phase;
       const step: RunCommand =
-        kind === 'story' ? skip
+        kind === 'dawn' ? { type: 'wake' }
+          : kind === 'story' ? skip
           : kind === 'chart' ? { type: 'visit', waterId: 'freshwater_creek' }
             : kind === 'sea' ? { type: 'head_in' }
               : kind === 'dusk' ? { type: 'pay' }
