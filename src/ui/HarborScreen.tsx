@@ -14,11 +14,12 @@ import { StoryStage } from './StoryStage';
 type PhaseOf<K extends Phase['kind']> = Extract<Phase, { kind: K }>;
 
 /** One person on the dock after dark, what they say, and what you can do about it. */
-function Talk({ title, who, waterId, purse, actions, children }: {
+function Talk({ title, who, waterId, party, purse, actions, children }: {
   title: string;
   /** Nobody, when the words are about you. */
   who?: Speaker;
   waterId: WaterId;
+  party?: boolean;
   purse: ReactNode;
   actions: ReactNode;
   children: ReactNode;
@@ -28,7 +29,7 @@ function Talk({ title, who, waterId, purse, actions, children }: {
   useEffect(() => talkRef.current?.focus(), [title]);
   return (
     <section className="story-screen story-dialog" aria-label={title} data-testid="harbor-screen">
-      <StoryStage waterId={waterId} who={who} night skyline={0.2}>
+      <StoryStage waterId={waterId} who={who} night party={party} skyline={0.2}>
         <div className="story-talk" ref={talkRef} tabIndex={-1}>
           <div className="story-heading">
             <h2 className="story-title">{title}</h2>
@@ -223,6 +224,7 @@ export function RunOverScreen({ run, phase, waterId, newPages, onNewRun, onTitle
       title={phase.won ? 'Paid in Full' : 'Boat Impounded'}
       who={phase.won ? undefined : 'vane'}
       waterId={waterId}
+      party={phase.won}
       purse={phase.won ? <Cash run={run} /> : <>Still owed <b>{formatMoney(debtLeft(run))}</b></>}
       actions={
         <>
@@ -234,8 +236,8 @@ export function RunOverScreen({ run, phase, waterId, newPages, onNewRun, onTitle
     >
       <p className="story-outcome">
         {phase.won
-          ? 'You left Duotown owing nothing. The Ledger kept your page anyway.'
-          : `You made it to ${dayName(run.day)}. The debt outlasted you.`}
+          ? 'You own a shack, a rod and no debt at all. Gerald looks almost impressed.'
+          : `You made it to ${dayName(run.day)}. Vane says your form was excellent, and he means the form.`}
       </p>
       {newPages.length > 0 && (
         <div className="new-pages">

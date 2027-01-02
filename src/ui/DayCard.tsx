@@ -4,8 +4,8 @@ import { actOf, dayName } from '../run/story';
 
 const NUMERALS = ['I', 'II', 'III', 'IV', 'V'];
 /** How long a card stays up. The first day of an act gets longer, since it has more to read. */
-const DAY_SECONDS = 3.4;
-const ACT_SECONDS = 4.6;
+const DAY_SECONDS = 4.4;
+const ACT_SECONDS = 5.4;
 const FADE_IN = 0.5;
 const FADE_OUT = 0.45;
 

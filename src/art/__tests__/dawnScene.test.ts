@@ -8,6 +8,12 @@ function frame(day: number, t: number): string {
   const painted: string[] = [];
   let color = '';
   const ctx = {
+    canvas: {},
+    globalAlpha: 1,
+    drawImage(_from: unknown, ...box: number[]) {
+      if (!box.every(Number.isFinite)) throw new Error(`bad copy on day ${day}: ${box}`);
+      painted.push(`copy ${box}`);
+    },
     set fillStyle(next: string) {
       expect(next).toMatch(/^#([0-9a-f]{6}|[0-9a-f]{8})$/);
       color = next;

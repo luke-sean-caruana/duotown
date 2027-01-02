@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stubLocalStorage } from '../../test/helpers';
 import { Rng } from '../../fishing/rng';
-import { EVENTS, type EventId } from '../events';
+import { EVENTS, rollEvent, type EventId } from '../events';
 import { createRun, DAILY_BAIT, DAYS, debtLeft, dueTomorrow, dueTonight, PAYMENTS, playRun, type RunCommand, type RunState } from '../run';
 import { loadRun, SAVE_KEY, saveRun } from '../save';
 import { getBeat, type Beat } from '../story';
@@ -145,6 +145,16 @@ it('has words for every morning and night', () => {
   for (let day = 1; day <= DAYS; day++) {
     for (const beat of ['open', 'clear', 'late', 'won', 'lost'] as Beat[]) expect(getBeat(day, beat).lines.length).toBeGreaterThan(0);
   }
+});
+
+it('keeps the Ink out of the first week', () => {
+  for (let day = 1; day <= DAYS; day++) {
+    for (const beat of ['open', 'clear', 'late', 'won', 'lost'] as Beat[]) {
+      expect(getBeat(day, beat).lines.some((line) => line.speaker === 'the_ink')).toBe(false);
+    }
+  }
+  const others = (Object.keys(EVENTS) as EventId[]).filter((id) => EVENTS[id].speaker !== 'the_ink');
+  expect(rollEvent(others, DAYS, () => 0)).toBeNull();
 });
 
 describe('saving', () => {
