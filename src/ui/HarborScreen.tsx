@@ -1,12 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { PortraitId } from '../art/portraits';
 import { FISH, type FishId } from '../fishing/fish';
 import type { WaterId } from '../fishing/waters';
 import { EVENTS } from '../run/events';
 import {
   baitTomorrow, DAYS, debtLeft, dueTomorrow, dueTonight, interestTonight, lateDue, type Phase, type RunCommand, type RunState,
 } from '../run/run';
-import { portraitOf, SPEAKERS } from '../run/story';
+import { SPEAKERS, type Speaker } from '../run/story';
 import { TACKLE, type TackleId } from '../run/tackle';
 import { formatMoney } from './format';
 import { Sprite } from './Sprite';
@@ -14,10 +13,11 @@ import { StoryStage } from './StoryStage';
 
 type PhaseOf<K extends Phase['kind']> = Extract<Phase, { kind: K }>;
 
-/** One person on the dock, what they say, and what you can do about it. */
-function Talk({ title, portrait, waterId, purse, actions, children }: {
+/** One person on the dock after dark, what they say, and what you can do about it. */
+function Talk({ title, who, waterId, purse, actions, children }: {
   title: string;
-  portrait: PortraitId;
+  /** Nobody, when the words are about you. */
+  who?: Speaker;
   waterId: WaterId;
   purse: ReactNode;
   actions: ReactNode;
@@ -28,7 +28,7 @@ function Talk({ title, portrait, waterId, purse, actions, children }: {
   useEffect(() => talkRef.current?.focus(), [title]);
   return (
     <section className="story-screen story-dialog" aria-label={title} data-testid="harbor-screen">
-      <StoryStage waterId={waterId} portrait={portrait} skyline={0.2}>
+      <StoryStage waterId={waterId} who={who} night skyline={0.2}>
         <div className="story-talk" ref={talkRef} tabIndex={-1}>
           <div className="story-heading">
             <h2 className="story-title">{title}</h2>
@@ -101,7 +101,7 @@ export function DuskScreen({ run, waterId, send }: HarborProps<'dusk'>) {
   return (
     <Talk
       title={`Dusk, day ${run.day}`}
-      portrait="npc_vane"
+      who="vane"
       waterId={waterId}
       purse={<Cash run={run} />}
       actions={
@@ -137,7 +137,7 @@ export function EventScreen({ run, phase, waterId, send }: HarborProps<'event'>)
   return (
     <Talk
       title={event.title}
-      portrait={portraitOf(event.speaker)}
+      who={event.speaker}
       waterId={waterId}
       purse={<><Cash run={run} /> Due tomorrow <b>{formatMoney(dueTomorrow(run))}</b></>}
       actions={outcome && (
@@ -181,7 +181,7 @@ export function ShopScreen({ run, phase, waterId, send }: HarborProps<'shop'>) {
   return (
     <Talk
       title="Marrow's Tackle"
-      portrait="npc_marrow"
+      who="marrow"
       waterId={waterId}
       purse={<><Cash run={run} /> Due tomorrow <b>{formatMoney(dueTomorrow(run))}</b></>}
       actions={
@@ -221,7 +221,7 @@ export function RunOverScreen({ run, phase, waterId, newPages, onNewRun, onTitle
   return (
     <Talk
       title={phase.won ? 'Paid in Full' : 'Boat Impounded'}
-      portrait={phase.won ? 'angler_bamboo' : 'npc_vane'}
+      who={phase.won ? undefined : 'vane'}
       waterId={waterId}
       purse={phase.won ? <Cash run={run} /> : <>Still owed <b>{formatMoney(debtLeft(run))}</b></>}
       actions={

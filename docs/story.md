@@ -1,122 +1,143 @@
-# Baitroo story guide
+# Paid in Full: the story of Baitroo
 
-Spoilers for everything. This is the plan; most of it is not in the game yet.
+Spoilers for everything. This covers the story only. Ideas for putting it in the game are parked in [story-mechanics.md](story-mechanics.md).
 
-## The premise
+## In one paragraph
 
-You inherit your grandfather's fishing shack and boat. You can't afford the property tax or the harbour fees. Harbormaster Vane gives you ten days to settle up or lose both.
-
-## The truth
-
-Duotown is being fished.
-
-| Fishing | Duotown |
-|---|---|
-| The angler | The Angler Below, in the Midnight Trench |
-| The lure | Being paid up and free |
-| The line | What you owe |
-| Keeping the line slack | Making your payments |
-| The tackle box | The Ledger, which lists everyone who is hooked |
-
-- **Paying never unhooks anyone.** It keeps the line slack, so they stop feeling it.
-- **Your grandfather paid everything off.** He reached zero and believed he was free. His account was then reopened in your name. The shack was never a gift. It was bait.
-- **The player should work this out** by noticing that the tricks they use on fish are being used on them.
-
-## Losing and trying again
-
-You are the same person every time. Lose, and the sea throws you back: you wake on day 1, a little damp, with your journal. You were too small to keep.
-
-The town half remembers. Mags has kept your mug. Vane denies everything, and bills you for re-entry.
+Your grandfather is lost at sea and leaves you a fishing shack, a debt and a very silly journal. You pay off the debt, and the next morning there is a new one. His jokes turn out to be instructions. Something in the sea is fishing for the town, with debt as its line and freedom as its lure, and he faked his death to bring in the one person he thought could beat it. To break free, you must have all the money in your hand and refuse to pay.
 
 ## Tone
 
-The town is a comedy. The story underneath is horror.
+- **The town is a comedy. The story underneath is horror.** The townsfolk treat awful things as normal and never wink at the player.
+- **The first week is only funny.** Every hint must work as a plain joke.
+- **Your grandfather is always joking, except once.** That makes the one time count.
+- **The Ink never jokes.** It is the kindest voice in town.
+- **The Ink has no face and no name on screen.** It is only ever red writing that appears in the text box.
 
-1. **The townsfolk are funny because they treat awful things as normal.** They never wink at the player.
-2. **The Ink never jokes.** It is kind, patient and brief. Any scene it enters goes quiet.
-3. **Each side story is funny until its last scene,** which shows a piece of the truth.
-4. **The jokes thin out.** Days 1 to 4 are mostly comedy, 5 to 7 mixed, 8 to 10 mostly dread, with one good laugh left for day 10.
-5. **Keep lines to about 18 words.** One joke or one scare per line.
+## The characters
 
-### The running joke: the bill
-
-Vane's nightly bill lists what you are paying for. It starts silly and ends frightening. The totals stay as they are now.
-
-| Day | On the bill |
-|---|---|
-| 1 | Docking. Undocking. |
-| 2 | Fog, use of. |
-| 3 | Gull levy (per gull). |
-| 4 | Property tax. Tax on the property tax. |
-| 5 | Scenic view. Scenic view, obstructed by fog. |
-| 6 | Being weighed. |
-| 7 | Depth. |
-| 8 | Sleep, partial. |
-| 9 | Use of your name. |
-| 10 | Remainder. |
-
-## The cast
-
-| Who | Plays as | Wants | Hides |
+| Character | Who they are | First week | True story |
 |---|---|---|---|
-| **Vane** | A bureaucrat who is polite as a receipt | To keep the book balanced | He was the first one caught. He is reeled in the day he stops collecting. |
-| **Mags** | A dry, tired, kind landlady | To keep you fed and out of trouble | Her brother Tam was weighed and never came back. Your grandfather tried to help him. |
-| **Marrow** | A salesman with no refunds | To sell you one more thing | He sold your grandfather his tackle, and has page two. |
-| **Finch** | A liar with a map for everything | Out of Duotown | Every escape route he has tried leads back to the pier. |
-| **Oona** | A serene, damp choir leader | One more voice for the Choir | The Choir is the people already reeled in. She thinks it is an honour. |
-| **The Ink** | A gentle voice in the margins | For you to reach zero | It speaks for the Angler Below. |
+| **You** | The "smartest and only grandson" | Inherits the shack and debt, then pays it off | Follows the clues, refuses the final payment and cuts the line |
+| **Grandfather** | A joker and hopeless boaster | "Lost at sea". Present only through his journal | Alive. Faked his death to bring you in, and hid instructions in his jokes |
+| **Harbormaster Vane** | A fussy official with a fee for everything | Collects your payments and hands you the deed | The first person caught. Afraid of what happens if he stops collecting |
+| **Mags** | The dry, kind pub landlady | Feeds you and lays a place for her brother | Has hidden Tam's knife out of guilt, and gives it to you |
+| **Tam** | Mags's missing brother | "Back any day" | Tried to cut the line without his knife, and is truly gone |
+| **Old Marrow** | A tackle seller who never gives refunds | Sells you gear and grumbles about a customer he never sees | Sold your grandfather the coffin for his empty funeral |
+| **Finch** | A smuggler who sells terrible maps | Sells you a map of your own shack | The only one who knows your grandfather is alive. Has tried every way out of town |
+| **Sister Oona** | The cheerful leader of a dreadful choir | Recruits you as a tenor | Her choir's extra voices belong to people who died at sea. She thinks it is an honour |
+| **The pelican** | A pub regular with excellent credit | Gets blamed for eating Tam's dinner | Innocent |
+| **The Ink** | Kind red writing in your logbook | Does not appear | Speaks for the Angler Below |
+| **The Angler Below** | The thing in the Trench | Does not appear | Fishes for the town |
 
-## Day by day
+## The truth
 
-| Day | Water opening | Main story |
+- **Paying never frees anyone.** It only keeps the line slack. Everyone in Duotown is one good week from being free, and they have been for years.
+- **The line can only be cut by someone who has the money and refuses to use it.** Anyone still reaching for freedom is still on the hook.
+- **Tam** tried eleven years ago. He stopped at the pub for a goodbye drink and left his knife on the bar.
+- **Your grandfather** has been stuck for forty years. He has had the money in his hand many times, and he always paid.
+
+### Why he faked his death
+
+- The debt only passes on when someone dies, so it was the only way to bring you in with a fresh account.
+- The Ledger stops watching the dead, which leaves him free to help in secret.
+- He could not work out the last step himself.
+
+### Why he writes in jokes
+
+The Ink reads everything written in Duotown. He hides the truth inside nonsense, which fools the Ink and the player alike.
+
+---
+
+## The story
+
+### 1. The first week
+
+The funeral was suspiciously quick. Inside the cover of his journal:
+
+> *To my smartest and only grandson. If you're reading this, I'm dead. Very sad. Anyway, bass.*
+
+The journal is full of terrible advice, feuds with gulls and boasts about fish that cannot exist. Vane charges you for fog. Mags blames the pelican for Tam's empty plate. The town is ridiculous, and you come to love it.
+
+You pay off the debt. There is a party, a misspelled banner, and a deed with your name on it.
+
+### 2. The envelope
+
+The next morning there is a new bill. Nobody in town is surprised. Red writing appears in your logbook: *Hello.*
+
+### 3. The jokes look odd
+
+Why does the journal say three times to let the first bass go? You try it. The bass comes back wearing a brass tag with your name on it. He was not rambling. He was leaving instructions.
+
+Joke by joke, you learn what he knew about the town, the line and the thing in the Trench.
+
+### 4. The doubt
+
+The Ink shows you a page from the Ledger. Your name is on it, in your grandfather's handwriting.
+
+> *He sold you. I'm the only one who's been honest.*
+
+His next note is the only serious one he writes:
+
+> *No joke in this one. I did write your name. I've had forty years at this and I'm stuck. You were the best idea I had.*
+
+### 5. The knife
+
+Mags gives you Tam's knife, and tells you why she has it. She has never told anyone.
+
+### 6. Step four
+
+The last page of his plan says only *Step four.* The rest is blank, except for the bottom corner:
+
+> *Haven't cracked this bit. You will.*
+
+On the last night you stand before Vane with every penny. The whole town is watching. The Ink writes *you're so close*. It has said that to everyone who ever stood here, and every one of them paid.
+
+That is step four. You put the money away and cut the line. The Ledger goes blank. Out in the Trench, a light you had taken for the moon goes out.
+
+### 7. Monday morning
+
+Gulls. No envelope. Someone is frying bass in your kitchen.
+
+> **Grandfather:** You took your time. What was step four?
+>
+> **You:** Don't pay.
+>
+> **Grandfather:** ...Forty years.
+
+At the pub, Vane informs him that he is dead. He asks if there is a form. There is a form.
+
+Then he owns up to Mags about the dinners. She had let herself wonder if it was Tam. She says nothing for a moment, then sets a third place at the table.
+
+> **Mags:** Sit down, then. Both of you.
+
+---
+
+## Clues that he is alive
+
+**The rule:** nobody ever says anything suspicious. Each clue is an ordinary joke that only matters next to another one.
+
+| Clue | Sounds like | Really means |
 |---|---|---|
-| 1 | Freshwater Creek | You arrive at the shack. Vane explains the fees. Mags tells you not to read the margins. That night, the Ink says hello. |
-| 2 | Coral Atoll | Everyone in town is one good season from being free. They have been for years. **Page one:** the tagged catch. |
-| 3 | Tradewind Blue | Marrow's drawer hums. The Ink congratulates you on how well you are doing. |
-| 4 | | Finch says the Ledger is missing pages. Vane says they are overdue. **Page two:** Marrow's drawer. |
-| 5 | Misty Bayou | Vane brings out the brass scale. Mags tells you about Tam. |
-| 6 | | You are weighed. Vane writes down a length as well. |
-| 7 | Midnight Trench | The Mouth opens. Finch says something down there has been fishing for us. |
-| 8 | | Half the town has stopped sleeping. Your line comes up wet with ink. **Page three:** the Trench. |
-| 9 | | The Ledger floats up. Vane admits he has written "zero" once before, for your grandfather. |
-| 10 | | The last payment, and your choice. |
+| **The banner** has the same misspelling as the journal | Nobody here can spell | He painted it |
+| **Oona:** "At least he didn't drown, dear. Terrible way to go." | Clumsy comfort | She has never heard his voice in the choir. Vane said early on that he was lost at sea |
+| **Finch:** "Your grandfather owes me for a barrel." | Another old debt | That is how he got back to shore |
+| **Marrow:** "A coffin, barely used. No refunds." | He is a terrible salesman | It was empty, and your grandfather tried to return it |
+| **Mags:** "That pelican's started using a fork." | A silly pelican joke | It isn't the pelican |
 
-## The three pages
+## The clue about Tam
 
-Each page is an optional choice in a fixed evening scene. Taking it costs something, so it competes with the easy money. All three must be found in the same run.
+Oona once mentions a lovely baritone who joined the choir eleven years ago. Another time, she mentions that Mags never comes to hear them sing. She does not connect the two, and nobody ever explains it.
 
-1. **The tag.** The brass tag on your catch has a person's name on it. *People are the catch.*
-2. **The old account.** Your grandfather's page, stamped paid in full. *He got out. Did he?*
-3. **The new account.** The same page, reopened the next morning in your name. *Nobody gets out by paying.*
+---
 
-## Side stories
+## Settled details
 
-Three short scenes each. You can't see them all in one run.
+- **The misspelled word is "Congradulations".** It is on the banner, and in the journal whenever he praises a catch.
+- **He hides in Mags's attic,** right above the pub. She complains about rats with heavy boots.
+- **Vane opens a complaints office** once he has nothing to collect. He has forty years of complaints to answer, all about him.
+- **Everyone has a day portrait and a night portrait.** Morning visitors are lit by low sun. Night visitors are lit by cold moonlight and one small flame of their own: Grandfather's pipe, Vane's red sealing candle, the lamp Mags keeps burning for Tam, Finch's lantern with all but one slit shut, Marrow's single match, Oona's choir candle, the lantern in the pelican's bill. Oona also has a happy face for pleasant and funny lines. You have no portrait, and neither does the Ink.
 
-- **Mags: the pelican's tab.** A golden pelican opens a tab at the pub. It pays on time. By the second scene it has better credit than you. In the last, it coughs up a brass tag with Tam's name on it.
-- **Marrow: the return.** A customer keeps returning the same cursed lure, and Marrow keeps refusing. He has never seen their face, only the wet receipt on the counter. In the last scene the receipt is dated forty years ago, and the signature is your grandfather's.
-- **Finch: the vault.** He sells you a map to the Syndicate vault, then a better map, then a ladder. Inside there is no gold, only filing. Finch finds his own folder. It lists everyone he ever talked into staying, including you.
-- **Oona: choir practice.** The Choir needs a tenor. You are terrible. She is encouraging, and there is a bake sale. In the last scene you count six singers and hear nine voices.
-- **Vane: the complaint.** You ask to dispute a fee. There is a form, and a fee for the form. The complaints office is Vane in a different hat. In the last scene your complaint comes back approved, in crimson.
+## Still to write
 
-## Endings
-
-**Boat Impounded.** You miss too many payments. The line goes tight, then the sea throws you back.
-
-**Paid in Full.** You pay the last bill. Mags pours you a drink, Vane shakes your hand, and the shack is yours. It plays as a real win. The last shot is the next morning: a new envelope under the door.
-
-**The New Harbormaster.** Offered on day 10 if you have been useful to Vane. He hands you the pen with visible relief. You are safe for as long as everyone else is hooked. The last shot is you explaining the fog charge to a newcomer.
-
-**Cut the Line (secret).** Needs all three pages and enough money for the last payment. You refuse to pay, and cut the line with the same action you use on a fish. You lose the shack, the boat and the money. Everyone's name leaves the Ledger. Vane, free for the first time: "...What do I do now?" Mags: "You could start with your tab."
-
-## Building it
-
-1. **Story memory.** Add pages, story choices and side story progress to `RunState` in `src/run/run.ts`. Let `getBeat` in `story.ts` pick lines from them.
-2. **Main script.** Rewrite the ten days to match this guide. Remove lines about Last Light, rival boats and finding pages that can't be found. Show the night's scene even when a payment is missed.
-3. **The bill.** Add the nightly items to the dusk screen.
-4. **Pages.** Fixed evening scenes on days 2, 4 and 8.
-5. **Side stories.** Evenings on the other days. Events now run only on even days, so this needs one every night.
-6. **Day 10 and the endings.** The choice at the last payment, and a last shot for each ending.
-7. **Trying again.** Remember past runs outside the save, as the journal does, and use it for greetings.
-
-Steps 1 to 3 make the main story work. Each later step can ship by itself.
+**The journal jokes.** Each instruction needs to be a good joke first. For example: *"Always let the first bass go. It's good manners, and he talks to the others."*

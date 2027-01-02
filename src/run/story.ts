@@ -1,7 +1,7 @@
 // Ten days in Duotown, told a line at a time each morning and each night.
-import type { PortraitId } from '../art/portraits';
+import type { Face } from '../art/cast';
 
-export type Speaker = 'vane' | 'marrow' | 'oona' | 'finch' | 'mags' | 'the_ink';
+export type Speaker = 'vane' | 'marrow' | 'oona' | 'finch' | 'mags' | 'pelican' | 'the_ink';
 
 export const SPEAKERS: Record<Speaker, string> = {
   vane: 'Harbormaster Vane',
@@ -9,16 +9,17 @@ export const SPEAKERS: Record<Speaker, string> = {
   oona: 'Sister Oona',
   finch: 'Finch',
   mags: 'Mags',
+  pelican: 'The Pelican',
   the_ink: 'The Ink',
 };
-export const portraitOf = (speaker: Speaker): PortraitId => `npc_${speaker}`;
 
 export interface Line {
-  /** `you` shows the angler, and is narrated like a line with no speaker. */
-  speaker?: Speaker | 'you';
+  /** Without one the line is narrated, as is anything about you. */
+  speaker?: Speaker;
   text: string;
+  face?: Face;
 }
-const say = (speaker: Speaker, text: string): Line => ({ speaker, text });
+const say = (speaker: Speaker, text: string, face?: Face): Line => ({ speaker, text, face });
 const narrate = (text: string): Line => ({ text });
 
 /** Each act runs for two days. */
@@ -28,7 +29,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   1: {
     open: [
       narrate('Duotown. Fog, gulls, and a harbor that bills you for docking.'),
-      { speaker: 'you', text: "You inherited your grandfather's bamboo rod. His debt came with it, compounding." },
+      narrate("You inherited your grandfather's bamboo rod. His debt came with it, compounding."),
       say('vane', 'Welcome. You owe the Syndicate. The amount is in the Ledger. So are you.'),
       say('mags', "Catch fish. Pay Vane. Don't read the margins. That's the whole job, love."),
     ],
@@ -75,7 +76,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   6: {
     open: [
-      say('oona', 'The Choir keeps a scale too. It weighs voices, not coins.'),
+      say('oona', 'The Choir keeps a scale too. It weighs voices, not coins.', 'happy'),
       say('finch', 'Pick a side, friend. The neutral ones drown first.'),
     ],
     clear: [

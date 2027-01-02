@@ -160,7 +160,39 @@ const HARBOR: SeaLook = {
   skyline: null,
   sunless: false,
 };
-const looks = new Map<WaterTheme, SeaLook>([[WATER_THEMES.freshwater_creek, HARBOR]]);
+/** The same harbor by moonlight. */
+const HARBOR_NIGHT: SeaLook = {
+  sky: ['#0e1a34', '#122340', '#172c4c', '#1c3658', '#234264', '#2b4e70', '#345c7c'].map(rgb),
+  sea: ['#4c7c90', '#2f5a74', '#234a66', '#1b3e5a', '#173550', '#132d46', '#10263d', '#0d2035'].map(rgb),
+  deep: rgb('#0a1a2e'),
+  foam: rgb('#7fb4c0'),
+  light: rgb('#d4ece4'),
+  skyline: null,
+  town: rgb('#0c1426'),
+  cloud: rgb('#3c5a78'),
+  sunless: false,
+};
+const mixHex = (from: string, to: string, k: number) => '#' + [1, 3, 5].map((at) => {
+  const a = parseInt(from.slice(at, at + 2), 16), b = parseInt(to.slice(at, at + 2), 16);
+  return Math.round(a + (b - a) * k).toString(16).padStart(2, '0');
+}).join('');
+const afterDark = (theme: WaterTheme): WaterTheme => ({
+  horizon: theme.horizon,
+  sky: mixHex(theme.sky, '#0c1830', 0.8),
+  horizonGlow: mixHex(theme.horizonGlow, '#2c5070', 0.8),
+  silhouette: mixHex(theme.silhouette, '#0a1222', 0.7),
+  water: mixHex(theme.water, '#143450', 0.7),
+  deep: mixHex(theme.deep, '#081628', 0.6),
+  foam: mixHex(theme.foam, '#6c9cb0', 0.6),
+  light: mixHex(theme.light, '#d4ece4', 0.8),
+});
+const NIGHT_THEMES = Object.fromEntries(
+  Object.entries(WATER_THEMES).map(([id, theme]) => [id, afterDark(theme)]),
+) as Record<WaterId, WaterTheme>;
+
+const looks = new Map<WaterTheme, SeaLook>([
+  [WATER_THEMES.freshwater_creek, HARBOR], [NIGHT_THEMES.freshwater_creek, HARBOR_NIGHT],
+]);
 function seaLook(theme: WaterTheme): SeaLook {
   let look = looks.get(theme);
   if (!look) {
@@ -296,14 +328,14 @@ function turnWarning(px: Pixels, x: number, y: number, size: number) {
 }
 
 /** Puts land on the horizon. The creek's harbor has its own. */
-function raiseSkyline(look: SeaLook, stage: Stage, waterId: WaterId, t: number) {
-  if (look === HARBOR) return;
+function raiseSkyline(look: SeaLook, stage: Stage, waterId: WaterId, t: number, night = false) {
+  if (look === HARBOR || look === HARBOR_NIGHT) return;
   // Distant land is redrawn a few times a second, which is as fast as it moves.
-  const key = [waterId, Math.floor(t * 8)].join();
+  const key = [waterId, night, Math.floor(t * 8)].join();
   if (key !== stage.skylineKey) {
     const { W, H } = stage.scene;
     const sw = Math.round(W * 1.15), sh = Math.round(H * HORIZON), strip = rectBuffer(sw, sh);
-    horizon(strip.px, WATER_THEMES[waterId], sw, sh, t);
+    horizon(strip.px, (night ? NIGHT_THEMES : WATER_THEMES)[waterId], sw, sh, t);
     stage.skyline = { data: strip.data, w: sw, h: sh };
     stage.skylineKey = key;
   }
@@ -311,17 +343,19 @@ function raiseSkyline(look: SeaLook, stage: Stage, waterId: WaterId, t: number) 
 }
 
 /** The view with nobody fishing in it. `skyline` is the share of sky. Its water is dark enough to read over. */
-export function drawOutlook(ctx: CanvasRenderingContext2D, waterId: WaterId, skyline: number, t: number): void {
+export function drawOutlook(ctx: CanvasRenderingContext2D, waterId: WaterId, skyline: number, t: number, night = false): void {
   const { width: w, height: h } = ctx.canvas;
   const stage = stageFor(ctx, w, h, t);
-  const look = seaLook(WATER_THEMES[waterId]);
-  raiseSkyline(look, stage, waterId, t);
+  const look = seaLook((night ? NIGHT_THEMES : WATER_THEMES)[waterId]);
+  raiseSkyline(look, stage, waterId, t, night);
   stage.scene.drawSea(look, t);
   const surface = Math.round(h * skyline);
   ctx.save();
   // Moving the horizon would leave a gap above or below, so the scene is stretched to fit.
   const fit = Math.max(skyline / HORIZON, (1 - skyline) / (1 - HORIZON));
-  ctx.setTransform(fit, 0, 0, fit, (w - w * fit) / 2, surface - h * HORIZON * fit);
+  // At night it is mirrored, which puts the moon behind whoever is speaking, where their light comes from.
+  const across = night ? -fit : fit;
+  ctx.setTransform(across, 0, 0, fit, (w - w * across) / 2, surface - h * HORIZON * fit);
   show(ctx, stage);
   ctx.restore();
   for (const [band, shade] of ['55', '90', 'b4', 'c8', 'd4', 'dc'].entries()) {
