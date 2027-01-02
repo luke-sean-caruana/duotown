@@ -3,7 +3,7 @@ import { soundEngine, type SoundBus } from '../audio/soundEngine';
 import { WATER_BY_ID, WATERS, type WaterId } from '../fishing/waters';
 import { FISH_LIST, type FishId } from '../fishing/fish';
 import { isWritten, loadJournal, newPages, saveJournal } from '../run/journal';
-import { createRun, DAYS, dueTonight, playRun, type RunCommand, type RunState } from '../run/run';
+import { createRun, DAYS, dueTomorrow, dueTonight, playRun, type RunCommand, type RunState } from '../run/run';
 import { loadRun, saveRun } from '../run/save';
 import { applyDisplaySettings, loadDisplaySettings, saveDisplaySettings, type DisplaySettings } from '../systems/displaySettings';
 import {
@@ -16,6 +16,7 @@ import { DuskScreen, EventScreen, RunOverScreen, ShopScreen } from './HarborScre
 import { JournalBook } from './JournalBook';
 import { MenuModal, type MuteMap } from './MenuModal';
 import { SeaChart } from './SeaChart';
+import { ShackScreen } from './ShackScreen';
 import { StoryScreen } from './StoryStage';
 import { TitleScreen } from './TitleScreen';
 
@@ -113,6 +114,8 @@ export function App() {
     soundEngine.play('bell');
   };
   const wake = useCallback(() => send({ type: 'wake' }), [send]);
+  const setSail = useCallback(() => send({ type: 'set_sail' }), [send]);
+  const sleep = useCallback(() => send({ type: 'sleep' }), [send]);
   const nextLine = useCallback(() => send({ type: 'next_line' }), [send]);
   const skipStory = useCallback(() => send({ type: 'skip_story' }), [send]);
 
@@ -186,6 +189,28 @@ export function App() {
   };
 
   const { waterId } = game;
+  const night = phase.kind === 'shack' && phase.night;
+  const status = (
+    <dl className="status">
+      <div><dt>Day</dt><dd>{day} of {DAYS}</dd></div>
+      {!night && <div><dt>Bait</dt><dd className={game.baits ? '' : 'out'} data-testid="baits">{game.baits}</dd></div>}
+      <div>
+        <dt>{night ? 'Due tomorrow' : 'Due tonight'}</dt>
+        <dd data-testid="due">{formatMoney(night ? dueTomorrow(run) : dueTonight(run))}</dd>
+      </div>
+      <div className="cash"><dt>You have</dt><dd data-testid="cash">{formatMoney(game.cash)}</dd></div>
+    </dl>
+  );
+  const menus = (
+    <>
+      <button type="button" className="btn btn-sm" onClick={() => setBook({ at: null })} data-testid="btn-journal">
+        Journal
+      </button>
+      <button type="button" className="btn btn-sm" onClick={openMenu} data-testid="btn-menu">
+        Menu
+      </button>
+    </>
+  );
   return (
     <div className="app">
       <div className="screen" inert={covered}>
@@ -200,6 +225,10 @@ export function App() {
           />
         ) : phase.kind === 'dawn' ? (
           <DayCard day={day} paused={covered} onDone={wake} />
+        ) : phase.kind === 'shack' ? (
+          <ShackScreen
+            key={`${day}-${night}`} night={night} paused={covered} status={<>{status}{menus}</>} onSail={setSail} onSleep={sleep}
+          />
         ) : phase.kind === 'story' ? (
           <StoryScreen
             day={day} beat={phase.beat} at={phase.line} waterId={view} paused={covered} onAdvance={nextLine} onSkip={skipStory}
@@ -219,12 +248,7 @@ export function App() {
           <div className="shell">
             <header className="panel topbar">
               <h1>{waterId ? WATER_BY_ID[waterId].name : 'Where to fish today?'}</h1>
-              <dl className="status">
-                <div><dt>Day</dt><dd>{day} of {DAYS}</dd></div>
-                <div><dt>Bait</dt><dd className={game.baits ? '' : 'out'} data-testid="baits">{game.baits}</dd></div>
-                <div><dt>Due tonight</dt><dd data-testid="due">{formatMoney(dueTonight(run))}</dd></div>
-                <div className="cash"><dt>You have</dt><dd data-testid="cash">{formatMoney(game.cash)}</dd></div>
-              </dl>
+              {status}
               {waterId && (
                 <button
                   type="button"
@@ -236,12 +260,7 @@ export function App() {
                   End day
                 </button>
               )}
-              <button type="button" className="btn btn-sm" onClick={() => setBook({ at: null })} data-testid="btn-journal">
-                Journal
-              </button>
-              <button type="button" className="btn btn-sm" onClick={openMenu} data-testid="btn-menu">
-                Menu
-              </button>
+              {menus}
             </header>
             <main>
               {waterId ? (

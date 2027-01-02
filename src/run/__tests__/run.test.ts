@@ -25,18 +25,25 @@ const dusk = { kind: 'dusk' } as const;
 const shop = (...shelf: TackleId[]) => ({ kind: 'shop', shelf }) as const;
 
 describe('a run', () => {
-  it('goes from story to sea to dusk to shop to the next day', () => {
-    let run = go(createRun(1), { type: 'wake' }, { type: 'next_line' });
+  it('goes from the shack to sea to dusk to shop, and home to bed', () => {
+    let run = go(createRun(1), { type: 'wake' });
+    expect(run.phase).toEqual({ kind: 'shack', night: false });
+    expect(playRun(run, { type: 'sleep' })).toBeNull();
+    run = go(run, { type: 'set_sail' }, { type: 'next_line' });
     expect(run.phase).toEqual({ kind: 'story', beat: 'open', line: 1 });
     run = go(run, skip, { type: 'visit', waterId: 'freshwater_creek' }, { type: 'head_in' });
     expect(run.phase.kind).toBe('dusk');
     run = go({ ...run, game: { ...run.game, cash: 50 } }, { type: 'pay' }, skip);
     expect(run.game.cash).toBe(50 - PAYMENTS[0]);
     expect(run.phase.kind).toBe('shop');
+    expect(playRun(run, { type: 'sleep' })).toBeNull();
+    run = go(run, { type: 'go_home' });
+    expect(run.phase).toEqual({ kind: 'shack', night: true });
+    expect(playRun(run, { type: 'set_sail' })).toBeNull();
     run = go(run, { type: 'sleep' });
     expect([run.day, run.phase.kind, run.game.baits]).toEqual([2, 'dawn', DAILY_BAIT]);
     expect(playRun(run, skip)).toBeNull();
-    expect(go(run, { type: 'wake' }).phase).toEqual({ kind: 'story', beat: 'open', line: 0 });
+    expect(go(run, { type: 'wake' }, { type: 'set_sail' }).phase).toEqual({ kind: 'story', beat: 'open', line: 0 });
     expect(playRun(go(run, { type: 'wake' }), { type: 'wake' })).toBeNull();
   });
 
@@ -46,11 +53,12 @@ describe('a run', () => {
       const { kind } = run.phase;
       const step: RunCommand =
         kind === 'dawn' ? { type: 'wake' }
+          : kind === 'shack' ? { type: run.phase.night ? 'sleep' : 'set_sail' }
           : kind === 'story' ? skip
           : kind === 'chart' ? { type: 'visit', waterId: 'freshwater_creek' }
             : kind === 'sea' ? { type: 'head_in' }
               : kind === 'dusk' ? { type: 'pay' }
-                : kind === 'shop' ? { type: 'sleep' }
+                : kind === 'shop' ? { type: 'go_home' }
                   : run.phase.outcome ? { type: 'event_done' } : { type: 'choose', choice: 1 };
       if (kind === 'dusk') run = { ...run, game: { ...run.game, cash: 1000 } };
       run = go(run, step);
@@ -99,13 +107,13 @@ describe('tackle', () => {
     const run = go(at(1, shop('deep_winch'), price), { type: 'buy', slot: 0 });
     expect(run).toMatchObject({ tackle: ['deep_winch'], game: { cash: 0 } });
     expect(playRun(run, { type: 'buy', slot: 0 })).toBeNull();
-    expect(go(run, { type: 'sleep' }).game).toMatchObject({ baits: DAILY_BAIT + 1, perks: { bait: 1 } });
+    expect(go(run, { type: 'go_home' }, { type: 'sleep' }).game).toMatchObject({ baits: DAILY_BAIT + 1, perks: { bait: 1 } });
   });
 
   it('pays interest overnight, up to a limit', () => {
     const tackle: TackleId[] = ['gilded_cleat'];
-    expect(go(at(1, shop(), 23, { tackle }), { type: 'sleep' }).game.cash).toBe(27);
-    expect(go(at(1, shop(), 500, { tackle }), { type: 'sleep' }).game.cash).toBe(515);
+    expect(go(at(1, shop(), 23, { tackle }), { type: 'go_home' }, { type: 'sleep' }).game.cash).toBe(27);
+    expect(go(at(1, shop(), 500, { tackle }), { type: 'go_home' }, { type: 'sleep' }).game.cash).toBe(515);
   });
 
   it('always does something, and is never stocked twice', () => {
