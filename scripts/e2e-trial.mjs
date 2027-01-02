@@ -1,323 +1,303 @@
-// Real headless Chromium E2E trial & screenshot suite for BAITRO II.
-// Usage: node scripts/e2e-trial.mjs [--chrome /path/to/chrome] [--out dir]
-
-import { preview } from 'vite';
+// Plays the built game in a real browser, one fish at every water and then an evening ashore, and takes screenshots.
+// Usage: npm run build && node scripts/e2e-trial.mjs [--chrome /path/to/chrome] [--out dir]
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { preview } from 'vite';
 
 const args = process.argv.slice(2);
-const argVal = (flag, fallback) => {
-  const idx = args.indexOf(flag);
-  return idx >= 0 && args[idx + 1] ? args[idx + 1] : fallback;
-};
+const option = (flag, fallback) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : fallback);
+const outDir = option('--out', 'artifacts/e2e-screens');
+const port = Number(option('--port', '4179'));
 
-const chromePath = argVal('--chrome', '');
-const outDir = argVal('--out', 'artifacts/e2e-screens');
-const port = Number(argVal('--port', '4179'));
+/** Each group is played side by side with the others. The empty one spends its time ashore. */
+const GROUPS = [['freshwater_creek'], ['tradewind_blue', 'coral_atoll'], ['misty_bayou', 'midnight_trench'], []];
+/** Calm water is fought with the mouse, and the rest with keys, since there the mouse also sets the depth. */
+const BY_MOUSE = ['freshwater_creek', 'tradewind_blue'];
+const problems = [];
 
-async function checkNoViewportOverflow(page, label) {
-  const metrics = await page.evaluate(() => {
-    const doc = document.documentElement;
-    const root = document.getElementById('root');
-    const appRoot = document.querySelector('.app-root');
-    return {
-      innerW: window.innerWidth,
-      innerH: window.innerHeight,
-      docScrollW: doc.scrollWidth,
-      docClientW: doc.clientWidth,
-      docScrollH: doc.scrollHeight,
-      docClientH: doc.clientHeight,
-      rootScrollH: root?.scrollHeight ?? 0,
-      rootClientH: root?.clientHeight ?? 0,
-      appScrollH: appRoot?.scrollHeight ?? 0,
-      appClientH: appRoot?.clientHeight ?? 0,
-    };
-  });
-  const overflowX = metrics.docScrollW > metrics.docClientW;
-  const overflowY = metrics.docScrollH > metrics.docClientH;
-  return { label, overflowX, overflowY, metrics };
-}
-
-const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'silent' });
-const baseUrl = `http://127.0.0.1:${port}`;
-
-async function trial(browser, viewport, outDir) {
-  await fs.mkdir(outDir, { recursive: true });
+async function trial(context, viewport, waters) {
   const size = `${viewport.width}x${viewport.height}`;
-  const consoleErrors = [];
-  const pageErrors = [];
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('pageerror', (err) => pageErrors.push(String(err)));
-
-  await page.goto(`${baseUrl}/?test=1`, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(400);
-
-  const checks = [];
-  async function capture(label, filename) {
-    checks.push(await checkNoViewportOverflow(page, `${label}_${size}`));
-    await page.screenshot({ path: path.join(outDir, filename) });
-  }
-  await capture('title', `01-title-${size}.png`);
-
-  await page.getByTestId('btn-new-voyage').click();
-  // Select Origin 2 & start run
-  const origin2 = page.locator('[data-testid="origin-card-gacha_angler"]');
-  if (await origin2.isVisible().catch(() => false)) {
-    await origin2.click();
-  }
-  const startBtn = page.locator('[data-testid="btn-start-run"]');
-  await startBtn.click();
-  await page.waitForTimeout(350);
-
-  // Advance/skip opening story beat if shown
-  const skipBeat = page.getByRole('button', { name: /^Skip story/i });
-  if (await skipBeat.isVisible().catch(() => false)) {
-    await capture('opening_beat', '02-opening-story.png');
-    await skipBeat.click();
-    // The chart starts rolled up and opens over about three seconds.
-    await page.waitForTimeout(3200);
-  }
-
-  await capture('chart', '03-sea-chart.png');
-
-  const nodes = await page.evaluate(() => window.__BAITRO_TEST__.getState().session.run.chart.nodes);
-  const nodeAt = (col, row) =>
-    page.getByTestId(`chart-node-${nodes.find((n) => n.col === col && n.row === row).id}`);
-  const selected = async (node) => (await node.getAttribute('aria-pressed')) === 'true';
-  const enter = page.getByTestId('btn-enter-node');
-  const start = nodeAt(0, 0);
-  const locked = nodeAt(1, 0);
-  await locked.click();
-  await capture('chart_inspection', '03b-chart-inspection.png');
-  const inspectedNode = (await selected(locked)) && (await enter.isDisabled());
-
-  await start.click();
-  const arrows = [];
-  for (const [key, col, row] of [
-    ['ArrowDown', 0, 1],
-    ['ArrowRight', 1, 1],
-    ['ArrowUp', 1, 0],
-    ['ArrowLeft', 0, 0],
-  ]) {
-    await page.keyboard.press(key);
-    arrows.push((await selected(nodeAt(col, row))) && (await enter.isEnabled()) === (col === 0));
-  }
-  const navigatedChart = arrows.every(Boolean);
-  // Keep testing the fishing and shop flows even if chart navigation regresses.
-  await start.click();
-  await enter.click();
-  await page.waitForTimeout(350);
-
-  await capture('fishing_idle', '04-fishing-idle.png');
-
-  // Open Library modal & inspect Journal tab
-  const libraryBtn = page.getByRole('button', { name: /Library/i }).first();
-  await libraryBtn.click();
-  await page.waitForTimeout(250);
-  const journalTab = page.getByRole('button', { name: /Captain's Log|Journal/i }).first();
-  if (await journalTab.isVisible().catch(() => false)) {
-    await journalTab.click();
-    await page.waitForTimeout(200);
-  }
-  await capture('library_journal', '05-library-journal.png');
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(200);
-
-  // Hold to pull back and let go, as a player would.
-  const pond = await page.locator('.v2-pond-canvas').boundingBox();
-  const [castX, castY] = [pond.x + pond.width * 0.5, pond.y + pond.height * 0.4];
-  await page.mouse.move(castX, castY);
-  await page.mouse.down();
-  await page.waitForTimeout(650);
-  await capture('pulling_back', '04b-pulling-back.png');
-  await page.mouse.up();
-  await page.waitForTimeout(450);
-  await capture('bait_in_flight', '04c-bait-in-flight.png');
-  const stageKind = () => page.evaluate(() => window.__BAITRO_TEST__.getState().session.phase.stage?.kind);
-  let threw = false;
-  for (let i = 0; i < 30 && !threw; i++) {
-    threw = (await stageKind()) === 'waiting';
-    if (!threw) await page.waitForTimeout(50);
-  }
-  await page.waitForTimeout(1200);
-  await capture('tempting', '05b-tempting.png');
-  let sawReel = false;
-  let sawReveal = false;
-  let reachedTide9 = false;
-  let reachedDrydock = false;
-  let reachedShop = false;
-  let reachedTackleBench = false;
-  const deadline = Date.now() + 60000;
-  while (Date.now() < deadline) {
-    await page.waitForTimeout(100);
-    const st = await page.evaluate(() => {
-      const stage = window.__BAITRO_TEST__.getState().session.phase.stage;
-      return { kind: stage?.kind, fishDir: stage?.reel?.fishDir };
-    });
-    if (st.kind === 'waiting') continue;
-    if (st.kind === 'idle') {
-      await page.getByTestId('btn-cast-line').click();
-      await page.waitForTimeout(1500);
-    } else if (st.kind === 'bite') {
-      await capture('bite', '05c-bite.png');
-      await page.keyboard.press('Space');
-    } else if (st.kind === 'reeling') {
-      if (!sawReel) {
-        await page.getByTestId('v2-reel-bar').waitFor();
-        await capture('reeling', '06-reeling-active.png');
-        sawReel = true;
-      }
-      await page.keyboard.up(st.fishDir === 1 ? 'KeyD' : 'KeyA');
-      await page.keyboard.down(st.fishDir === 1 ? 'KeyA' : 'KeyD');
-      await page.keyboard.press('Space');
-    } else if (st.kind === 'reveal') {
-      await capture('landed', '06b-landed.png');
-      await page.getByTestId('v2-catch-reveal').waitFor();
-      await capture('reveal', '07-catch-reveal.png');
-      sawReveal = true;
-      break;
-    } else break;
-  }
-  await page.keyboard.up('KeyA');
-  await page.keyboard.up('KeyD');
-
-  if (sawReveal) {
-    await page.getByTestId('btn-collect-catch').click();
-    // Stage the late-game fixture, then let the engine create the actual reel.
-    const hooked = await page.evaluate(() => {
-      const api = window.__BAITRO_TEST__;
-      const s = api.getState().session;
-      s.run.tide = 9;
-      s.run.chart.tide = 9;
-      s.phase = { kind: 'fishing', stage: { kind: 'idle' } };
-      if (
-        !api.dispatch({
-          type: 'fishing.start_cast',
-          tier: 1,
-          bobberX: 0.5,
-          bobberY: 0.5,
-          spotBonus: true,
-          headSweetSpot: false,
-        }).ok
-      )
-        return false;
-      api.getState().session.phase.stage.tempt.hunterMs = null;
-      if (!api.dispatch({ type: 'fishing.tick_wait', dtMs: 30000 }).ok) return false;
-      return api.dispatch({ type: 'fishing.hook_bite' }).ok;
-    });
-    if (hooked) {
-      await page.getByTestId('v2-reel-mechanics').waitFor();
-      reachedTide9 = await page.evaluate(() => {
-        const { run, phase } = window.__BAITRO_TEST__.getState().session;
-        return run.tide === 9 && phase.kind === 'fishing' && phase.stage.kind === 'reeling';
-      });
-      await capture('tide9_reeling', '08-tide9-reeling.png');
-    }
-
-    // Visit both harbor branches from this seed without having to replay a full tide.
-    const enterFixture = (kind) =>
-      page.evaluate((nodeKind) => {
-        const api = window.__BAITRO_TEST__;
-        const s = api.getState().session;
-        const node = s.run.chart.nodes.find((n) => n.kind === nodeKind);
-        if (!node) return null;
-        s.run.tide = s.run.chart.tide;
-        s.phase = { kind: 'chart' };
-        node.state = 'reachable';
-        return api.dispatch({ type: 'chart.enter_node', nodeId: node.id }).ok ? api.getPhase() : null;
-      }, kind);
-    if ((await enterFixture('drydock')) === 'drydock') {
-      const leave = page.getByTestId('btn-drydock-leave');
-      await leave.waitFor();
-      await capture('drydock', '08b-drydock.png');
-      await leave.click();
-      reachedDrydock = await page.evaluate(() => window.__BAITRO_TEST__.getPhase() === 'chart');
-    }
-    reachedShop = (await enterFixture('harbor_outpost')) === 'shop';
-    if (reachedShop) {
-      const bench = page.getByTestId('shop-tab-tackle');
-      await bench.waitFor();
-      await capture('shop', '09-shop.png');
-      await bench.click();
-      await page.getByText(/^Socket Tackle Mods$/i).waitFor();
-      await page.getByText(/^Merge Evolved Lures$/i).waitFor();
-      await capture('tackle_bench', '10-tackle-bench.png');
-      reachedTackleBench = (await bench.getAttribute('aria-selected')) === 'true';
-    }
-  }
-  await context.close();
-  return {
-    inspectedNode,
-    navigatedChart,
-    threw,
-    sawReel,
-    sawReveal,
-    reachedTide9,
-    reachedDrydock,
-    reachedShop,
-    reachedTackleBench,
-    consoleErrors,
-    pageErrors,
-    checks,
+  const check = (ok, what) => {
+    if (!ok) problems.push(`${size}: ${what}`);
   };
+  const page = await context.newPage();
+  page.on('console', (msg) => msg.type() === 'error' && problems.push(`${size} console: ${msg.text()}`));
+  page.on('pageerror', (err) => problems.push(`${size} error: ${err}`));
+  const state = () => page.evaluate(() => window.__BAITRO_TEST__.getRun().game);
+  const run = () => page.evaluate(() => window.__BAITRO_TEST__.getRun());
+  /** Jumps to another point of the run. */
+  const jump = (changes, game = {}) => page.evaluate(([changes, game]) => {
+    const test = window.__BAITRO_TEST__, now = test.getRun();
+    test.setRun({ ...now, ...changes, game: { ...now.game, waterId: null, pond: [], stage: { kind: 'idle' }, ...game } });
+  }, [changes, game]);
+  const shot = async (name) => {
+    await page.screenshot({ path: path.join(outDir, `${size}-${name}.png`) });
+    // Anything cut off at the edges of the window or of a panel.
+    const cut = await page.evaluate(() => {
+      const spills = [...document.querySelectorAll('.controls, .topbar, .chart-footer, .catch-card, .bt-front, .story-body, .story-words, .journal, .journal-page')]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+      const outside = [...document.querySelectorAll('button, .hint, .warning, h1, h2')].filter((el) => {
+        const box = el.getBoundingClientRect();
+        const exempt = el.closest('.modal-body, .bt-page') || el.matches('.bt-sr');
+        return !exempt && (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight);
+      });
+      return [...spills, ...outside].map((el) => el.className || el.textContent);
+    });
+    check(!cut.length, `${name} is cut off: ${cut.join(', ')}`);
+  };
+
+  await page.goto(`http://127.0.0.1:${port}/?test=1`, { waitUntil: 'networkidle' });
+  const first = waters === GROUPS[0];
+  if (first) {
+    await page.waitForTimeout(1500);
+    await shot('01-title');
+    await page.getByTestId('btn-how-to-play').click();
+    await page.waitForTimeout(700);
+    await shot('02-how-to-play');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('btn-settings').click();
+    await shot('03-settings');
+    await page.keyboard.press('Escape');
+    check((await page.getByTestId('menu').count()) === 0, 'Escape leaves the menu open');
+  }
+  await page.getByTestId('btn-play').click();
+  await page.waitForTimeout(500);
+  if (first) {
+    await shot('04-story');
+    await page.keyboard.press('Space');
+    await page.getByTestId('btn-next-line').click();
+    await page.waitForTimeout(500);
+    await shot('04-story-vane');
+  }
+  await page.keyboard.press('Escape');
+  check((await run()).phase.kind === 'chart', 'skipping the story does not open the chart');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(3200);
+  if (first) await shot('04-chart');
+  await page.keyboard.press('ArrowRight');
+  const pressed = await page.getByTestId('water-coral_atoll').getAttribute('aria-pressed');
+  check(pressed === 'true', 'arrow keys do not move on the chart');
+
+  check(await page.getByTestId('btn-fish-here').isDisabled(), 'a water can be fished before it opens');
+
+  let cash = 0;
+  for (const [i, water] of waters.entries()) {
+    await jump({ day: 7, phase: { kind: 'chart' } }, { cash, baits: 5 });
+    await page.waitForTimeout(600);
+    await page.getByTestId(`water-${water}`).click();
+    await page.getByTestId('btn-fish-here').click();
+    await page.waitForTimeout(300);
+    await shot(`05-${water}-idle`);
+
+    const pond = await page.getByTestId('pond').boundingBox();
+    const point = (x, y) => page.mouse.move(pond.x + pond.width * x, pond.y + pond.height * y);
+    const until = async (kind) => {
+      for (let n = 0; n < 100; n++) {
+        if ((await state()).stage.kind === kind) return true;
+        await page.waitForTimeout(50);
+      }
+      return false;
+    };
+    const tall = pond.height;
+    if (water === 'freshwater_creek') {
+      // Hold to pull back and let go, as a player would, then bring it in again.
+      await point(0.5, 0.4);
+      await page.mouse.down();
+      await page.waitForTimeout(650);
+      await shot('06-pulling-back');
+      await page.mouse.up();
+      await page.waitForTimeout(450);
+      await shot('07-in-flight');
+      check(await until('waiting'), 'a held cast never lands');
+      await page.mouse.click(pond.x + pond.width * 0.5, pond.y + pond.height * 0.4);
+      check((await state()).stage.kind === 'waiting', 'striking early ends the cast');
+      await page.mouse.click(pond.x + pond.width * 0.5, pond.y + pond.height * 0.4, { button: 'right' });
+      check(await until('idle'), 'a right click does not reel in');
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(600);
+      await page.keyboard.up('Space');
+    } else {
+      await page.getByTestId('btn-cast').click();
+    }
+    check(await until('waiting'), `the cast at ${water} never lands`);
+    const byMouse = BY_MOUSE.includes(water);
+
+    let seen = '';
+    let held = '';
+    let steering = '';
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const { stage } = await state();
+      if (stage.kind === 'caught' || Date.now() > deadline) break;
+      if (stage.kind === 'idle') {
+        await page.getByTestId('btn-cast').click();
+        await until('waiting');
+      }
+      if (stage.kind === 'waiting' && seen !== 'keen' && stage.tempt.fish.some((fish) => fish.want > 0.4)) {
+        seen = 'keen';
+        await shot(`08-${water}-tempting`);
+      }
+      if (stage.kind === 'bite') {
+        if (water === 'freshwater_creek' && seen !== 'bite') await shot(`09-${water}-bite`);
+        await page.keyboard.press('Space');
+      }
+      if (stage.kind === 'reeling') {
+        const { reel } = stage;
+        const key = reel.fishDir > 0 ? 'KeyA' : 'KeyD';
+        if (byMouse) {
+          await point(reel.fishDir > 0 ? 0.3 : 0.7, 0.5);
+        } else if (key !== held) {
+          if (held) await page.keyboard.up(held);
+          held = key;
+          await page.keyboard.down(held);
+        }
+        const away = reel.fishY - reel.lineY;
+        const steer = !stage.config.depth || Math.abs(away) < 0.05 ? '' : away > 0 ? 'KeyS' : 'KeyW';
+        if (steer !== steering) {
+          if (steering) await page.keyboard.up(steering);
+          if (steer) await page.keyboard.down(steer);
+          steering = steer;
+        }
+        if (reel.lineHeat > 0.75) await page.keyboard.down('ShiftLeft');
+        else await page.keyboard.up('ShiftLeft');
+        await page.keyboard.press('Space');
+        if (reel.progress > 65 && seen !== 'fight') {
+          seen = 'fight';
+          await shot(`10-${water}-reeling`);
+          const box = await page.getByTestId('pond').boundingBox();
+          check(box.height === tall, `the scene changes size in a fight at ${water}`);
+        }
+      } else if (stage.kind === 'bite') {
+        seen = 'bite';
+      }
+      await page.waitForTimeout(40);
+    }
+    for (const key of [held, steering, 'ShiftLeft']) if (key) await page.keyboard.up(key);
+
+    const { stage } = await state();
+    if (stage.kind === 'caught') {
+      await page.waitForTimeout(900);
+      await shot(`11-${water}-landed`);
+      await page.getByTestId('catch-card').waitFor();
+      await page.waitForTimeout(300);
+      await shot(`12-${water}-caught`);
+      if (i % 2) await page.keyboard.press('Space');
+      else await page.getByTestId('btn-sell').click();
+      cash += stage.catch.value;
+      await page.waitForTimeout(100);
+      const shown = await page.getByTestId('cash').textContent();
+      check(shown === `$${cash.toLocaleString('en-US')}`, `cash is wrong after ${water}: ${shown}`);
+    } else {
+      check(false, `no fish landed at ${water}`);
+      await page.evaluate(() => window.__BAITRO_TEST__.send({ type: 'cut_line' }));
+    }
+    const { baits } = await state();
+    const { caught } = await run();
+    check(stage.kind !== 'caught' || caught.includes(stage.catch.fishId), 'a catch is not remembered');
+    check(baits < 5 && (await page.getByTestId('baits').textContent()) === String(baits), 'bites do not use bait');
+    await page.getByTestId('btn-end-day').click();
+    check((await run()).phase.kind === 'dusk', 'ending the day does not lead to dusk');
+  }
+
+  if (!waters.length) {
+    // Short, then an evening with everything in it.
+    await jump({ day: 2, phase: { kind: 'dusk' } }, { cash: 9 });
+    await page.waitForTimeout(500);
+    await shot('13-dusk-short');
+    await jump({ day: 4, phase: { kind: 'dusk' } }, { cash: 300 });
+    await page.waitForTimeout(500);
+    await shot('14-dusk');
+    await page.getByTestId('btn-pay').click();
+    await page.keyboard.press('Escape');
+    check((await run()).phase.kind === 'event', 'nobody is on the dock on day 4');
+    for (const id of ['old_mans_wager', 'ledgers_margin', 'shady_smuggler', 'the_counterweight']) {
+      await jump({ phase: { kind: 'event', id, outcome: null } });
+      await page.waitForTimeout(500);
+      await shot(`15-event-${id}`);
+    }
+    await jump({ phase: { kind: 'event', id: 'shady_smuggler', outcome: null } });
+    await page.getByTestId('choice-0').click();
+    await page.waitForTimeout(300);
+    await shot('16-event-outcome');
+    await page.getByTestId('btn-event-done').click();
+    await page.waitForTimeout(300);
+    await shot('17-shop');
+    const before = await run();
+    await page.getByTestId('buy-0').click();
+    const after = await run();
+    check(after.tackle.length === before.tackle.length + 1 && after.game.cash < before.game.cash, 'buying tackle does nothing');
+    await shot('18-shop-sold');
+    await page.getByTestId('btn-sleep').click();
+    check((await run()).day === 5, 'sleeping does not start the next day');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    await shot('19-chart-day-5');
+    await page.getByTestId('btn-journal').click();
+    await page.waitForTimeout(400);
+    await shot('19-journal');
+    for (let spread = 0; spread < 11; spread++) {
+      if (spread === 2) {
+        await page.waitForTimeout(400);
+        await shot('19-journal-blank');
+      }
+      await page.keyboard.press('ArrowRight');
+    }
+    check(await page.getByTestId('btn-page-on').isDisabled(), 'the last page can be turned');
+    check((await page.getByTestId('page-ghost_shark').textContent()) === '22', 'an uncaught fish has a written page');
+    await page.keyboard.press('KeyJ');
+    check((await page.getByTestId('journal').count()) === 0, 'J does not close the journal');
+    for (const won of [true, false]) {
+      await jump({
+        day: won ? 10 : 6, phase: { kind: 'over', won },
+        caught: won ? ['bass', 'crimson_koi', 'reed_pike', 'ghost_shark'] : ['lionfish', 'reed_pike'],
+      });
+      await page.waitForTimeout(500);
+      await shot(won ? '20-won' : '21-lost');
+      await page.getByTestId('btn-journal').click();
+      await page.waitForTimeout(400);
+      const shown = won ? 'reed_pike' : 'lionfish';
+      check((await page.getByTestId(`page-${shown}`).textContent()).includes('Habits'), `the page on ${shown} stays blank`);
+      await shot(won ? '20-won-journal' : '21-lost-journal');
+      if (!won) {
+        // Every page at once, to see that the longest notes fit.
+        await jump({ phase: { kind: 'over', won }, caught: await page.evaluate(() => window.__BAITRO_TEST__.fish) });
+        for (let i = 0; i < 11; i++) await page.keyboard.press('ArrowLeft');
+        for (let i = 0; i < 11; i++) {
+          await page.waitForTimeout(350);
+          await shot(`22-pages-${i}`);
+          await page.keyboard.press('ArrowRight');
+        }
+      }
+      await page.keyboard.press('Escape');
+    }
+    await page.reload({ waitUntil: 'networkidle' });
+    check((await page.getByTestId('btn-play').textContent()) === 'Play', 'a finished run can be continued');
+    await page.getByTestId('btn-journal').click();
+    check((await page.getByTestId('journal').textContent()).includes('22 of 22'), 'the journal is not kept after a reload');
+    return;
+  }
+
+  await page.reload({ waitUntil: 'networkidle' });
+  const again = await page.getByTestId('btn-play').textContent();
+  check(again === `ContinueDay 7, $${cash.toLocaleString('en-US')}`, `the run is not kept after a reload: ${again}`);
 }
 
+await fs.mkdir(outDir, { recursive: true });
+const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'silent' });
 try {
-  const browser = await chromium.launch({ headless: true, executablePath: chromePath || undefined });
+  const browser = await chromium.launch({ executablePath: option('--chrome', undefined) });
   try {
-    const trials = [
-      await trial(browser, { width: 1280, height: 680 }, outDir),
-      await trial(browser, { width: 1440, height: 900 }, path.join(outDir, '1440x900')),
-    ];
-    const inspectedNode = trials.every((t) => t.inspectedNode);
-    const navigatedChart = trials.every((t) => t.navigatedChart);
-    const threw = trials.every((t) => t.threw);
-    const sawReel = trials.every((t) => t.sawReel === true);
-    const sawReveal = trials.every((t) => t.sawReveal === true);
-    const reachedTide9 = trials.every((t) => t.reachedTide9 === true);
-    const reachedDrydock = trials.every((t) => t.reachedDrydock);
-    const reachedShop = trials.every((t) => t.reachedShop === true);
-    const reachedTackleBench = trials.every((t) => t.reachedTackleBench === true);
-    const consoleErrors = trials.flatMap((t) => t.consoleErrors);
-    const pageErrors = trials.flatMap((t) => t.pageErrors);
-    const checks = trials.flatMap((t) => t.checks);
-    const report = {
-      passed:
-        inspectedNode &&
-        navigatedChart &&
-        threw &&
-        sawReel &&
-        sawReveal &&
-        reachedTide9 &&
-        reachedDrydock &&
-        reachedShop &&
-        reachedTackleBench &&
-        !consoleErrors.length &&
-        !pageErrors.length &&
-        checks.every((c) => !c.overflowX && !c.overflowY),
-      inspectedNode,
-      navigatedChart,
-      threw,
-      sawReel,
-      sawReveal,
-      reachedTide9,
-      reachedDrydock,
-      reachedShop,
-      reachedTackleBench,
-      consoleErrors,
-      pageErrors,
-      checks,
-    };
-    console.log(JSON.stringify(report, null, 2));
-    if (!report.passed) process.exitCode = 1;
+    const viewports = [{ width: 1280, height: 680 }, { width: 1440, height: 900 }];
+    await Promise.all(viewports.flatMap((viewport) => GROUPS.map(async (waters) => {
+      await trial(await browser.newContext({ viewport }), viewport, waters);
+    })));
   } finally {
     await browser.close();
   }
 } finally {
   await server.close();
 }
+console.log(problems.length ? problems.join('\n') : 'Passed.');
+process.exitCode = problems.length ? 1 : 0;

@@ -1,5 +1,3 @@
-import type { Rarity } from '../types/game';
-
 export const palette: Record<string, string> = {
   '.': 'transparent',
   k: '#0d1522',
@@ -37,30 +35,6 @@ export const palette: Record<string, string> = {
   j: '#86dc39',
   J: '#dcff73',
 };
-export const rarityColors: Record<Rarity, string> = {
-  common: '#a8c0d4',
-  uncommon: '#47d17c',
-  rare: '#3b9cff',
-  epic: '#b76bff',
-  legendary: '#ffae26',
-  mythic: '#ff4fa3',
-};
-// Deep shadow, body, current, crest, reflected light.
-const tides = [
-  ['#08162c', '#12385a', '#12677e', '#21a59c', '#88ead1'],
-  ['#101535', '#293475', '#3866af', '#21b8d0', '#f3e29f'],
-  ['#24152e', '#612a4c', '#ac4653', '#ef8347', '#ffde83'],
-  ['#071129', '#212458', '#3745a1', '#578de5', '#95efff'],
-  ['#101e2f', '#163e49', '#266754', '#71ac59', '#dcf693'],
-  ['#180e32', '#382062', '#6843ae', '#de64cd', '#ffcfdb'],
-  ['#081b31', '#183457', '#2f75a0', '#70d5df', '#e4fcff'],
-  ['#120c28', '#36205f', '#823180', '#ef5578', '#ffc257'],
-];
-export function tidePalette(tide: number, boss = false) {
-  return boss
-    ? ['#170922', '#410f38', '#8e174c', '#e4394f', '#b872ff']
-    : tides[(Math.max(1, Math.floor(tide)) - 1) % 8];
-}
 
 export type Matrix = string[];
 // Integer pixel brush. Paths use alternating x,y coordinates. Outline the
@@ -134,7 +108,7 @@ export function pixelTools(ctx: CanvasRenderingContext2D) {
   function shine(color: string, x: number, y: number, r = 2) {
     rect(color, x - r, y, 2 * r + 1);
     rect(color, x, y - r, 1, 2 * r + 1);
-    rect('#fff', x, y);
+    rect('#ffffff', x, y);
   }
   return { rect, line, shine };
 }

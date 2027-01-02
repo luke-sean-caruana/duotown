@@ -1,8 +1,7 @@
-import type { FishSpeciesId } from '../types/game';
-import { brush, type Matrix } from './palette.ts';
+import { brush, type Matrix } from './palette';
 
 // All swimmers face left. Move the tail roots independently of the faces.
-function paint(frame: 0 | 1): Record<FishSpeciesId, Matrix> {
+function paint(frame: 0 | 1) {
   const wag = frame ? 2 : 0;
   function fish(
     draw: (b: ReturnType<typeof brush>, eye: (x: number, y: number, iris?: string) => void) => void,
@@ -502,5 +501,5 @@ function paint(frame: 0 | 1): Record<FishSpeciesId, Matrix> {
 const still = paint(0),
   swimming = paint(1);
 export const fishSprites = Object.fromEntries(
-  (Object.keys(still) as FishSpeciesId[]).map((id) => [id, [still[id], swimming[id]]]),
-) as Record<FishSpeciesId, [Matrix, Matrix]>;
+  (Object.keys(still) as (keyof typeof still)[]).map((id) => [id, [still[id], swimming[id]]]),
+) as unknown as Record<keyof typeof still, readonly [Matrix, Matrix]>;

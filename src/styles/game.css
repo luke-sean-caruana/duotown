@@ -1,0 +1,1198 @@
+/* Flat navy panels and pixel type, sharing the title screen's blues. */
+:root {
+  --abyss: #0a1420;
+  --panel: #132130;
+  --panel-raised: #1a2d42;
+  --panel-deep: #0c1723;
+  --border: #324c66;
+  --border-dark: #060c13;
+
+  --ink-main: #f1f5fa;
+  --ink-muted: #b4c7dc;
+  --ink-dim: #7f9ab5;
+
+  --blue: #1b6cd8;
+  --blue-dark: #0f428a;
+  --red: #d94662;
+  --red-bg: #29101b;
+  --gold: #f0b824;
+  --gold-dark: #9c7008;
+  --emerald: #2ec96e;
+  --emerald-dark: #157a3f;
+  --teal: #3dc7b5;
+  --wax: #b8302f;
+
+  /* Headings, buttons and numbers use the title's face; everything else is VT323. */
+  --font-head: 'Jersey 10', 'VT323', monospace;
+  --font-body: 'VT323', 'Courier New', monospace;
+  --fs-s: 1.28rem;
+  --fs-m: 1.42rem;
+  --fh-s: 1.55rem;
+  --fh-m: 1.85rem;
+  --fh-l: 2.4rem;
+
+  --controls-h: 9.2rem;
+
+  /* Set from the text size in Settings. */
+  --font-scale: 1;
+  --window-scale: 1;
+}
+
+@media (max-width: 1280px) {
+  :root {
+    --window-scale: 0.92;
+  }
+}
+
+@media (min-width: 1920px) {
+  :root {
+    --window-scale: 1.06;
+  }
+}
+
+@media (min-width: 2560px) and (min-height: 1000px) {
+  :root {
+    --window-scale: 1.12;
+  }
+}
+
+@media (max-height: 720px) {
+  :root {
+    --controls-h: 8.4rem;
+    --fs-s: 1.15rem;
+    --fs-m: 1.28rem;
+    --fh-s: 1.38rem;
+    --fh-m: 1.6rem;
+    --fh-l: 2.05rem;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: calc(16px * var(--window-scale) * var(--font-scale));
+}
+
+html,
+body,
+#root,
+.app,
+.screen {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--abyss);
+  color: var(--ink-main);
+  font-family: var(--font-body);
+  font-size: var(--fs-m);
+  line-height: 1.2;
+  -webkit-font-smoothing: none;
+  user-select: none;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-head);
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+canvas,
+.sprite {
+  display: block;
+  image-rendering: pixelated;
+}
+
+/* --- Shared pieces ------------------------------------------------------ */
+.panel {
+  background: var(--panel);
+  border: 2px solid var(--border-dark);
+  box-shadow: inset 0 0 0 2px var(--border);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0.36rem 0.72rem;
+  border: 0;
+  background: var(--panel-raised);
+  box-shadow: inset 0 -4px 0 0 rgba(0, 0, 0, 0.35);
+  color: var(--ink-main);
+  font-family: var(--font-head);
+  font-size: var(--fh-s);
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  padding: 0.22rem 0.5rem;
+  box-shadow: inset 0 -2px 0 0 rgba(0, 0, 0, 0.35);
+  font-size: var(--fs-s);
+}
+
+.btn-primary {
+  background: var(--emerald);
+  box-shadow: inset 0 -4px 0 0 var(--emerald-dark);
+  color: #051f10;
+}
+
+.btn-gold {
+  background: var(--gold);
+  box-shadow: inset 0 -4px 0 0 var(--gold-dark);
+  color: #241600;
+}
+
+.btn-active {
+  background: var(--blue);
+  box-shadow: inset 0 -2px 0 0 var(--blue-dark);
+}
+
+.btn-danger {
+  background: var(--red-bg);
+  color: #ff7a93;
+}
+
+.app .btn:focus-visible {
+  outline: 2px solid #fff3bb;
+  outline-offset: -2px;
+}
+
+.track {
+  flex: 1;
+  height: 0.9rem;
+  background: var(--panel-deep);
+}
+
+.fill {
+  height: 100%;
+  background: var(--emerald);
+}
+
+.fill-danger {
+  background: var(--red);
+}
+
+.fill-gold {
+  background: var(--gold);
+}
+
+/* --- Shell -------------------------------------------------------------- */
+.shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: 100%;
+  padding: 0.5rem;
+}
+
+.shell main {
+  flex: 1;
+  min-height: 0;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.8rem;
+}
+
+.topbar h1 {
+  flex: 1;
+  font-size: var(--fh-m);
+}
+
+.status {
+  display: flex;
+  gap: 1.8rem;
+  margin-right: 0.8rem;
+}
+
+.status div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.status dt {
+  color: var(--ink-muted);
+  font-size: var(--fs-s);
+}
+
+.status dd {
+  font-family: var(--font-head);
+  font-size: var(--fh-m);
+  line-height: 1;
+}
+
+.status .cash dd {
+  color: var(--gold);
+}
+
+.status .out {
+  color: #ff7a93;
+}
+
+/* --- Sea chart ---------------------------------------------------------- */
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: 100%;
+}
+
+.chart-table {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chart-map,
+.chart-stops {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The picture's center sits on the water's spot; the name hangs under it. */
+.chart-stop {
+  --ink: #2b2740;
+  --halo: #f6e8c2;
+  --picture: 48px;
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 17%;
+  transform: translate(-50%, calc(var(--picture) / -2));
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.chart-picture {
+  position: relative;
+  animation: chart-bob 1.4s steps(4) infinite alternate;
+}
+
+.chart-picture .sprite {
+  width: var(--picture);
+  height: var(--picture);
+}
+
+@keyframes chart-bob {
+  to {
+    transform: translateY(-6px);
+  }
+}
+
+/* Names are lettered straight onto the chart, with the paper left bare around the ink. */
+.chart-name {
+  margin-top: 0.1rem;
+  padding: 0.05rem 0.4rem 0.1rem;
+  font-family: var(--font-head);
+  font-size: var(--fh-m);
+  line-height: 0.95;
+  text-shadow:
+    2px 0 var(--halo), -2px 0 var(--halo), 0 2px var(--halo), 0 -2px var(--halo),
+    2px 2px var(--halo), -2px 2px var(--halo), 2px -2px var(--halo), -2px -2px var(--halo);
+}
+
+.chart-stop:hover {
+  --halo: #fffdf0;
+}
+
+.chart-stop[aria-pressed='true'] {
+  z-index: 1;
+}
+
+.chart-stop[aria-pressed='true'] .chart-name {
+  background: var(--wax);
+  color: #fff6dd;
+  text-shadow: none;
+}
+
+/* Red wax-pencil corners around the chosen water. */
+.chart-stop[aria-pressed='true'] .chart-picture::before {
+  --c: var(--wax);
+  content: '';
+  position: absolute;
+  inset: -6px;
+  background:
+    linear-gradient(var(--c) 0 0) 0 0 / 14px 4px, linear-gradient(var(--c) 0 0) 0 0 / 4px 14px,
+    linear-gradient(var(--c) 0 0) 100% 0 / 14px 4px, linear-gradient(var(--c) 0 0) 100% 0 / 4px 14px,
+    linear-gradient(var(--c) 0 0) 0 100% / 14px 4px, linear-gradient(var(--c) 0 0) 0 100% / 4px 14px,
+    linear-gradient(var(--c) 0 0) 100% 100% / 14px 4px, linear-gradient(var(--c) 0 0) 100% 100% / 4px 14px;
+  background-repeat: no-repeat;
+}
+
+.chart-stop:focus-visible {
+  outline: none;
+}
+
+.chart-stop:focus-visible .chart-name {
+  outline: 3px solid var(--ink);
+}
+
+.chart-stop.locked .chart-picture .sprite {
+  filter: brightness(0) opacity(0.45);
+}
+
+.chart-stop.locked .chart-name {
+  opacity: 0.6;
+}
+
+.chart-opens {
+  font-family: var(--font-head);
+  font-size: var(--fh-s);
+  line-height: 1;
+}
+
+@media (min-height: 1000px) {
+  .chart-stop {
+    --picture: 72px;
+  }
+}
+
+.chart-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.9rem;
+}
+
+.chart-footer h2 {
+  color: var(--gold);
+  font-size: var(--fh-m);
+}
+
+.chart-footer > * {
+  transition: opacity 0.25s;
+}
+
+.chart-footer.waiting > * {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --- Fishing ------------------------------------------------------------ */
+.fishing {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: 100%;
+}
+
+.pond {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pond canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.pond .castable {
+  cursor: grab;
+}
+
+.pond .castable:active {
+  cursor: grabbing;
+}
+
+.pond .interactive {
+  cursor: pointer;
+}
+
+.prompt {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.3rem 0.8rem;
+  background: rgba(8, 16, 26, 0.86);
+  font-family: var(--font-head);
+  font-size: var(--fh-m);
+  pointer-events: none;
+}
+
+.prompt.urgent {
+  background: #7a1526;
+  color: #fff3bb;
+}
+
+/* One height for every step of a cast, so the scene above never jumps. */
+.controls {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  min-height: var(--controls-h);
+  padding: 0.5rem 0.8rem;
+}
+
+.hint {
+  color: var(--ink-muted);
+}
+
+.hint-bite {
+  color: var(--gold);
+  font-family: var(--font-head);
+  font-size: var(--fh-m);
+  line-height: 1;
+}
+
+.interest {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.2rem;
+  line-height: 1;
+}
+
+.interest .track {
+  flex: none;
+}
+
+.reel-top {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.lane {
+  position: relative;
+  height: 2rem;
+  overflow: hidden;
+  background: var(--panel-deep);
+}
+
+.lane.danger {
+  background: #28101a;
+  box-shadow: inset 0 0 0 2px var(--red);
+}
+
+.lane-hint {
+  position: absolute;
+  top: 50%;
+  color: var(--gold);
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.lane-hint.left {
+  left: 0.4rem;
+}
+
+.lane-hint.right {
+  right: 0.4rem;
+}
+
+.lane-fish {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  transform: translateX(-50%);
+  background: var(--gold);
+  color: #1c1200;
+  font-family: var(--font-head);
+  font-size: var(--fh-s);
+}
+
+.lane-fish.good {
+  background: var(--emerald);
+}
+
+.lane-fish.turning {
+  background: var(--red);
+  color: #fff;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: var(--fs-s);
+  line-height: 1;
+}
+
+.progress .track {
+  flex: none;
+}
+
+.gauge {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+
+/* Wide enough for the longest label, so nothing beside it moves. */
+.gauge > span:first-child {
+  min-width: 5.6rem;
+  text-align: right;
+}
+
+.gauge-track {
+  position: relative;
+  width: 5rem;
+  height: 0.7rem;
+  background: var(--panel-deep);
+}
+
+.gauge-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.gauge-band {
+  background: rgba(240, 184, 36, 0.4);
+}
+
+.gauge-fill {
+  background: var(--teal);
+}
+
+.gauge.warn {
+  color: var(--gold);
+}
+
+.gauge.warn .gauge-fill {
+  background: var(--gold);
+}
+
+.gauge.bad {
+  color: #ff7a93;
+}
+
+.gauge.bad .gauge-fill {
+  background: var(--red);
+}
+
+.flash {
+  animation: flash 0.25s ease-out;
+}
+
+.shake {
+  animation: shake 0.28s ease-out;
+}
+
+@keyframes flash {
+  from {
+    filter: brightness(1.75);
+  }
+}
+
+@keyframes shake {
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+.catch-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 26, 46, 0.6);
+}
+
+.catch-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 24rem;
+  padding: 1.2rem 1.6rem;
+  animation: pop 0.24s ease-out;
+}
+
+.catch-card h2 {
+  font-size: var(--fh-l);
+}
+
+.catch-card dl {
+  display: flex;
+  gap: 2.5rem;
+  margin-bottom: 0.4rem;
+  text-align: center;
+}
+
+.catch-card dt {
+  color: var(--ink-muted);
+}
+
+.catch-card dd {
+  font-family: var(--font-head);
+  font-size: var(--fh-l);
+  line-height: 1;
+}
+
+.catch-card div:last-child dd {
+  color: var(--gold);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+/* --- Story --------------------------------------------------------------- */
+.story-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: #07182a;
+}
+
+.story {
+  --story-text: clamp(2.4rem, 2.4vw + 3.4vh, 5.2rem);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.story-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.story-portrait {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: 3vw;
+  line-height: 0;
+  animation: story-enter 0.3s steps(5);
+}
+
+@keyframes story-enter {
+  from {
+    transform: translateX(-4rem);
+    opacity: 0;
+  }
+}
+
+.story-words {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 2rem 5vw 2rem 4vw;
+}
+
+.story-title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-weight: 400;
+  font-size: 2.6rem;
+  line-height: 1;
+  color: var(--ink-main);
+  text-shadow: 3px 3px 0 var(--abyss);
+}
+
+.story-line {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  animation: story-line 0.3s ease-out;
+}
+
+/* The chapter title keeps its place whoever is talking. */
+.story-screen:not(.story-dialog) .story-title {
+  position: fixed;
+  top: 2rem;
+  left: 3vw;
+}
+
+/* Spoken lines sit on the water, clear of the horizon. */
+.story-screen:not(.story-dialog) .story-line {
+  margin-top: auto;
+  height: 62vh;
+  justify-content: center;
+}
+
+@keyframes story-line {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+}
+
+.story-line h3 {
+  margin: 0;
+  font-family: var(--font-head);
+  font-weight: 400;
+  font-size: 2.6rem;
+  line-height: 1;
+  color: var(--gold);
+}
+
+.story-line p {
+  margin: 0;
+  max-width: 26em;
+  font-size: var(--story-text);
+  line-height: 1.12;
+  color: var(--ink-main);
+  text-wrap: pretty;
+}
+
+.story-narrated .story-words {
+  align-items: center;
+  padding-inline: 8vw;
+}
+
+.story-narrated .story-line {
+  text-align: center;
+  align-items: center;
+}
+
+.story-ink .story-line :is(h3, p) {
+  color: #ff6d84;
+}
+
+.story-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-self: stretch;
+  gap: 1rem;
+  flex-shrink: 0;
+}
+
+.story-screen .btn {
+  font-size: 1.9rem;
+  padding: 0.45rem 1.4rem;
+}
+
+/* Conversations with choices: events and the debt audit. */
+.story-talk {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  outline: none;
+}
+
+.story-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.5rem;
+}
+
+.story-purse {
+  font-size: var(--fh-m);
+  padding: 0.1rem 0.6rem;
+  background: var(--panel-deep);
+}
+
+.story-purse b {
+  font-family: var(--font-head);
+  font-weight: 400;
+  color: var(--gold);
+  margin-right: 0.6rem;
+}
+
+.story-purse b:last-child {
+  margin-right: 0;
+}
+
+.story-dialog .story {
+  --story-text: clamp(1.8rem, 1.2vw + 1.9vh, 3rem);
+  --fs-s: 1.28rem;
+  --fs-m: 1.45rem;
+  --fh-s: 1.6rem;
+}
+
+.story-dialog .story-words {
+  padding: 1.6rem 3vw 1.4rem;
+}
+
+.story-body {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: calc(20vh - 4.6rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  overflow-y: auto;
+}
+
+.story-body > :first-child {
+  margin-top: auto;
+}
+
+.choice,
+.gained {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  background: var(--panel-deep);
+  box-shadow: inset 0 0 0 2px var(--border);
+  color: var(--ink-main);
+  font: inherit;
+  text-align: left;
+}
+
+.choice {
+  cursor: pointer;
+}
+
+.choice:hover:not(:disabled) {
+  background: var(--panel-raised);
+}
+
+.choice:focus-visible {
+  outline: 2px solid #fff3bb;
+  outline-offset: -2px;
+}
+
+.choice:disabled {
+  cursor: not-allowed;
+}
+
+.choice:disabled > * {
+  opacity: 0.5;
+}
+
+.choice > span,
+.gained > span {
+  flex: 1;
+}
+
+.choice b,
+.gained b {
+  display: block;
+  font-family: var(--font-head);
+  font-size: 1.9rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.choice small,
+.gained small {
+  color: var(--ink-muted);
+  font-size: 1.5rem;
+}
+
+.choice i {
+  color: var(--gold);
+  font-family: var(--font-head);
+  font-size: 2.1rem;
+  font-style: normal;
+}
+
+.sold {
+  padding: 0.9rem;
+  background: #0c172380;
+  color: var(--ink-dim);
+  text-align: center;
+}
+
+.owned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.bill {
+  display: flex;
+  gap: 3rem;
+  padding: 0.7rem 1rem;
+  background: var(--panel-deep);
+}
+
+.bill dt {
+  color: var(--ink-muted);
+}
+
+.bill dd {
+  font-family: var(--font-head);
+  font-size: 2.6rem;
+  line-height: 1;
+}
+
+.bill .bad dd,
+.warning {
+  color: #ff7a93;
+}
+
+.story-outcome {
+  margin: 0;
+  font-size: var(--story-text);
+  line-height: 1.12;
+  color: var(--gold);
+}
+
+.new-pages {
+  padding: 0.6rem 1rem;
+  background: var(--panel-deep);
+}
+
+.new-pages ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.4rem;
+  list-style: none;
+}
+
+.new-pages li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.new-fish {
+  color: var(--teal);
+}
+
+/* --- Journal ------------------------------------------------------------ */
+.journal {
+  --ink: #2b2740;
+  --paper: #f6e8c2;
+  --paper-shade: #e3cf9f;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  width: min(100%, 66rem);
+  height: min(100%, 44rem);
+  outline: none;
+}
+
+.journal header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.journal h2 {
+  color: var(--gold);
+  font-size: var(--fh-l);
+}
+
+/* Leather boards showing round the edge of the paper. */
+.journal-spread {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+  min-height: 0;
+  padding: 0.7rem;
+  background: #6b3a2a;
+  box-shadow: inset 0 0 0 4px #3b1d18;
+  perspective: 120rem;
+}
+
+.journal-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: 1rem 2rem 2.2rem;
+  overflow-y: auto;
+  background: linear-gradient(to left, #b99e6c 0 4px, var(--paper-shade) 4px 20px, var(--paper) 20px);
+  color: var(--ink);
+  transform-origin: right;
+}
+
+.journal-page:last-child {
+  background: linear-gradient(to right, #b99e6c 0 4px, var(--paper-shade) 4px 20px, var(--paper) 20px);
+  transform-origin: left;
+}
+
+.turned-on .journal-page:first-child,
+.turned-back .journal-page:last-child {
+  animation: turn-page 0.28s ease-out;
+}
+
+@keyframes turn-page {
+  from {
+    filter: brightness(0.7);
+    transform: rotateY(85deg);
+  }
+}
+
+.turned-back .journal-page:last-child {
+  animation-name: turn-page-back;
+}
+
+@keyframes turn-page-back {
+  from {
+    filter: brightness(0.7);
+    transform: rotateY(-85deg);
+  }
+}
+
+.journal-page h3 {
+  font-size: var(--fh-l);
+}
+
+.journal-page h4 {
+  align-self: stretch;
+  margin-top: 0.7rem;
+  color: var(--wax);
+  font-family: var(--font-head);
+  font-size: var(--fh-s);
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.journal-page p {
+  align-self: stretch;
+  font-size: 1.5rem;
+  line-height: 1.15;
+}
+
+.journal-page footer {
+  position: absolute;
+  bottom: 0.6rem;
+  color: #8a7650;
+}
+
+/* --- Settings ----------------------------------------------------------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(8, 26, 46, 0.86);
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  width: 100%;
+  max-width: 40rem;
+  max-height: 100%;
+  padding: 1rem 1.2rem;
+  outline: none;
+}
+
+.modal h2 {
+  color: var(--gold);
+  font-size: var(--fh-l);
+}
+
+.modal h3 {
+  margin-top: 0.4rem;
+  color: var(--teal);
+  font-size: var(--fh-s);
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-height: 0;
+  padding-right: 0.5rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) var(--panel-deep);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.error {
+  color: #ff7a93;
+}
+
+.crt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  background: repeating-linear-gradient(rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app * {
+    animation: none !important;
+  }
+}

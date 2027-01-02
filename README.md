@@ -9,9 +9,14 @@ Luke Sean Caruana is a gay
 - Benji Mitchell: Gigachad
 - Luke Caruana: Resident Bug Author
 
-## BAITROO (v1)
+## Baitroo
 
-A pixel-art Fishing Roguelike blending Balatro's `Score × Mult` engine, Lure (Joker) synergies, Gacha capsule pulls with pity counters, active arcade tension reeling, and a live Aquarium whose displayed specimens grant passive meta-auras.
+A small pixel-art fishing game about a debt. You have ten days. Each day, pick one water, spend your bait on fish, then pay Harbormaster Vane at dusk. What is left buys tackle that lasts the run. Miss one payment and it grows; miss two and you lose the boat.
+
+- `src/run`: the ten days, with no browser code. `run.ts` holds the payments and moves between story, chart, sea, dusk, event and shop; `tackle.ts`, `events.ts` and `story.ts` are the content, mostly from the v2 campaign. `journal.ts` has a page for each fish: common fish come written, and the rest are written up when the run that landed them ends.
+- `src/fishing`: the rules of a day on the water, with no browser code. `game.ts` is the loop, `casting.ts` the throw, `swimming.ts` how each fish moves, `tempt.ts` the bite, `reelPhysics.ts` the fight, `fish.ts` and `waters.ts` the data.
+- `src/art` and `src/audio`: canvas scenes, sprites and synthesized sound. `art/scene` is the 3D sea, angler and bass, from the Bass Fight prototype.
+- `src/ui`: the React screens.
 
 ### Run Locally
 

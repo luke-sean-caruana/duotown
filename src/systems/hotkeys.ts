@@ -8,11 +8,7 @@ export type HotkeyActionId =
   | 'pullLeft'
   | 'pullRight'
   | 'castHook'
-  | 'useChum'
-  | 'bet1'
-  | 'bet2'
-  | 'bet3'
-  | 'openAquarium'
+  | 'journal'
   | 'toggleMute';
 
 export interface HotkeyBinding {
@@ -35,95 +31,59 @@ export const DEFAULT_HOTKEYS: HotkeyMap = {
   pullLeft: { primary: 'KeyA', alt: 'ArrowLeft' },
   pullRight: { primary: 'KeyD', alt: 'ArrowRight' },
   castHook: { primary: 'Space', alt: null },
-  useChum: { primary: 'KeyC', alt: null },
-  bet1: { primary: 'Digit1', alt: null },
-  bet2: { primary: 'Digit2', alt: null },
-  bet3: { primary: 'Digit3', alt: null },
-  openAquarium: { primary: 'KeyB', alt: null },
+  journal: { primary: 'KeyJ', alt: null },
   toggleMute: { primary: 'KeyM', alt: null },
 };
 
-/** Fixed V2 reeling action keys checked for conflicts in Baitro II settings. */
-export const V2_RESERVED_REEL_KEYS: Readonly<Record<string, string>> = {
+/** Keys with a fixed job while reeling, which nothing else may take. */
+const RESERVED_REEL_KEYS: Readonly<Record<string, string>> = {
   KeyW: 'Depth Up (W)',
   ArrowUp: 'Depth Up (↑)',
   KeyS: 'Depth Down (S)',
   ArrowDown: 'Depth Down (↓)',
   ShiftLeft: 'Brake (Shift)',
   ShiftRight: 'Brake (Shift)',
-  KeyQ: 'Anchor (Q)',
-  KeyE: 'Sonar (E)',
-  KeyR: 'Harpoon (R)',
-  KeyF: 'Parry (F)',
 };
 
 export const HOTKEY_DEFS: HotkeyActionDef[] = [
   {
     id: 'reelPump',
-    label: 'Reel Pump (Tap)',
+    label: 'Reel',
     category: 'reeling',
     conflictGroup: 'reeling',
     supportsAlt: true,
   },
   {
     id: 'pullLeft',
-    label: 'Pull Left (Hold)',
+    label: 'Pull left (hold)',
     category: 'reeling',
     conflictGroup: 'reeling',
     supportsAlt: true,
   },
   {
     id: 'pullRight',
-    label: 'Pull Right (Hold)',
+    label: 'Pull right (hold)',
     category: 'reeling',
     conflictGroup: 'reeling',
     supportsAlt: true,
   },
   {
     id: 'castHook',
-    label: 'Cast Line / Set Hook',
+    label: 'Cast, strike and sell',
     category: 'fishing',
     conflictGroup: 'idle',
     supportsAlt: false,
   },
   {
-    id: 'useChum',
-    label: 'Throw Chum',
-    category: 'fishing',
-    conflictGroup: 'idle',
-    supportsAlt: false,
-  },
-  {
-    id: 'bet1',
-    label: 'Standard Cast ×1',
-    category: 'fishing',
-    conflictGroup: 'idle',
-    supportsAlt: false,
-  },
-  {
-    id: 'bet2',
-    label: 'Power Cast ×2',
-    category: 'fishing',
-    conflictGroup: 'idle',
-    supportsAlt: false,
-  },
-  {
-    id: 'bet3',
-    label: 'Trophy Cast ×3',
-    category: 'fishing',
-    conflictGroup: 'idle',
-    supportsAlt: false,
-  },
-  {
-    id: 'openAquarium',
-    label: 'Open Aquarium',
+    id: 'journal',
+    label: 'Journal',
     category: 'shortcuts',
-    conflictGroup: 'idle',
+    conflictGroup: 'global',
     supportsAlt: false,
   },
   {
     id: 'toggleMute',
-    label: 'Mute Sound Effects',
+    label: 'Mute sound effects',
     category: 'shortcuts',
     conflictGroup: 'global',
     supportsAlt: false,
@@ -180,19 +140,6 @@ const SPECIAL_KEY_LABELS: Record<string, string> = {
   Backquote: '`',
 };
 
-export function mouseEventToCode(button: number): string {
-  if (button === 0) return 'MouseLeft';
-  if (button === 1) return 'MouseMiddle';
-  if (button === 2) return 'MouseRight';
-  if (button === 3) return 'Mouse4';
-  if (button === 4) return 'Mouse5';
-  return `Mouse${button + 1}`;
-}
-
-export function isMouseCode(code: string | null | undefined): boolean {
-  return Boolean(code && code.startsWith('Mouse'));
-}
-
 export function formatKeyCode(code: string | null | undefined): string {
   if (!code) return 'None';
   if (SPECIAL_KEY_LABELS[code]) return SPECIAL_KEY_LABELS[code];
@@ -223,11 +170,7 @@ export function resetHotkeys(): HotkeyMap {
     pullLeft: { ...DEFAULT_HOTKEYS.pullLeft },
     pullRight: { ...DEFAULT_HOTKEYS.pullRight },
     castHook: { ...DEFAULT_HOTKEYS.castHook },
-    useChum: { ...DEFAULT_HOTKEYS.useChum },
-    bet1: { ...DEFAULT_HOTKEYS.bet1 },
-    bet2: { ...DEFAULT_HOTKEYS.bet2 },
-    bet3: { ...DEFAULT_HOTKEYS.bet3 },
-    openAquarium: { ...DEFAULT_HOTKEYS.openAquarium },
+    journal: { ...DEFAULT_HOTKEYS.journal },
     toggleMute: { ...DEFAULT_HOTKEYS.toggleMute },
   };
 }
@@ -247,30 +190,15 @@ function groupsConflict(
   return a === 'global' || b === 'global' || a === b;
 }
 
-export function findV2ActionConflict(
-  actionId: HotkeyActionId,
-  code: string,
-): string | null {
-  const def = HOTKEY_DEF_BY_ID[actionId];
-  if (!def || !groupsConflict(def.conflictGroup, 'reeling')) return null;
-  return V2_RESERVED_REEL_KEYS[code] ?? null;
-}
-
-export interface RebindHotkeyOptions {
-  includeV2Actions?: boolean;
-}
-
 export function rebindHotkey(
   map: HotkeyMap,
   actionId: HotkeyActionId,
   slot: 'primary' | 'alt',
   newCode: string,
-  options?: RebindHotkeyOptions,
 ): {
   nextMap: HotkeyMap;
   swappedFrom?: HotkeyActionId;
   rejectedReason?: string;
-  v2Conflict?: string;
 } {
   if (!newCode) {
     return { nextMap: map, rejectedReason: 'Key could not be read.' };
@@ -290,13 +218,9 @@ export function rebindHotkey(
     };
   }
 
-  const v2Conflict = findV2ActionConflict(actionId, newCode) ?? undefined;
-  if (options?.includeV2Actions && v2Conflict) {
-    return {
-      nextMap: map,
-      rejectedReason: `Conflicts with ${v2Conflict}. Choose another key.`,
-      v2Conflict,
-    };
+  const reserved = groupsConflict(targetDef.conflictGroup, 'reeling') && RESERVED_REEL_KEYS[newCode];
+  if (reserved) {
+    return { nextMap: map, rejectedReason: `Conflicts with ${reserved}. Choose another key.` };
   }
 
   const nextMap: HotkeyMap = {} as HotkeyMap;
@@ -366,22 +290,7 @@ export function rebindHotkey(
     nextMap[actionId] = { primary: current.primary, alt: newCode };
   }
 
-  return { nextMap, swappedFrom, v2Conflict };
-}
-
-export function clearAltHotkey(
-  map: HotkeyMap,
-  actionId: HotkeyActionId,
-): HotkeyMap {
-  const def = HOTKEY_DEF_BY_ID[actionId];
-  if (!def.supportsAlt || !map[actionId].alt) return map;
-  return {
-    ...map,
-    [actionId]: {
-      primary: map[actionId].primary,
-      alt: null,
-    },
-  };
+  return { nextMap, swappedFrom };
 }
 
 export function loadHotkeys(): HotkeyMap {
@@ -437,19 +346,6 @@ export function loadHotkeys(): HotkeyMap {
       merged.toggleMute.primary !== 'MouseLeft'
     ) {
       merged.reelPump.alt = 'MouseLeft';
-    }
-    // Migrate old default openAquarium=KeyA off Pull Left [A] to KeyB when KeyB is free
-    if (
-      merged.openAquarium.primary === 'KeyA' &&
-      merged.pullLeft.primary === 'KeyA' &&
-      !HOTKEY_DEFS.some(
-        (d) =>
-          d.id !== 'openAquarium' &&
-          groupsConflict(d.conflictGroup, 'idle') &&
-          matchesHotkey('KeyB', merged[d.id]),
-      )
-    ) {
-      merged.openAquarium.primary = 'KeyB';
     }
     return merged;
   } catch {

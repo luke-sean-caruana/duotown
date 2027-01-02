@@ -4,13 +4,10 @@ import {
   DEFAULT_HOTKEYS,
   HOTKEYS_STORAGE_KEY,
   areHotkeysDefault,
-  clearAltHotkey,
   formatBindingPair,
   formatKeyCode,
-  isMouseCode,
   loadHotkeys,
   matchesHotkey,
-  mouseEventToCode,
   rebindHotkey,
   resetHotkeys,
   saveHotkeys,
@@ -28,14 +25,9 @@ describe('hotkeys', () => {
     expect(formatKeyCode('ShiftLeft')).toBe('Shift');
     expect(formatKeyCode(null)).toBe('None');
 
-    expect([0, 1, 2, 3, 4, 5].map(mouseEventToCode)).toEqual([
-      'MouseLeft', 'MouseMiddle', 'MouseRight', 'Mouse4', 'Mouse5', 'Mouse6',
-    ]);
     expect(['MouseLeft', 'MouseMiddle', 'MouseRight', 'Mouse4'].map(formatKeyCode)).toEqual([
       'LMB', 'MMB', 'RMB', 'MB4',
     ]);
-    expect(isMouseCode('MouseLeft')).toBe(true);
-    expect(isMouseCode('KeyA')).toBe(false);
 
     expect(formatBindingPair(DEFAULT_HOTKEYS.pullLeft)).toBe('A / ←');
     expect(formatBindingPair(DEFAULT_HOTKEYS.reelPump)).toBe('Space / LMB');
@@ -48,10 +40,10 @@ describe('hotkeys', () => {
   it('allows sharing keys across non-overlapping phases and swaps conflicts in the same or global group', () => {
     const start = resetHotkeys();
 
-    const independent = rebindHotkey(start, 'castHook', 'primary', 'KeyJ');
+    const independent = rebindHotkey(start, 'castHook', 'primary', 'KeyK');
     expect(independent.rejectedReason).toBeUndefined();
     expect(independent.swappedFrom).toBeUndefined();
-    expect(independent.nextMap.castHook.primary).toBe('KeyJ');
+    expect(independent.nextMap.castHook.primary).toBe('KeyK');
     expect(independent.nextMap.reelPump.primary).toBe('Space');
 
     const sameGroup = rebindHotkey(start, 'pullLeft', 'primary', 'KeyD');
@@ -59,35 +51,26 @@ describe('hotkeys', () => {
     expect(sameGroup.nextMap.pullLeft.primary).toBe('KeyD');
     expect(sameGroup.nextMap.pullRight.primary).toBe('KeyA');
 
-    const globalConflict = rebindHotkey(start, 'useChum', 'primary', 'KeyM');
+    const globalConflict = rebindHotkey(independent.nextMap, 'castHook', 'primary', 'KeyM');
     expect(globalConflict.swappedFrom).toBe('toggleMute');
-    expect(globalConflict.nextMap.useChum.primary).toBe('KeyM');
-    expect(globalConflict.nextMap.toggleMute.primary).toBe('KeyC');
+    expect(globalConflict.nextMap.castHook.primary).toBe('KeyM');
+    expect(globalConflict.nextMap.toggleMute.primary).toBe('KeyK');
   });
 
-  it('supports binding mouse buttons, deduplicating primary/alt, and setting or clearing alt keys', () => {
-    const chumRight = rebindHotkey(resetHotkeys(), 'useChum', 'primary', 'MouseRight');
-    expect(chumRight.nextMap.useChum.primary).toBe('MouseRight');
-
-    const pullMb4 = rebindHotkey(chumRight.nextMap, 'pullLeft', 'primary', 'Mouse4');
+  it('supports binding mouse buttons, deduplicating primary/alt, and setting alt keys', () => {
+    const pullMb4 = rebindHotkey(resetHotkeys(), 'pullLeft', 'primary', 'Mouse4');
     expect(pullMb4.nextMap.pullLeft.primary).toBe('Mouse4');
 
     // Promoting alt MouseLeft to primary clears alt instead of duplicating it
     const pumpLmb = rebindHotkey(pullMb4.nextMap, 'reelPump', 'primary', 'MouseLeft');
     expect(pumpLmb.nextMap.reelPump).toEqual({ primary: 'MouseLeft', alt: null });
 
-    const muteRmb = rebindHotkey(pumpLmb.nextMap, 'toggleMute', 'primary', 'MouseRight');
-    expect(muteRmb.swappedFrom).toBe('useChum');
-    expect(muteRmb.nextMap.toggleMute.primary).toBe('MouseRight');
-    expect(muteRmb.nextMap.useChum.primary).toBe('KeyM');
-
-    const withAlt = rebindHotkey(resetHotkeys(), 'reelPump', 'alt', 'KeyW');
-    expect(withAlt.nextMap.reelPump.alt).toBe('KeyW');
+    const withAlt = rebindHotkey(resetHotkeys(), 'reelPump', 'alt', 'KeyX');
+    expect(withAlt.nextMap.reelPump.alt).toBe('KeyX');
     expect(areHotkeysDefault(withAlt.nextMap)).toBe(false);
-    expect(clearAltHotkey(withAlt.nextMap, 'reelPump').reelPump.alt).toBeNull();
   });
 
-  it('rejects Escape and system keys', () => {
+  it('rejects Escape, system keys and the fixed depth and brake keys', () => {
     const start = resetHotkeys();
     expect(rebindHotkey(start, 'reelPump', 'primary', 'Escape').rejectedReason).toBe(
       'Escape is reserved for menus.',
@@ -95,6 +78,9 @@ describe('hotkeys', () => {
     expect(rebindHotkey(start, 'reelPump', 'primary', 'MetaLeft').rejectedReason).toBe(
       'System key cannot be bound.',
     );
+    expect(rebindHotkey(start, 'pullLeft', 'primary', 'KeyW').rejectedReason).toContain('Depth Up');
+    // Casting happens before the fight, so it may share them.
+    expect(rebindHotkey(start, 'castHook', 'primary', 'KeyW').rejectedReason).toBeUndefined();
   });
 
   it('persists hotkeys, migrates legacy v1 untouched reelPump, and recovers from corrupt JSON', () => {
@@ -103,17 +89,19 @@ describe('hotkeys', () => {
       'baitro_hotkeys_v1',
       JSON.stringify({
         reelPump: { primary: 'Space', alt: null },
-        useChum: { primary: 'KeyG', alt: null },
+        castHook: { primary: 'KeyG', alt: null },
+        useChum: { primary: 'KeyC', alt: null },
       }),
     );
 
     const migrated = loadHotkeys();
     expect(migrated.reelPump).toEqual({ primary: 'Space', alt: 'MouseLeft' });
-    expect(migrated.useChum.primary).toBe('KeyG');
+    expect(migrated.castHook.primary).toBe('KeyG');
+    expect(migrated).not.toHaveProperty('useChum');
 
-    const updated = rebindHotkey(resetHotkeys(), 'reelPump', 'primary', 'KeyW').nextMap;
+    const updated = rebindHotkey(resetHotkeys(), 'reelPump', 'primary', 'KeyX').nextMap;
     saveHotkeys(updated);
-    expect(loadHotkeys().reelPump.primary).toBe('KeyW');
+    expect(loadHotkeys().reelPump.primary).toBe('KeyX');
 
     store.set(HOTKEYS_STORAGE_KEY, '{not valid json');
     expect(areHotkeysDefault(loadHotkeys())).toBe(true);
