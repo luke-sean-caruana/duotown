@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { SoundBus } from '../audio/soundEngine';
-import { FONT_SCALE_OPTIONS, type DisplaySettings } from '../systems/displaySettings';
+import { deviceIsCalm, FONT_SCALE_OPTIONS, MOTION_OPTIONS, type DisplaySettings } from '../systems/displaySettings';
 import { formatBindingPair, HOTKEY_DEFS, type HotkeyActionId, type HotkeyMap } from '../systems/hotkeys';
 
 export type MuteMap = Record<SoundBus | 'master', boolean>;
@@ -123,6 +123,26 @@ export function MenuModal({
               ))}
             </div>
           </div>
+          <div className="setting">
+            <span>Motion</span>
+            <div className="group">
+              {MOTION_OPTIONS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`btn btn-sm ${display.motion === value ? 'btn-active' : ''}`}
+                  aria-pressed={display.motion === value}
+                  onClick={() => onDisplay({ ...display, motion: value })}
+                  data-testid={`motion-${value}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {display.motion === 'auto' && deviceIsCalm() && (
+            <p className="hint">Your device has animations turned off, so the game is keeping still. Choose On to see it move.</p>
+          )}
           <div className="setting">
             <span>Old TV lines</span>
             <button

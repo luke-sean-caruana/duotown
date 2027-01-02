@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   areaOf, frameUrl, outlineUrl, ROOM_FRAMES, ROOM_H, ROOM_W, ROOMS, type Exit, type RoomId, type ShackHour,
 } from '../art/shack/rooms';
+import { isCalm } from '../systems/displaySettings';
 
 /** The lamps flicker and the sea moves back and forth through the frames. */
 const ORDER = Array.from({ length: ROOM_FRAMES * 2 - 2 }, (_, i) => (i < ROOM_FRAMES ? i : ROOM_FRAMES * 2 - 2 - i));
@@ -92,7 +93,7 @@ export function ShackScreen({ night, paused, status, onSail, onSleep }: {
     draw();
     const watcher = new ResizeObserver(draw);
     watcher.observe(canvas);
-    const still = paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = paused || isCalm();
     const timer = still ? 0 : window.setInterval(() => {
       tickRef.current++;
       draw();

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { DAWN_SECONDS, drawDawnScene } from '../art/dawnScene';
 import { actOf, dayName } from '../run/story';
+import { isCalm } from '../systems/displaySettings';
 
 const NUMERALS = ['I', 'II', 'III', 'IV', 'V'];
 /** How long a card stays up. The first day of an act gets longer, since it has more to read. */
@@ -22,7 +23,6 @@ export function DayCard({ day, paused, onDone }: { day: number; paused: boolean;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!root || !canvas || !ctx || paused) return;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let last = performance.now();
     let drawn = -1;
@@ -42,7 +42,7 @@ export function DayCard({ day, paused, onDone }: { day: number; paused: boolean;
       if (w < 2 || h < 2) return;
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
-      drawDawnScene(ctx, w, h, { number, opens }, still.matches ? DAWN_SECONDS : clock);
+      drawDawnScene(ctx, w, h, { number, opens }, isCalm() ? DAWN_SECONDS : clock);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);

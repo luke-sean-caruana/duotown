@@ -3,6 +3,7 @@ import { CAST_GRID, castPortrait, type Face } from '../art/cast';
 import { drawOutlook } from '../art/pondRenderer';
 import type { WaterId } from '../fishing/waters';
 import { getBeat, SPEAKERS, type Beat, type Speaker } from '../run/story';
+import { isCalm } from '../systems/displaySettings';
 
 /** The largest portrait that keeps square pixels and leaves room for the words. */
 function portraitSize(): number {
@@ -21,7 +22,6 @@ function Outlook({ waterId, skyline, night, party }: { waterId: WaterId; skyline
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let last = -1000;
     const draw = (now: number) => {
@@ -34,7 +34,7 @@ function Outlook({ waterId, skyline, night, party }: { waterId: WaterId; skyline
       if (w < 2 || h < 2) return;
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
-      drawOutlook(ctx, waterId, skyline, still.matches ? 2 : now / 1000, night, party);
+      drawOutlook(ctx, waterId, skyline, isCalm() ? 2 : now / 1000, night, party);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);

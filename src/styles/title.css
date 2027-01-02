@@ -268,9 +268,15 @@
   }
 }
 
+[data-motion='off'] .bt-title *,
+[data-motion='off'] .bt-title *::before {
+  animation: none !important;
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .bt-title *,
-  .bt-title *::before {
+  [data-motion='auto'] .bt-title *,
+  [data-motion='auto'] .bt-title *::before {
     animation: none !important;
     transition: none !important;
   }

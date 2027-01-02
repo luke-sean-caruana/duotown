@@ -11,6 +11,7 @@ import { MAX_Y, MIN_Y, type Pull } from '../fishing/reelPhysics';
 import type { PondFish } from '../fishing/swimming';
 import { PERFECT_HOOK_MS } from '../fishing/tempt';
 import type { WaterId } from '../fishing/waters';
+import { isCalm } from '../systems/displaySettings';
 
 /** Lets keys and buttons cast through the same throw as the pointer. */
 export interface CastControl {
@@ -178,7 +179,6 @@ export function PondCanvas(props: PondCanvasProps) {
   useEffect(() => {
     const ctx = canvasRef.current!.getContext('2d');
     if (!ctx) return;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let last = performance.now();
     const draw = (time: number) => {
@@ -186,7 +186,7 @@ export function PondCanvas(props: PondCanvasProps) {
       const cast = nowRef.current.stepThrow(clamp(time - last, 0, 50));
       last = time;
       const { props } = nowRef.current;
-      renderPond(ctx, sceneOf(props, cast, still.matches), time / 1000, (sound, volume) => soundEngine.play(sound, volume));
+      renderPond(ctx, sceneOf(props, cast, isCalm()), time / 1000, (sound, volume) => soundEngine.play(sound, volume));
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);

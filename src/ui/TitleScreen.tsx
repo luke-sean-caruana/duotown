@@ -3,6 +3,7 @@ import { drawTitleScene } from '../art/titleScene';
 import { formatBindingPair, formatKeyCode, type HotkeyMap } from '../systems/hotkeys';
 import type { RunState } from '../run/run';
 import { dayName } from '../run/story';
+import { isCalm } from '../systems/displaySettings';
 import { formatMoney } from './format';
 
 function TitleArt({ dive }: { dive: number }) {
@@ -14,7 +15,6 @@ function TitleArt({ dive }: { dive: number }) {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
     const began = performance.now();
     let pointer: { x: number; y: number } | null = null;
     const onPointer = (e: PointerEvent) => {
@@ -37,8 +37,9 @@ function TitleArt({ dive }: { dive: number }) {
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
       const seconds = (now - began) / 1000;
-      depth = still.matches ? diveRef.current : depth + (diveRef.current - depth) * (1 - Math.exp(-dt * 6));
-      drawTitleScene(ctx, w, h, still.matches ? 2 : seconds, depth, still.matches ? 1 : Math.min(1, seconds / 1.3),
+      const still = isCalm();
+      depth = still ? diveRef.current : depth + (diveRef.current - depth) * (1 - Math.exp(-dt * 6));
+      drawTitleScene(ctx, w, h, still ? 2 : seconds, depth, still ? 1 : Math.min(1, seconds / 1.3),
         pointer && { x: pointer.x * w, y: pointer.y * h });
     };
     frame = requestAnimationFrame(draw);

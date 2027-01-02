@@ -1,4 +1,4 @@
-// Persistent UI display settings (global font scaling and CRT filter).
+// Persistent UI display settings (global font scaling, CRT filter and motion).
 
 export const DISPLAY_STORAGE_KEY = 'baitro_display_v1';
 
@@ -14,14 +14,25 @@ export const FONT_SCALE_OPTIONS: readonly {
   { value: 1.3, label: '130%' },
 ];
 
+/** Whether things move. 'auto' does what the device asks for. */
+export type Motion = 'auto' | 'on' | 'off';
+
+export const MOTION_OPTIONS: readonly { value: Motion; label: string }[] = [
+  { value: 'auto', label: 'Match my device' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+];
+
 export interface DisplaySettings {
   fontScale: FontScaleValue;
   crtEnabled: boolean;
+  motion: Motion;
 }
 
 export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   fontScale: 1,
   crtEnabled: false,
+  motion: 'auto',
 };
 
 const VALID_SCALES = new Set<number>(FONT_SCALE_OPTIONS.map((o) => o.value));
@@ -49,6 +60,7 @@ export function loadDisplaySettings(): DisplaySettings {
         typeof parsed.crtEnabled === 'boolean'
           ? parsed.crtEnabled
           : fallback.crtEnabled,
+      motion: MOTION_OPTIONS.find(({ value }) => value === parsed.motion)?.value ?? fallback.motion,
     };
   } catch {
     return fallback;
@@ -63,8 +75,17 @@ export function saveDisplaySettings(settings: DisplaySettings): void {
   }
 }
 
+let motion: Motion = DEFAULT_DISPLAY_SETTINGS.motion;
+
+/** Has the device been told to keep animation down? */
+export const deviceIsCalm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Should everything keep still? The stylesheets ask the same through `data-motion`. */
+export const isCalm = () => (motion === 'auto' ? deviceIsCalm() : motion === 'off');
+
 export function applyDisplaySettings(settings: DisplaySettings): void {
+  motion = settings.motion;
   try {
+    document.documentElement.dataset.motion = motion;
     const scale = isValidScale(settings.fontScale)
       ? settings.fontScale
       : DEFAULT_DISPLAY_SETTINGS.fontScale;
