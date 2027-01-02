@@ -185,8 +185,8 @@ export function ShopScreen({ run, phase, waterId, send }: HarborProps<'shop'>) {
       waterId={waterId}
       purse={<><Cash run={run} /> Due tomorrow <b>{formatMoney(dueTomorrow(run))}</b></>}
       actions={
-        <button type="button" className="btn btn-primary" onClick={() => send({ type: 'sleep' })} data-testid="btn-sleep">
-          Sleep until day {run.day + 1}
+        <button type="button" className="btn btn-primary" onClick={() => send({ type: 'go_home' })} data-testid="btn-go-home">
+          Head home
         </button>
       }
     >

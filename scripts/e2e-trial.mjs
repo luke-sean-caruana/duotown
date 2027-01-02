@@ -35,7 +35,7 @@ async function trial(context, viewport, waters) {
     await page.screenshot({ path: path.join(outDir, `${size}-${name}.png`) });
     // Anything cut off at the edges of the window or of a panel.
     const cut = await page.evaluate(() => {
-      const spills = [...document.querySelectorAll('.controls, .topbar, .chart-footer, .catch-card, .bt-front, .story-body, .story-words, .day-card-words, .journal, .journal-page')]
+      const spills = [...document.querySelectorAll('.controls, .topbar, .chart-footer, .catch-card, .bt-front, .story-body, .story-words, .day-card-words, .journal, .journal-page, .shack footer p')]
         .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
       const outside = [...document.querySelectorAll('button, .hint, .warning, h1, h2')].filter((el) => {
         const box = el.getBoundingClientRect();
@@ -66,13 +66,30 @@ async function trial(context, viewport, waters) {
     await page.waitForTimeout(3000);
     await shot('04-day-card');
     // Left alone, the card gives way to the story.
-    await page.getByTestId('story-screen').waitFor({ timeout: 5000 }).catch(() => check(false, 'the day card never ends'));
+    await page.getByTestId('shack').waitFor({ timeout: 5000 }).catch(() => check(false, 'the day card never ends'));
+    await page.waitForTimeout(900);
+    // Down from the loft, past the rug and out to the boat.
+    for (const [exit, room] of [['bed', 'loft'], ['main', 'main'], ['rug', 'main-open'], ['cellar', 'cellar'], ['main', 'main-open'], ['workshop', 'workshop'], ['main', 'main-open'], ['door', 'jetty']]) {
+      await page.getByTestId(`exit-${exit}`).hover({ position: exit === 'rug' ? { x: 200, y: 110 } : undefined });
+      await page.waitForTimeout(150);
+      check(await page.getByTestId(`exit-${exit}`).locator('span').count(), `${exit} does not light up`);
+      await shot(`04-shack-${room}-${exit}`);
+      await page.getByTestId(`exit-${exit}`).click({ position: exit === 'rug' ? { x: 200, y: 110 } : undefined });
+      await page.waitForTimeout(700);
+      check((await page.getByTestId('shack').getAttribute('data-room')) === room, `${exit} does not lead to ${room}`);
+    }
+    await page.mouse.move(600, 340);
+    await shot('04-shack-jetty');
+    check((await run()).phase.kind === 'shack', 'the day goes on without you');
+    await page.getByTestId('exit-sail').click();
     await page.waitForTimeout(600);
   } else {
     await page.keyboard.press('Space');
     const { phase } = await run();
-    check(phase.kind === 'story' && phase.line === 0, 'a key does not skip just the day card');
+    check(phase.kind === 'shack' && !phase.night, 'a key does not skip just the day card');
+    await page.getByTestId('btn-sail').click();
   }
+  check((await run()).phase.kind === 'story', 'the boat does not sail');
   if (first) {
     await shot('04-story');
     await page.keyboard.press('Space');
@@ -239,10 +256,23 @@ async function trial(context, viewport, waters) {
     const after = await run();
     check(after.tackle.length === before.tackle.length + 1 && after.game.cash < before.game.cash, 'buying tackle does nothing');
     await shot('18-shop-sold');
-    await page.getByTestId('btn-sleep').click();
+    await page.getByTestId('btn-go-home').click();
+    await page.waitForTimeout(900);
+    await shot('18-home');
+    await page.getByTestId('exit-sail').click();
+    check((await run()).phase.night, 'the boat sails at night');
+    for (const exit of ['main', 'loft']) {
+      await page.getByTestId(`exit-${exit}`).click();
+      await page.waitForTimeout(700);
+    }
+    await page.getByTestId('exit-bed').focus();
+    await page.waitForTimeout(200);
+    await shot('18-bed');
+    await page.keyboard.press('Enter');
     check((await run()).day === 5, 'sleeping does not start the next day');
     check((await run()).phase.kind === 'dawn', 'the day starts without its card');
     await page.getByTestId('day-card').click();
+    await page.getByTestId('btn-sail').click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
     await shot('19-chart-day-5');
