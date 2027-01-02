@@ -18,6 +18,8 @@ const SHELF_SIZE = 3;
 export type Phase =
   /** The title card each morning. */
   | { kind: 'dawn' }
+  /** At home: before sailing, or before bed. */
+  | { kind: 'shack'; night: boolean }
   | { kind: 'story'; beat: Beat; line: number }
   | { kind: 'chart' }
   | { kind: 'sea' }
@@ -48,6 +50,7 @@ export interface RunState {
 export type RunCommand =
   | Command
   | { type: 'wake' }
+  | { type: 'set_sail' }
   | { type: 'next_line' }
   | { type: 'skip_story' }
   /** Ends the day's fishing. */
@@ -56,6 +59,7 @@ export type RunCommand =
   | { type: 'choose'; choice: number }
   | { type: 'event_done' }
   | { type: 'buy'; slot: number }
+  | { type: 'go_home' }
   | { type: 'sleep' };
 
 export const baitTomorrow = (run: RunState) =>
@@ -90,7 +94,10 @@ export function playRun(run: RunState, command: RunCommand): { state: RunState; 
 
   switch (command.type) {
     case 'wake':
-      return phase.kind === 'dawn' ? done({ phase: tell('open') }) : null;
+      return phase.kind === 'dawn' ? done({ phase: { kind: 'shack', night: false } }) : null;
+
+    case 'set_sail':
+      return phase.kind === 'shack' && !phase.night ? done({ phase: tell('open') }) : null;
 
     case 'next_line':
     case 'skip_story': {
@@ -152,8 +159,11 @@ export function playRun(run: RunState, command: RunCommand): { state: RunState; 
       }, { cash: game.cash - TACKLE[id].price }, 'sale');
     }
 
+    case 'go_home':
+      return phase.kind === 'shop' ? done({ phase: { kind: 'shack', night: true } }) : null;
+
     case 'sleep':
-      if (phase.kind !== 'shop') return null;
+      if (phase.kind !== 'shack' || !phase.night) return null;
       return done(
         { phase: { kind: 'dawn' }, day: day + 1, baitGift: 0 },
         { cash: game.cash + interestTonight(run), baits: baitTomorrow(run), perks: perksOf(run.tackle) },
