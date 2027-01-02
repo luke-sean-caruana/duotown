@@ -15,10 +15,14 @@ import type { V2ReelLiveState } from '../types/ui';
 
 export const START_PROGRESS = 22;
 export const MAX_STEP = 0.1;
-/** Counter-pull drain and pump gain, calibrated so Tide 1-10 fights land around 6-9s. */
-export const COUNTER_DRAIN_BASE = 7.5;
-export const COUNTER_DRAIN_PER_LEVEL = 0.9;
-export const PUMP_GAIN_BASE = 4.5;
+/** Gentle enough that a fight lasts through several of the fish's moves. */
+export const COUNTER_DRAIN_BASE = 4.5;
+export const COUNTER_DRAIN_PER_LEVEL = 0.6;
+export const PUMP_GAIN_BASE = 3;
+const SWEET_PUMP_GAIN = 9.5;
+const TURBO_PUMP_GAIN = 1.6;
+/** The hook going in startles it, so nothing is lost while it first breaks the surface. */
+export const HOOK_SET_TIME = 1;
 export const MIN_X = 0.08;
 export const MAX_X = 0.92;
 export const MIN_Y = 0.12;
@@ -29,7 +33,7 @@ const MOVE_WARNING_TIME = 0.7;
 export const SNAG_LOCK_TIME = 0.36;
 export const PUMP_COOLDOWN = 0.12;
 export const HOLD_PUMP_COOLDOWN = 0.20;
-export const REVERSAL_GRACE_TIME = 0.14;
+export const REVERSAL_GRACE_TIME = 0.35;
 export const PUMP_BUFFER_TIME = 0.10;
 export const PUMP_FATIGUE = 0.025;
 export const WRONG_PUMP_SLIP = 0.6;
@@ -427,7 +431,7 @@ function getDrainPerSecond(
       state.move.shockStunRemaining <= 0 &&
       !inGrace &&
       playerPull === state.fishDir;
-    const base = pullingWithFish ? 19.5 + level * 1.6 : 14.5 + level * 1.35;
+    const base = pullingWithFish ? 16 + level * 1.2 : 11 + level;
     drain = base * (1 - state.fatigue * 0.2);
   }
 
@@ -527,7 +531,7 @@ export function createV2ReelState(
     inSnagZone: false,
     lineHeat: 0,
     overheatRemaining: 0,
-    drainFreezeRemaining: 0,
+    drainFreezeRemaining: HOOK_SET_TIME,
     reversalGraceRemaining: 0,
     bufferedPumpRemaining: 0,
     currentVx:
@@ -678,7 +682,7 @@ export function applyV2Pump(
   const next = cloneState(state);
   const sweetBonus = Math.max(0, config.sweetZoneBonus + config.physicsMod.sweetZoneAdd);
   let gain =
-    (PUMP_GAIN_BASE + sweetBonus * 14 + (config.turboActive ? 2.4 : 0)) *
+    (PUMP_GAIN_BASE + sweetBonus * SWEET_PUMP_GAIN + (config.turboActive ? TURBO_PUMP_GAIN : 0)) *
     (1 - (Math.max(1, config.difficulty) - 1) * 0.04) *
     (1 + next.fatigue * 0.22) *
     Math.max(0.25, config.physicsMod.pumpGainMult);

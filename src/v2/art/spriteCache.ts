@@ -50,11 +50,7 @@ export function getV2SpriteCanvas(id: string, frame: SpriteFrame = 0): HTMLCanva
   if (hasSprite(id)) return getSpriteCanvas(id, frame);
   if (hasExpansionSprite(id)) return getExpansionSpriteCanvas(id);
   const matrix = getV2SpriteMatrix(id, frame);
-  return matrix && getMatrixCanvas(matrix);
-}
-
-/** A sprite that is not in the registry, such as one pose of a fish. */
-export function getMatrixCanvas(matrix: Matrix): HTMLCanvasElement | undefined {
+  if (!matrix) return undefined;
   const cached = canvases.get(matrix);
   if (cached) return cached;
 

@@ -13,21 +13,18 @@ import {
   dotRing, drawAbyssTeeth, drawArrivalLightning, drawBeastArena, drawBiomeAmbience, drawDeepEyes,
   drawFalseSun, drawHorizonLanterns, drawRivalSkiff, falseSunTint, lampIntensity, rippleOffset, rippleWater,
 } from './atmosphere';
-import {
-  drawBoatRail, drawFirstPersonRod, easeRodPose, rodCurve, targetRodPose, type RodPose,
-} from './firstPersonRod';
+import { drawBoatRail, ROD_COLORS } from './firstPersonRod';
 import { drawDuelForeground, drawDuelScene, type DuelScene } from './duelRenderer';
-import { stepFishAct, type FishAct } from './fishActing';
-import { bossChampions, type ChampionId } from './fishMatrices';
-import { getFishPose } from './fishPoses';
-import {
-  drawBait, drawBiteRing, drawFeedingSpot, drawHunter, drawHunterLane, drawInterest, drawNotice,
-} from './liveBait';
-import { drawV2Sprite, getMatrixCanvas, type SpriteFrame } from './spriteCache';
+import type { ChampionId } from './fishMatrices';
+import { drawFeedingSpot, drawHunter, drawHunterLane, drawInterest, drawNotice } from './liveBait';
+import { createAnglerScene, type AnglerScene, type SceneCast, type SceneFish, type SceneSound } from './scene/anglerScene';
+import { blend, clamp as limit, rgb, type SeaLook, type Skyline } from './scene/seaView';
 
 interface Point { x: number; y: number }
 
 export interface PondV2Fish {
+  /** Keeps a fish the same one from frame to frame. */
+  id?: string;
   speciesId: V2FishId;
   /** Center in normalized canvas coordinates. */
   x: number;
@@ -36,17 +33,6 @@ export interface PondV2Fish {
   size?: number;
   /** Set while a fish is deciding whether to take the bait. */
   mood?: Pick<TemptFish, 'mode' | 'want' | 'seenMs'>;
-}
-
-/** A cast before it lands. */
-export interface PondCast {
-  /** How far back the rod is drawn, or -1 once it lets go. */
-  load: number;
-  /** The path of the throw, in scene fractions. */
-  preview?: readonly Point[];
-  /** Where it would land right now. */
-  mark?: { x: number; y: number; onFish: boolean; onSnout: boolean };
-  flight?: { x: number; y: number; z: number };
 }
 
 export interface CannonWarning {
@@ -67,14 +53,20 @@ export interface PondV2RenderState {
   rodId?: RodId;
   reel?: (V2ReelLiveState & { warningProgress?: number }) | null;
   hookedFishId?: V2FishId;
+  /** The fish in the water that has bitten or is on the line. */
+  biterId?: string | null;
+  /** The catch is being shown off. */
+  landed?: boolean;
   championId?: ChampionId;
   /** What is on the hook. Null is a bare hook; leave it out to hide the bait. */
   hookBait?: V2FishId | null;
-  cast?: PondCast | null;
+  cast?: SceneCast | null;
   feedingSpot?: Point | null;
   hunter?: TemptHunter | null;
   /** Time left to strike, 1 to 0. */
   biteLeft?: number;
+  /** Striking now would be a perfect hook. */
+  bitePerfect?: boolean;
   weather?: Pick<WeatherCurrent, 'vx' | 'vy'>;
   /** Explicit wave or current warning. Steady drift alone is not a warning. */
   weatherWarning?: boolean;
@@ -88,14 +80,12 @@ export interface PondV2RenderState {
   bossMiniId?: MiniBossId | null;
   bossBadgeColor?: string;
   bossDecreeFamily?: V2FishFamily | null;
-  /** Where the idle rod points. */
-  aimX?: number | null;
   /** A boss duel in progress. It replaces the fish, the line and the rod. */
   duel?: DuelState | null;
   bossPortraitId?: string;
-  castSplashAtSec?: number | null;
   biteActive?: boolean;
   reducedMotion?: boolean;
+  onSound?: (sound: SceneSound, volume: number) => void;
 }
 
 type Pixels = ReturnType<typeof pixelTools>;
@@ -281,17 +271,6 @@ function drawWater(px: Pixels, theme: ActTheme, w: number, h: number, surface: n
   }
 }
 
-/** Foam trailing away behind a fish swimming toward `dir`. */
-function wake(px: Pixels, x: number, y: number, size: number, dir: -1 | 1, t: number) {
-  for (let i = 1; i <= 9; i++) {
-    const drift = (i + wrap(t * 5, 1)) / 10;
-    const alpha = Math.round(190 * (1 - drift * 0.9)).toString(16).padStart(2, '0');
-    for (const side of [-1, 1]) {
-      px.rect('#e9fbff' + alpha, x - dir * size * (0.3 + drift * 0.95) - 3, y + side * size * (0.08 + drift * 0.26), 4 + drift * 6, 2);
-    }
-  }
-}
-
 function drawGusts(px: Pixels, weather: PondV2RenderState['weather'], w: number, h: number, color: string, t: number) {
   if (!weather) return;
   const magnitude = Math.min(1, Math.hypot(weather.vx, weather.vy) * 5);
@@ -304,7 +283,6 @@ function drawGusts(px: Pixels, weather: PondV2RenderState['weather'], w: number,
   }
 }
 
-const SPLASH_SECONDS = 0.7;
 const PUMP_FLASH_SECONDS = 0.16;
 
 /** Water thrown up around the bobber; `age` runs 0 to 1 across one burst. */
@@ -320,74 +298,6 @@ function splash(px: Pixels, x: number, y: number, age: number) {
     const size = i % 3 === 0 ? 3 : 2;
     px.rect((i % 2 ? '#ffffff' : '#9fe8ff') + alpha, dx, y - rise, size, size);
     px.rect('#9fe8ff70', dx - side * 2, y - rise + 3, 1, 3);
-  }
-}
-
-const acts = new WeakMap<CanvasRenderingContext2D, FishAct>();
-
-/** The hooked fish as it is facing now. Centred on (x, y); `mouth` is where the line meets it. */
-function hookedFish(id: V2FishId | ChampionId, { pose }: FishAct, frame: SpriteFrame, dir: -1 | 1, size: number) {
-  const champion = Object.hasOwn(bossChampions, id) ? bossChampions[id as ChampionId] : undefined;
-  const sideSize = champion ? 40 : 24;
-  const flip = dir === 1;
-  const sprite = pose === 'side' ? null : getFishPose(id, pose, frame);
-  const pixels = sprite?.matrix.length ?? sideSize;
-  // Every pose keeps the pixel size of the side view.
-  const span = size * pixels / sideSize;
-  const at = sprite?.mouth ?? { x: champion?.anchors.mouthX ?? 4, y: champion?.anchors.mouthY ?? 21 };
-  const mouthX = ((at.x + 0.5) / pixels - 0.5) * span;
-  return {
-    mouth: { x: flip ? -mouthX : mouthX, y: ((at.y + 0.5) / pixels - 0.5) * span },
-    draw(ctx: CanvasRenderingContext2D, x: number, y: number) {
-      if (!sprite) {
-        drawV2Sprite(ctx, id, x - span / 2, y - span / 2, span, span, frame, flip);
-        return;
-      }
-      const canvas = getMatrixCanvas(sprite.matrix);
-      if (!canvas) return;
-      ctx.save();
-      ctx.imageSmoothingEnabled = false;
-      ctx.translate(Math.round(x), Math.round(y));
-      if (flip) ctx.scale(-1, 1);
-      ctx.drawImage(canvas, Math.round(-span / 2), Math.round(-span / 2), Math.round(span), Math.round(span));
-      ctx.restore();
-    },
-  };
-}
-
-/** Half out of the water: whatever is below `line` shows through it, with foam where it breaks. */
-function breach(
-  ctx: CanvasRenderingContext2D, px: Pixels, draw: () => void, x: number, line: number, size: number, age: number, t: number,
-) {
-  const { width, height } = ctx.canvas;
-  for (const under of [true, false]) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, under ? line : 0, width, under ? height : line);
-    ctx.clip();
-    if (under) ctx.globalAlpha = 0.5;
-    draw();
-    ctx.restore();
-  }
-  const spread = size * (0.3 + Math.min(1, age * 2.5) * 0.24);
-  dotRing(px, '#e9fbff', x, line, spread, spread * 0.28, 22, t * 3, 2);
-  dotRing(px, '#8fe3ffa0', x, line + 1, spread * 1.4, spread * 0.4, 20, -t * 2, 1);
-}
-
-/** Dark shape beneath a fish near the surface. */
-function shadow(px: Pixels, theme: ActTheme, x: number, y: number, size: number) {
-  const ry = size * 0.24;
-  for (let dy = -ry; dy < ry; dy += 2) {
-    const half = size * 0.6 * Math.sqrt(Math.max(0, 1 - (dy / ry) ** 2));
-    px.rect(theme.deep + '90', x - half, y + dy, half * 2, 2);
-  }
-}
-
-/** Ripples crossing a fish, so it reads as under the surface rather than on a cutaway. */
-function overwash(px: Pixels, theme: ActTheme, x: number, y: number, size: number, t: number) {
-  for (let i = 0; i < 4; i++) {
-    const shift = Math.sin(t * 2 + i * 2.1 + x * 0.02) * size * 0.1;
-    px.rect(theme.foam + '58', x - size * (0.36 - i * 0.05) + shift, y + size * (i * 0.16 - 0.22), size * (0.34 + (i % 2) * 0.2), 1);
   }
 }
 
@@ -421,20 +331,6 @@ const bursts = new WeakMap<CanvasRenderingContext2D, {
   seq: number; parry: number; inkSeq: number; ink: number; shockSeq: number; shock: number; pumpSeq: number; pump: number;
 }>();
 
-const rods = new WeakMap<CanvasRenderingContext2D, { pose: RodPose; at: number }>();
-
-/** The rod swings between poses; reduced motion places it straight away. */
-function currentRodPose(ctx: CanvasRenderingContext2D, state: PondV2RenderState, t: number, snap: boolean): RodPose {
-  const target = targetRodPose({
-    reel: state.reel, baitX: state.bobber?.x ?? state.cast?.flight?.x, aimX: state.aimX,
-    biteActive: state.biteActive, load: state.cast?.load,
-  });
-  const last = rods.get(ctx);
-  const pose = last && !snap ? easeRodPose(last.pose, target, t - last.at) : target;
-  rods.set(ctx, { pose, at: t });
-  return pose;
-}
-
 function drawSky(px: Pixels, theme: ActTheme, w: number, surface: number) {
   px.rect(theme.sky, 0, 0, w, surface);
   for (let row = 0; row < surface; row += 3) {
@@ -456,6 +352,89 @@ export function drawOutlook(ctx: CanvasRenderingContext2D, theme: ActTheme, skyl
   }
 }
 
+/** The harbour at sunset. Other waters are mixed from their own theme. */
+const HARBOUR: Pick<SeaLook, 'sky' | 'sea'> & { deep: number; light: number } = {
+  sky: ['#31557f', '#41688f', '#5b7d98', '#83919a', '#b9a48d', '#e2b27d', '#f6c987'].map(rgb),
+  sea: ['#f0c58c', '#8fb09c', '#4f9a98', '#2f8390', '#246f83', '#1d6078', '#18526b', '#14465e'].map(rgb),
+  deep: rgb('#0f3a52'),
+  light: rgb('#ffe9a8'),
+};
+const looks = new WeakMap<ActTheme, SeaLook>();
+function seaLook(theme: ActTheme): SeaLook {
+  let look = looks.get(theme);
+  if (look) return look;
+  const [sky, glow, water, deep, foam, light] = [theme.sky, theme.horizonGlow, theme.water, theme.deep, theme.foam, theme.light].map(rgb);
+  look = {
+    sky: [0, 0.1, 0.24, 0.42, 0.62, 0.82, 1].map((k) => blend(sky, glow, k)),
+    sea: [
+      blend(glow, water, 0.12), blend(glow, water, 0.58), blend(water, foam, 0.2), water,
+      ...[0.18, 0.33, 0.47, 0.6].map((k) => blend(water, deep, k)),
+    ],
+    deep: blend(water, deep, 0.8), foam, light, skyline: null, sunless: theme.horizon === 'abyss',
+  };
+  if (theme === getActTheme(1)) Object.assign(look, HARBOUR);
+  looks.set(theme, look);
+  return look;
+}
+
+/** Enough of a canvas to draw rectangles into an array, for art that is then bent round the horizon. */
+function rectBuffer(w: number, h: number) {
+  const data = new Uint32Array(w * h);
+  const ctx = {
+    fillStyle: '', imageSmoothingEnabled: false,
+    fillRect(x: number, y: number, width: number, height: number) {
+      const hex = ctx.fillStyle.length === 4 ? ctx.fillStyle.replace(/[^#]/g, '$&$&') : ctx.fillStyle;
+      const color = rgb(hex), alpha = hex.length > 7 ? parseInt(hex.slice(7), 16) : 255;
+      for (let j = Math.max(0, y); j < Math.min(h, y + height); j++) {
+        for (let i = x; i < x + width; i++) {
+          const at = j * w + wrap(i, w), under = data[at], had = under >>> 24;
+          if (alpha === 255 || had === 0) data[at] = (color & 0xffffff | alpha << 24) >>> 0;
+          else data[at] = (blend(under, color, alpha / 255) & 0xffffff | Math.max(had, alpha) << 24) >>> 0;
+        }
+      }
+    },
+  };
+  return { data, px: pixelTools(ctx as unknown as CanvasRenderingContext2D) };
+}
+
+interface Stage {
+  scene: AnglerScene;
+  /** Canvas pixels to each pixel of the scene. */
+  size: number;
+  at: number;
+  skyline: Skyline | null;
+  skylineKey: string;
+  layer: HTMLCanvasElement | null;
+}
+const stages = new WeakMap<CanvasRenderingContext2D, Stage>();
+/** The scene is drawn this coarsely, however large the canvas. */
+const SCENE_ROWS = 140;
+
+function stageFor(ctx: CanvasRenderingContext2D, w: number, h: number, t: number): Stage {
+  const size = Math.max(1, Math.round(h / SCENE_ROWS)), sw = Math.ceil(w / size), sh = Math.ceil(h / size);
+  let stage = stages.get(ctx);
+  if (!stage) {
+    const layer = typeof document === 'undefined' ? null : document.createElement('canvas');
+    stages.set(ctx, stage = { scene: createAnglerScene(sw, sh), size, at: t, skyline: null, skylineKey: '', layer });
+  } else if (stage.scene.W !== sw || stage.scene.H !== sh) {
+    stage.scene.resize(sw, sh);
+    stage.skylineKey = '';
+  }
+  stage.size = size;
+  if (stage.layer && (stage.layer.width !== sw || stage.layer.height !== sh)) {
+    stage.layer.width = sw;
+    stage.layer.height = sh;
+  }
+  return stage;
+}
+function show(ctx: CanvasRenderingContext2D, { layer, scene, size }: Stage) {
+  const into = layer?.getContext('2d');
+  if (!layer || !into) return;
+  into.putImageData(new ImageData(scene.bytes, scene.W, scene.H), 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(layer, 0, 0, scene.W * size, scene.H * size);
+}
+
 export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderState, t: number): void {
   const { width: w, height: h } = ctx.canvas;
   if (w < 2 || h < 2) return;
@@ -471,125 +450,14 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   const bossPhase = state.bossPhaseIndex ?? 0;
   const bossActive = Boolean(state.championId) || state.bossArrivedAtSec != null || bossPhase >= 1;
   const live = state.reel;
-  const frame: SpriteFrame = Math.floor(t * 6) % 2 === 0 ? 0 : 1;
   const waterY = (y: number) => surface + 3 + clamp(y) * Math.max(0, h - surface - 8);
 
-  const pose = currentRodPose(ctx, state, t, reducedMotion);
-  const rod = rodCurve(pose, w, h);
-  if (!reducedMotion && (state.biteActive || live)) {
-    rod.tip.y += Math.sin(t * 31) * (state.biteActive ? 2 : pose.bend);
-  }
-
-  ctx.save();
-  const px = pixelTools(ctx);
-  // Turning to face the fish slides the distance the other way. Gameplay stays put.
-  const overscan = Math.round(w * 0.07);
-  const yaw = live && !reducedMotion ? pose.lean : 0;
-  const far = panned(px, -overscan - Math.round(yaw * overscan));
-  const farW = w + overscan * 2;
-  const { rect, line, shine } = px;
-  drawSky(px, theme, w, surface);
-  if (!reducedMotion && state.bossArrivedAtSec != null) {
-    drawArrivalLightning(px, w, surface, t - state.bossArrivedAtSec);
-  }
-  horizon(far, theme, farW, surface, t, state.bossArchetype === 'rival' && !state.duel);
-  drawWater(far, theme, farW, h, surface, t);
-  // Background drama goes here, under every fish, line and warning.
-  // The angler's lamp is the only sun, so its darkness gets the deep-sea life.
-  drawBiomeAmbience(far, theme, angler ? 'abyss' : theme.horizon, farW, h, surface, motion);
-  if (wrongWater) rippleWater(ctx, px, theme, w, h, surface, t);
-  if (angler && bossPhase >= 4) drawAbyssTeeth(px, w, h, surface);
-  if (bossActive) drawHorizonLanterns(px, theme, w, surface, bossPhase);
-  if (wrongWater && !live) drawDeepEyes(px, w, h, surface, t);
-  if (beast && !(state.duel && state.bossRuleId === 'kraken_tax')) {
-    drawBeastArena(
-      px, state.bossRuleId, badge, w, h, surface,
-      live ? clamp(live.fishX) * w : w * 0.6, live ? waterY(live.fishY) : waterY(0.5), motion,
-    );
-  }
-  if (state.bossArchetype === 'rival' && !state.duel) drawRivalSkiff(far, badge, farW, h, surface, motion);
-
-  if (state.duel) {
-    const scene: DuelScene = {
-      ctx, px, w, h, surface, t, motion, reducedMotion,
-      portraitId: state.bossPortraitId ?? '', rival: !beast, rodId: state.rodId ?? 'bamboo',
-    };
-    drawDuelScene(scene, state.duel);
-    drawBoatRail(px, w, h, 0);
-    drawDuelForeground(scene, state.duel);
-    ctx.restore();
-    return;
-  }
-
-  const champion = state.championId && bossChampions[state.championId];
-  // The fish looms larger as it is brought to the boat.
-  const closeness = clamp((live?.progress ?? 0) / 100);
-  const fishSize = Math.max(20, h * (champion ? 0.28 + closeness * 0.08 : 0.16 + closeness * 0.12));
-  const fishX = live ? clamp(live.fishX) * w : 0;
-  const fishY = live ? waterY(live.fishY) : 0;
-  const hook = state.championId ?? state.hookedFishId;
-  let act: FishAct | undefined;
-  if (live && hook) {
-    act = stepFishAct(acts.get(ctx), live, t, reducedMotion);
-    acts.set(ctx, act);
-  } else acts.delete(ctx);
-  // Straining against the line, it thrashes half as fast again.
-  const beat: SpriteFrame = Math.floor(motion * (live?.counterPulling ? 9 : 6)) % 2 === 0 ? 0 : 1;
-  const catching = live && hook && act ? hookedFish(hook, act, beat, live.fishDir, fishSize) : null;
-  const actAge = act ? t - act.since : 0;
-  const surfaced = act !== undefined && ['rise', 'belly', 'dive'].includes(act.pose);
-  const leap = reducedMotion || !act ? 0
-    : act.pose === 'rise' ? Math.sin(Math.min(1, actAge / 0.4) * Math.PI) * 0.2
-      : act.pose === 'belly' ? 0.05 : 0;
-  const bodyY = fishY - leap * fishSize;
-  const anchor = (x: number, y: number) => ({
-    x: fishX + ((live?.fishDir === 1 ? 40 - x : x) / 40 - 0.5) * fishSize,
-    y: fishY + (y / 40 - 0.5) * fishSize,
-  });
-
-  const flicker = lampIntensity(ctx, angler ? state.bossArmorRemaining : undefined, t, reducedMotion);
-  let lit: ((x: number, y: number) => string | undefined) | undefined;
-  if (angler) {
-    const lamp = live && champion
-      ? anchor(champion.anchors.attackX, champion.anchors.attackY)
-      : { x: w * 0.62, y: waterY(0.4) };
-    const radius = Math.max(36, h * 0.38);
-    drawFalseSun(px, lamp.x, lamp.y, radius, flicker);
-    lit = (x, y) => falseSunTint(Math.hypot(x - lamp.x, y - lamp.y), radius, flicker);
-    for (let i = 0; i < STREAKS; i++) {
-      const streak = waterStreak(i, farW, h, surface, t);
-      streak.x -= overscan + Math.round(yaw * overscan);
-      const tint = lit(streak.x + streak.length / 2, streak.y);
-      if (tint) rect(tint, streak.x + (wrongWater ? rippleOffset(streak.y, surface, t) : 0), streak.y, streak.length);
-    }
-  }
-
-  for (const fish of state.fish ?? []) {
-    const size = (fish.size ?? Math.max(16, h * 0.12)) * waterScale(fish.y);
-    const x = fish.x * w + 4 * Math.sin(t * 1.5 + fish.y * 17);
-    const y = Math.max(surface + size / 2, fish.y * h);
-    const decreed = state.bossDecreeFamily != null && V2_FISH_BY_ID[fish.speciesId]?.family === state.bossDecreeFamily;
-    if (decreed) {
-      dotRing(px, '#ffd65a40', x, y, size * 0.62, size * 0.42, 40, 0, 4);
-      dotRing(px, '#ffe27a', x, y, size * 0.62, size * 0.42, 22, motion * 1.4);
-      px.shine('#ffe27a', x, y - size * 0.55, 2);
-    }
-    const keen = fish.mood && fish.mood.mode !== 'swim';
-    shadow(px, theme, x, y + size * 0.16, size);
-    // Under the surface, but still clear enough to pick a species to aim at.
-    ctx.globalAlpha = decreed || keen ? 0.9 : 0.52;
-    drawV2Sprite(ctx, fish.speciesId, x - size / 2, y - size / 2, size, size, frame, fish.dir === 1);
-    ctx.globalAlpha = 1;
-    overwash(px, theme, x, y, size, motion);
-    if (fish.mood && keen && !state.biteActive) {
-      drawInterest(px, x, y, size, fish.mood.want, fish.mood.mode === 'windup' || fish.mood.mode === 'lunge');
-      if (fish.mood.seenMs > 0) drawNotice(px, x, y - size * 0.5, fish.mood.seenMs / 500);
-    }
-  }
-  if (state.feedingSpot && !live) {
-    drawFeedingSpot(px, state.feedingSpot.x * w, state.feedingSpot.y * h, waterScale(state.feedingSpot.y), motion);
-  }
-
+  const stage = stageFor(ctx, w, h, t);
+  const { scene, size: dot } = stage;
+  const shocked = Boolean(live && (
+    (live.move.activeKind === 'shock' && live.move.phase !== 'idle') || live.move.shockStunRemaining > 0
+  ));
+  const hotDrag = Boolean(live && live.lineHeat >= HOT_DRAG_MIN && live.lineHeat <= HOT_DRAG_MAX);
   let fx = bursts.get(ctx);
   if (live) {
     if (!fx) {
@@ -604,102 +472,184 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
     fx.seq = live.parrySeq;
     fx.inkSeq = live.inkSeq;
     fx.shockSeq = live.shockSeq;
-  } else {
-    bursts.delete(ctx);
+  } else bursts.delete(ctx);
+  const flashed = Boolean(live && fx && (t - fx.pump < PUMP_FLASH_SECONDS || t - fx.parry < PUMP_FLASH_SECONDS));
+  const biting = Boolean(state.biteActive);
+
+  if (!state.duel) {
+    scene.step({
+      fish: (state.fish ?? []).map((f, i): SceneFish => ({
+        id: f.id ?? String(i), x: f.x, y: f.y, dir: f.dir, size: f.size ?? 1, mode: f.mood?.mode,
+      })),
+      fight: live ? {
+        fishDir: live.fishDir ?? 1, playerPull: live.playerPull ?? 0, x: live.fishX, progress: live.progress ?? 22, pumpSeq: live.pumpSeq ?? 0,
+        turning: Boolean(live.telegraphing), lunging: live.lunge.phase === 'windup', stunned: live.lunge.phase === 'stunned',
+        struggling: live.move.shockStunRemaining > 0 || Boolean(live.snagged),
+      } : null,
+      biterId: state.biterId ?? null,
+      champion: Boolean(state.championId),
+      bait: state.bobber ?? null,
+      biteLeft: biting ? state.biteLeft ?? 1 : null,
+      cast: state.cast ?? null,
+      landed: Boolean(state.landed),
+      liveBait: Boolean(state.hookBait),
+      lineColor: flashed ? '#ffffff' : shocked ? '#38bdf8' : live?.overheated ? '#ff8569' : hotDrag ? '#fbbf24' : '#f4fbff',
+      calm: reducedMotion,
+    }, limit(t - stage.at, 0, 0.05));
+    for (const [sound, volume] of scene.sounds.splice(0)) state.onSound?.(sound, volume);
+  }
+  stage.at = t;
+
+  ctx.save();
+  const px = pixelTools(ctx);
+  const { rect, line, shine } = px;
+  const look = seaLook(theme), rival = state.bossArchetype === 'rival' && !state.duel;
+  if (look.sky !== HARBOUR.sky) {
+    // Distant land is redrawn a few times a second, which is as fast as it moves.
+    const key = [theme.horizon, theme.sky, rival, Math.floor(t * 8)].join();
+    if (key !== stage.skylineKey) {
+      const sw = Math.round(scene.W * 1.15), sh = Math.round(scene.H * HORIZON), strip = rectBuffer(sw, sh);
+      horizon(strip.px, theme, sw, sh, t, rival);
+      stage.skyline = { data: strip.data, w: sw, h: sh };
+      stage.skylineKey = key;
+    }
+    look.skyline = stage.skyline;
+  }
+  scene.drawSea(look, motion, Boolean(state.duel));
+  show(ctx, stage);
+
+  // Turning to face the fish slides the distance the other way.
+  const overscan = Math.round(w * 0.07);
+  const farW = w + overscan * 2;
+  const pan = -overscan - Math.round(state.duel ? 0 : scene.panned() * dot);
+  const far = panned(px, pan);
+  if (!reducedMotion && state.bossArrivedAtSec != null) {
+    drawArrivalLightning(px, w, surface, t - state.bossArrivedAtSec);
+  }
+  // Background drama goes here, under every fish, line and warning.
+  // The angler's lamp is the only sun, so its darkness gets the deep-sea life.
+  drawBiomeAmbience(far, theme, angler ? 'abyss' : theme.horizon, farW, h, surface, motion);
+  if (wrongWater) rippleWater(ctx, px, theme, w, h, surface, t);
+  if (angler && bossPhase >= 4) drawAbyssTeeth(px, w, h, surface);
+  if (bossActive) drawHorizonLanterns(px, theme, w, surface, bossPhase);
+  if (wrongWater && !live) drawDeepEyes(px, w, h, surface, t);
+
+  const hero = scene.fishAt();
+  const fishX = live ? hero.x * dot : 0;
+  const fishY = live ? hero.y * dot : 0;
+  const fishSize = hero.size * dot;
+  const mouth = { x: hero.mouth.x * dot, y: hero.mouth.y * dot };
+  if (beast && !(state.duel && state.bossRuleId === 'kraken_tax')) {
+    drawBeastArena(
+      px, state.bossRuleId, badge, w, h, surface, live ? fishX : w * 0.6, live ? fishY : waterY(0.5), motion,
+    );
+  }
+  if (rival) drawRivalSkiff(far, badge, farW, h, surface, motion);
+
+  if (state.duel) {
+    const duelScene: DuelScene = {
+      ctx, px, w, h, surface, t, motion, reducedMotion,
+      portraitId: state.bossPortraitId ?? '', rival: !beast, rodId: state.rodId ?? 'bamboo',
+    };
+    drawDuelScene(duelScene, state.duel);
+    drawBoatRail(px, w, h, 0);
+    drawDuelForeground(duelScene, state.duel);
+    ctx.restore();
+    return;
   }
 
-  if (live && live.mimicDecoyX !== null && state.hookedFishId && act) {
-    ctx.globalAlpha = 0.46;
-    hookedFish(state.hookedFishId, act, beat, live.fishDir, fishSize * 0.85).draw(ctx, live.mimicDecoyX * w, fishY);
-    ctx.globalAlpha = 1;
+  const spot = (x: number, y: number) => {
+    const at = scene.locate(x, y);
+    return { x: at.x * dot, y: at.y * dot, scale: at.scale * dot };
+  };
+  const flicker = lampIntensity(ctx, angler ? state.bossArmorRemaining : undefined, t, reducedMotion);
+  let lit: ((x: number, y: number) => string | undefined) | undefined;
+  if (angler) {
+    const lamp = live ? { x: mouth.x, y: mouth.y - fishSize * 0.16 } : { x: w * 0.62, y: waterY(0.4) };
+    const radius = Math.max(36, h * 0.38);
+    drawFalseSun(px, lamp.x, lamp.y, radius, flicker);
+    lit = (x, y) => falseSunTint(Math.hypot(x - lamp.x, y - lamp.y), radius, flicker);
+    for (let i = 0; i < STREAKS; i++) {
+      const streak = waterStreak(i, farW, h, surface, t);
+      streak.x += pan;
+      const tint = lit(streak.x + streak.length / 2, streak.y);
+      if (tint) rect(tint, streak.x + (wrongWater ? rippleOffset(streak.y, surface, t) : 0), streak.y, streak.length);
+    }
+  }
+  if (state.bossDecreeFamily != null) {
+    for (const fish of state.fish ?? []) {
+      if (V2_FISH_BY_ID[fish.speciesId]?.family !== state.bossDecreeFamily) continue;
+      const at = spot(fish.x, fish.y), r = at.scale * (fish.size ?? 1);
+      dotRing(px, '#ffd65a40', at.x, at.y, r, r * 0.45, 40, 0, 4);
+      dotRing(px, '#ffe27a', at.x, at.y, r, r * 0.45, 22, motion * 1.4);
+    }
+  }
+  if (state.feedingSpot && !live) {
+    const at = spot(state.feedingSpot.x, state.feedingSpot.y);
+    drawFeedingSpot(px, at.x, at.y, waterScale(state.feedingSpot.y), motion);
   }
 
-  const target = state.bobber;
-  const mouth = catching ? { x: fishX + catching.mouth.x, y: bodyY + catching.mouth.y } : { x: fishX, y: fishY };
-  // The line meets the lip exactly when it is at the fish's depth.
-  let bobberX = mouth.x;
-  let bobberY = live ? waterY(live.lineY) + mouth.y - fishY : 0;
-  if (!live && target) {
-    bobberX = clamp(target.x) * w;
-    bobberY = Math.max(surface + 3, clamp(target.y) * h);
-  }
-  if (live?.unlocks?.depthAndSnags) depthGuide(px, w, waterY(live.lineY), motion);
-  if (live || target) {
-    const { tip } = rod;
-    const sag = live ? 6 * (1 - clamp(live.lineHeat)) : 21;
-    let previous = { x: tip.x, y: tip.y };
-    const shocked = Boolean(live && (
-      (live.move.activeKind === 'shock' && live.move.phase !== 'idle') || live.move.shockStunRemaining > 0
-    ));
-    const hotDrag = Boolean(live && live.lineHeat >= HOT_DRAG_MIN && live.lineHeat <= HOT_DRAG_MAX);
-    const flashed = Boolean(live && fx && (t - fx.pump < PUMP_FLASH_SECONDS || t - fx.parry < PUMP_FLASH_SECONDS));
-    const lineColor = flashed ? '#ffffff'
-      : shocked ? '#38bdf8'
-        : live?.overheated ? '#ff8569'
-          : hotDrag ? '#fbbf24' : '#e8f6d9';
-    const glow = flashed ? '#ffffff70' : shocked ? '#38bdf860' : hotDrag ? '#f9731660' : null;
-    const anchored = (live?.skills?.anchor.activeRemaining ?? 0) > 0;
-    for (let segment = 1; segment <= 14; segment++) {
-      const u = segment / 14;
-      const x = tip.x * (1 - u) + bobberX * u;
-      const y = tip.y * (1 - u) + bobberY * u + sag * 4 * u * (1 - u);
-      if (glow) line(glow, previous.x - 1, previous.y - 1, x - 1, y - 1, hotDrag || flashed ? 4 : 3);
-      line('#131f35', previous.x, previous.y + 1, x, y + 1, 2);
-      line(lineColor, previous.x, previous.y, x, y);
-      // Shock crackles along the line.
-      if (shocked && (segment + Math.floor(motion * 18)) % 4 === 0) px.shine('#8fdcff', x, y, 2);
-      const tint = lit?.((previous.x + x) / 2, (previous.y + y) / 2);
-      if (tint) line(tint, previous.x, previous.y, x, y);
-      previous = { x, y };
-    }
-    if (live) line('#caf6f7cc', bobberX, bobberY, mouth.x, mouth.y);
-    if (anchored) {
-      const x = (tip.x + bobberX) / 2;
-      const top = (tip.y + bobberY) / 2 + sag;
-      dropAnchor(px, x, top, Math.min(h - 14, top + Math.max(18, h * 0.14)), motion);
-    }
-    if (live || state.hookBait === undefined) drawV2Sprite(ctx, 'ui_bobber', bobberX - 7, bobberY - 11, 14);
-    else if (!state.biteActive) {
-      const size = h * 0.085 * waterScale(target!.y);
-      dotRing(px, '#e9fbff80', bobberX, bobberY + 1, size * 0.5 + Math.sin(motion * 5), size * 0.2, 18, 0, 1);
-      drawBait(ctx, px, state.hookBait, { x: bobberX, y: bobberY }, Math.max(14, size), motion);
+  const rod = ROD_COLORS[state.rodId ?? 'bamboo'];
+  const perfect = biting && Boolean(state.bitePerfect);
+  scene.drawActors([blend(rgb(rod.blank), rgb('#0d1522'), 0.3), rgb(rod.blank), rgb(rod.light)], rgb(rod.wrap), live?.mimicDecoyX ?? null, perfect);
+  show(ctx, stage);
+
+  const thread = scene.lineAt();
+  const tip = { x: thread.tip.x * dot, y: thread.tip.y * dot }, end = { x: thread.end.x * dot, y: thread.end.y * dot };
+  if (lit && (live || state.bobber)) {
+    for (let i = 0; i <= 40; i++) {
+      const u = i / 40, x = tip.x + (end.x - tip.x) * u, y = tip.y + (end.y - tip.y) * u;
+      const tint = lit(x, y);
+      if (tint) rect(tint, x, y);
     }
   }
-  const hunterLength = (y: number) => h * 0.34 * waterScale(y / h);
+  // Shock crackles along the line.
+  if (shocked) {
+    for (let i = 1; i < 14; i++) {
+      if ((i + Math.floor(motion * 18)) % 4 === 0) shine('#8fdcff', tip.x + (end.x - tip.x) * i / 14, tip.y + (end.y - tip.y) * i / 14, 2);
+    }
+  }
+  if ((live?.skills?.anchor.activeRemaining ?? 0) > 0) {
+    const top = (tip.y + end.y) / 2;
+    dropAnchor(px, (tip.x + end.x) / 2, top, Math.min(h - 14, top + Math.max(18, h * 0.14)), motion);
+  }
+  if (live?.unlocks?.depthAndSnags) {
+    // Your line runs the width of the view. The gold mark is how deep the fish is.
+    const mine = waterY(live.lineY), its = waterY(live.fishY);
+    depthGuide(px, w, mine, motion);
+    rect('#101a2e', fishX - 13, its - 2, 27, 5);
+    rect('#ffcf3a', fishX - 12, its - 1, 25, 3);
+    rect('#101a2e', fishX - 3, mine - 3, 7, 7);
+    rect('#ffffff', fishX - 2, mine - 2, 5, 5);
+  }
+
+  for (const fish of state.fish ?? []) {
+    if (!fish.mood || fish.mood.mode === 'swim' || biting || live) continue;
+    const at = spot(fish.x, fish.y), size = at.scale * 1.5 * (fish.size ?? 1);
+    drawInterest(px, at.x, at.y, size, fish.mood.want, fish.mood.mode === 'windup' || fish.mood.mode === 'lunge');
+    if (fish.mood.seenMs > 0) drawNotice(px, at.x, at.y - size * 0.5, fish.mood.seenMs / 500);
+  }
   if (state.hunter && !live) {
     const { phase, timerMs, dir } = state.hunter;
-    const at = { x: state.hunter.x * w, y: state.hunter.y * h };
+    const at = spot(state.hunter.x, state.hunter.y);
     const urgency = phase === 'windup' ? 1 - timerMs / HUNTER_WINDUP_MS : phase === 'lunge' ? 1 : 0;
-    if (phase === 'windup') {
-      drawHunterLane(px, at, { x: bobberX, y: bobberY }, 6 + urgency * 8, urgency, motion);
-    }
-    drawHunter(px, at.x, at.y, dir, hunterLength(at.y), phase === 'leave' ? 0 : 0.4 + urgency * 0.6, motion);
-  }
-  if (live && catching && act) {
-    wake(px, fishX, fishY, fishSize, live.fishDir, motion);
-    if (surfaced) {
-      breach(ctx, px, () => catching.draw(ctx, fishX, bodyY), fishX, Math.round(fishY + fishSize * 0.24), fishSize, actAge, motion);
-      if (!reducedMotion && actAge < 0.5) splash(px, fishX, fishY + fishSize * 0.24, actAge / 0.5);
-    } else {
-      catching.draw(ctx, fishX, bodyY);
-      overwash(px, theme, fishX, fishY, fishSize, motion);
-    }
-    // The line runs right to the lip, over the fish.
-    px.rect('#ffffff', mouth.x - 1, mouth.y - 1, 2, 2);
+    if (phase === 'windup') drawHunterLane(px, at, end, 6 + urgency * 8, urgency, motion);
+    drawHunter(px, at.x, at.y, dir, at.scale * 2.6, phase === 'leave' ? 0 : 0.4 + urgency * 0.6, motion);
   }
   if (live?.hunter && live.hunter.phase !== 'idle') {
     const { phase, timer, side } = live.hunter;
     const edge = side < 0 ? w * 0.04 : w * 0.96;
+    const length = h * 0.36;
     if (phase === 'warning') {
       const urgency = 1 - timer / HUNTER_WARNING_TIME;
       drawHunterLane(px, { x: edge, y: fishY }, { x: fishX, y: fishY }, 8 + urgency * 10, urgency, motion);
-      drawHunter(px, edge, fishY, side < 0 ? 1 : -1, hunterLength(fishY), 1, t);
+      drawHunter(px, edge, fishY, side < 0 ? 1 : -1, length, 1, t);
     } else {
       const u = 1 - timer / HUNTER_DASH_TIME;
       const x = edge - side * u * w * 1.3;
       // It only meets the fish if the splashing gave it away.
-      const y = fishY + (live.hunter.baited ? 0 : fishSize * 0.75);
-      drawHunter(px, x, y, side < 0 ? 1 : -1, hunterLength(fishY) * 1.2, 1, t);
+      const y = fishY + (live.hunter.baited ? 0 : fishSize * 0.5);
+      drawHunter(px, x, y, side < 0 ? 1 : -1, length * 1.2, 1, t);
       if (live.hunter.baited) splash(px, fishX, fishY, reducedMotion ? 0.4 : u);
     }
   }
@@ -721,53 +671,6 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   }
   drawGusts(px, state.weather ?? (live && { vx: live.currentVx, vy: live.currentVy }) ?? undefined, w, h, theme.foam, t);
 
-  drawBoatRail(px, w, h, yaw);
-  // Each pump turns the crank; between pumps it creeps with the line.
-  const crank = live ? (live.pumpSeq ?? 0) * 1.9 + closeness * 12 : 0.6;
-  const { cast } = state;
-  if (cast?.preview) {
-    for (const [i, at] of cast.preview.entries()) {
-      const alpha = Math.round(235 * (1 - (i / cast.preview.length) * 0.6)).toString(16).padStart(2, '0');
-      const size = i < 5 ? 3 : 2;
-      rect('#101a2e' + alpha, at.x * w, at.y * h + 1, size, size);
-      rect((i % 2 ? '#f0b824' : '#ffffff') + alpha, at.x * w, at.y * h, size, size);
-    }
-  }
-  if (cast?.mark) {
-    const { x, y, onFish, onSnout } = cast.mark;
-    const near = waterScale(y);
-    const color = onSnout ? '#4ade80' : onFish ? '#ffd65a' : '#e9fbff';
-    dotRing(px, '#101a2e90', x * w, y * h + 1, 10 * near, 5 * near, 22, 0, 3);
-    dotRing(px, color, x * w, y * h, 10 * near, 5 * near, 22, motion * 2);
-  }
-  if (cast?.flight) {
-    const { x, y, z } = cast.flight;
-    const at = { x: x * w, y: (y - z) * h };
-    const near = waterScale(y);
-    const sag = h * 0.05;
-    let from = rod.tip;
-    for (let i = 1; i <= 16; i++) {
-      const u = i / 16;
-      const to = {
-        x: rod.tip.x + (at.x - rod.tip.x) * u,
-        y: rod.tip.y + (at.y - rod.tip.y) * u - sag * 4 * u * (1 - u),
-      };
-      line('#131f35', from.x, from.y + 1, to.x, to.y + 1, 2);
-      line('#e8f6d9', from.x, from.y, to.x, to.y);
-      from = to;
-    }
-    drawBait(ctx, px, state.hookBait ?? null, at, Math.max(14, h * 0.1 * near), t * 2);
-  }
-  drawFirstPersonRod(px, rod, h, state.rodId ?? 'bamboo', crank);
-  if (!live && !target && state.hookBait !== undefined) {
-    // Between casts the bait swings from the rod tip.
-    const swing = Math.sin(motion * 1.7) * 3;
-    const end = { x: rod.tip.x + swing, y: rod.tip.y + h * 0.13 };
-    line('#131f35', rod.tip.x, rod.tip.y + 1, end.x, end.y + 1, 2);
-    line('#e8f6d9', rod.tip.x, rod.tip.y, end.x, end.y);
-    drawBait(ctx, px, state.hookBait, end, h * 0.12, motion);
-  }
-
   const dread = state.dreadTier ?? 0;
   if (dread > 0) {
     // Tier 3 breathes by up to 2px.
@@ -782,12 +685,6 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   }
 
   // Keep signals above the ink, wind and dread layers.
-  if (!live && target) {
-    const age = state.castSplashAtSec == null ? -1 : (t - state.castSplashAtSec) / SPLASH_SECONDS;
-    if (age >= 0 && age < 1) splash(px, bobberX, bobberY, reducedMotion ? 0.4 : age);
-    else if (state.biteActive) splash(px, bobberX, bobberY, reducedMotion ? 0.4 : wrap(t * 1.6, 1));
-    if (state.biteActive) drawBiteRing(px, bobberX, bobberY, state.biteLeft ?? 1);
-  }
   const snag = (band: SnagBand) => {
     const x = band.x * w;
     const y = waterY(band.y);
@@ -826,17 +723,16 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
   const shockWarning = live?.move.activeKind === 'shock' && live.move.phase === 'telegraph';
   if (state.weatherWarning || live?.riptideTelegraphing || shockWarning) {
     drawWarning({
-      x: live?.fishX ?? target?.x ?? 0.5,
+      x: live ? fishX / w : state.bobber?.x ?? 0.5,
       radius: 0.11,
       progress: live?.warningProgress ?? 0.6,
     });
   }
 
   if (live && fx) {
-    const attack = anchor(champion ? champion.anchors.attackX : 5, champion ? champion.anchors.attackY : 20);
     if (live.telegraphing || live.lunge.phase === 'windup' || live.parryWindowOpen || live.move.phase === 'telegraph') {
       const base = live.parryWindowOpen ? '#aaffef' : live.telegraphKind === 'feint' ? '#f2bdff' : '#ffe38b';
-      const r = fishSize * 0.38;
+      const r = Math.max(24, fishSize * 0.45);
       for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
         const x = fishX + r * sx;
         const y = fishY + r * 0.65 * sy;
@@ -851,16 +747,16 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
       const spread = 5 + parryAge * 65;
       for (let i = 0; i < 10; i++) {
         const a = i * Math.PI / 5;
-        shine(i % 2 ? '#fff4af' : '#87fff2', attack.x + Math.cos(a) * spread, attack.y + Math.sin(a) * spread, parryAge < 0.19 ? 3 : 1);
+        shine(i % 2 ? '#fff4af' : '#87fff2', mouth.x + Math.cos(a) * spread, mouth.y + Math.sin(a) * spread, parryAge < 0.19 ? 3 : 1);
       }
     }
     const shockAge = t - fx.shock;
     if (live.move.activeKind === 'shock' || live.move.shockStunRemaining > 0 || shockAge < 0.28) {
       for (const sign of [-1, 1]) {
-        let prev = attack;
+        let prev = mouth;
         for (let i = 1; i <= 5; i++) {
-          const x = attack.x + sign * i * 5;
-          const y = attack.y + Math.sin(Math.floor(t * 28) + i * 4 + sign) * i * 1.7;
+          const x = mouth.x + sign * i * 5;
+          const y = mouth.y + Math.sin(Math.floor(t * 28) + i * 4 + sign) * i * 1.7;
           line('#366ac7', prev.x, prev.y, x, y, 3);
           line('#c2ffff', prev.x, prev.y, x, y);
           prev = { x, y };
@@ -868,6 +764,8 @@ export function renderPondV2(ctx: CanvasRenderingContext2D, state: PondV2RenderS
       }
     }
   }
-
   ctx.restore();
 }
+
+/** What the scene on this canvas is acting out, for tests. */
+export const sceneState = (ctx: CanvasRenderingContext2D) => stages.get(ctx)?.scene.state();

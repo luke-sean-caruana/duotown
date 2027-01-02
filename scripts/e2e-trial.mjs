@@ -176,6 +176,7 @@ async function trial(browser, viewport, outDir) {
       await page.keyboard.down(st.fishDir === 1 ? 'KeyA' : 'KeyD');
       await page.keyboard.press('Space');
     } else if (st.kind === 'reveal') {
+      await capture('landed', '06b-landed.png');
       await page.getByTestId('v2-catch-reveal').waitFor();
       await capture('reveal', '07-catch-reveal.png');
       sawReveal = true;

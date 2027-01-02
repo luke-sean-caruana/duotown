@@ -5,91 +5,7 @@ import type { RodId } from '../../types/game';
 type Pixels = ReturnType<typeof pixelTools>;
 interface Point { x: number; y: number }
 
-export interface RodPose {
-  /** -1 faces hard left, 1 hard right. */
-  lean: number;
-  /** 0 is straight, 1 is bent double. */
-  bend: number;
-  /** Where the grip sits across the canvas, from 0 to 1. */
-  grip: number;
-  /** 1 is drawn right back over the shoulder, -1 is whipped forward, 0 is at rest. */
-  load?: number;
-}
-
 export interface RodCurve { butt: Point; control: Point; tip: Point }
-
-export interface RodSignals {
-  reel?: {
-    fishDir: -1 | 1;
-    fishX: number;
-    lineHeat: number;
-    counterPulling?: boolean;
-    lunge?: { phase: string };
-  } | null;
-  /** Horizontal point the idle rod aims at, such as the bobber or the cast reticle. */
-  aimX?: number | null;
-  /** Where the bait is, once it is out over the water. */
-  baitX?: number | null;
-  biteActive?: boolean;
-  /** How far a cast has the rod drawn back, or -1 as it lets go. */
-  load?: number;
-}
-
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-
-/** Where the rod wants to be. A hooked fish always drags it the way it is pulling. */
-export function targetRodPose({ reel, aimX, baitX, biteActive, load = 0 }: RodSignals): RodPose {
-  if (reel) {
-    const strain = 0.45 + 0.3 * clamp(reel.lineHeat, 0, 1)
-      + (reel.counterPulling ? 0.15 : 0) + (reel.lunge?.phase === 'active' ? 0.15 : 0);
-    return {
-      lean: reel.fishDir < 0 ? -1 : 1,
-      bend: Math.min(1, strain),
-      // Brace away from the fish so the hands do not cover it.
-      grip: 0.5 + (0.5 - clamp(reel.fishX, 0, 1)) * 0.3,
-    };
-  }
-  if (baitX != null) {
-    // Held off to the side, so the rod never covers the bait or what is after it.
-    const grip = Math.min(0.84, baitX + 0.24);
-    return { lean: clamp((baitX - grip) * 2.2, -0.6, 0.6), bend: biteActive ? 0.5 : 0.08, grip, load };
-  }
-  return {
-    lean: aimX == null ? 0.3 : clamp((aimX - 0.55) * 1.3, -0.6, 0.6),
-    bend: biteActive ? 0.5 : load > 0 ? 0.06 + load * 0.3 : 0.06,
-    grip: 0.55,
-    load,
-  };
-}
-
-/** Eases toward the target at the same speed at any frame rate. */
-export function easeRodPose(from: RodPose, to: RodPose, dtSec: number): RodPose {
-  // The whip is far quicker than any other move.
-  const rate = (to.load ?? 0) < 0 ? 26 : 9;
-  const k = 1 - Math.exp(-rate * clamp(dtSec, 0, 0.25));
-  return {
-    lean: from.lean + (to.lean - from.lean) * k,
-    bend: from.bend + (to.bend - from.bend) * k,
-    grip: from.grip + (to.grip - from.grip) * k * 0.45,
-    load: (from.load ?? 0) + ((to.load ?? 0) - (from.load ?? 0)) * k,
-  };
-}
-
-export function rodCurve({ lean, bend, grip, load = 0 }: RodPose, w: number, h: number): RodCurve {
-  const butt = { x: w * grip, y: h * 1.03 };
-  // Keep the lean readable on very wide ponds without leaving narrow ones.
-  const reach = Math.min(w * 0.3, h * 0.85);
-  // Drawn back, the tip climbs out of view overhead. Whipped forward, it dips at the water.
-  const lift = load > 0 ? load * 0.36 : load * 0.12;
-  return {
-    butt,
-    control: { x: butt.x + lean * reach * (0.5 - bend * 0.28), y: h * (0.55 - bend * 0.25 - lift * 0.6) },
-    tip: {
-      x: clamp(butt.x + lean * reach * (0.8 + bend * 0.2), 4, w - 4),
-      y: h * (0.3 + bend * 0.16 - lift),
-    },
-  };
-}
 
 export function pointOnRod({ butt, control, tip }: RodCurve, u: number): Point {
   const v = 1 - u;
@@ -99,7 +15,7 @@ export function pointOnRod({ butt, control, tip }: RodCurve, u: number): Point {
   };
 }
 
-const ROD_COLORS: Record<RodId, { blank: string; light: string; wrap: string }> = {
+export const ROD_COLORS: Record<RodId, { blank: string; light: string; wrap: string }> = {
   bamboo: { blank: '#b87f38', light: '#f0c878', wrap: '#7a3f2c' },
   gacha_angler: { blank: '#8450b8', light: '#d8a8ff', wrap: '#f070b8' },
   deep_carbon: { blank: '#3c5878', light: '#94c4e8', wrap: '#40c8d0' },

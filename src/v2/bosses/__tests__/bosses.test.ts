@@ -756,7 +756,7 @@ describe('mini-boss fights run on the Audit 2 reel physics fixes', () => {
 
   it('Brake cools the line and eases drain during a Tide 9 Ledger Clerk fight', () => {
     const config = bossReelConfig('mb_ledger_clerk', 9);
-    const s = bossState(config, { lineHeat: 0.8, progress: 60 });
+    const s = bossState(config, { lineHeat: 0.8, progress: 60, drainFreezeRemaining: 0 });
     const braked = stepV2Reel(s, 0.1, { pull: -1, brakeHeld: true }, config, MID);
     const free = stepV2Reel(s, 0.1, { pull: -1 }, config, MID);
     expect(braked.lineHeat).toBeLessThan(s.lineHeat);

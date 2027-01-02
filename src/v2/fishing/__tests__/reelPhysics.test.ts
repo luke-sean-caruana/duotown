@@ -346,7 +346,7 @@ describe('progressive Tide 2..9+ layers & skills', () => {
       tide: 4,
       current: { vx: 0.15, vy: 0.12, riptideCycleSec: null },
     });
-    const base = makeState({ lineY: 0.5, progress: 40 }, config);
+    const base = makeState({ lineY: 0.5, progress: 40, drainFreezeRemaining: 0 }, config);
     const drifted = stepV2Reel(base, 0.1, stepInput({ pull: 0 }), config, MID);
     expect(drifted.lineY).toBeGreaterThan(0.5);
     expect(drifted.progress).toBeLessThan(40);
@@ -543,7 +543,7 @@ describe('multi-stage Champions, line wear, sweet streak & UI snapshot', () => {
       isChampion: true,
       championStages: ['calm', 'surging', 'thrashing'],
     });
-    const s0 = makeState({ progress: 96, lineHeat: 0.8 }, config);
+    const s0 = makeState({ progress: 98, lineHeat: 0.8 }, config);
     expect(s0.totalStages).toBe(3);
 
     const stage1Break = applyV2Pump(s0, -1, config).nextState;
@@ -554,7 +554,7 @@ describe('multi-stage Champions, line wear, sweet streak & UI snapshot', () => {
     expect(stage1Break.lineHeat).toBeCloseTo(0.8 + PUMP_HEAT - 0.3);
 
     const stage2Break = applyV2Pump(
-      { ...stage1Break, progress: 96, elapsed: stage1Break.elapsed + 0.5 },
+      { ...stage1Break, progress: 98, elapsed: stage1Break.elapsed + 0.5 },
       -1,
       config,
     ).nextState;
@@ -563,7 +563,7 @@ describe('multi-stage Champions, line wear, sweet streak & UI snapshot', () => {
     expect(stage2Break.stageBreakSeq).toBe(2);
 
     const caught = applyV2Pump(
-      { ...stage2Break, progress: 96, elapsed: stage2Break.elapsed + 0.5 },
+      { ...stage2Break, progress: 98, elapsed: stage2Break.elapsed + 0.5 },
       -1,
       config,
     ).nextState;
@@ -610,7 +610,7 @@ describe('multi-stage Champions, line wear, sweet streak & UI snapshot', () => {
 describe('Audit 2 fixes: heat & brake, parry, hold-to-pump, sonar, steam, ink, pacing', () => {
   it('Brake cools the line and slows passive drain; pumps add only PUMP_HEAT (brake adds none)', () => {
     const config = makeConfig({ tide: 3 });
-    const s = makeState({ lineHeat: 0.7, progress: 50 }, config);
+    const s = makeState({ lineHeat: 0.7, progress: 50, drainFreezeRemaining: 0 }, config);
 
     const braked = stepV2Reel(s, 0.1, stepInput({ pull: -1, brakeHeld: true }), config, MID);
     const free = stepV2Reel(s, 0.1, stepInput({ pull: -1 }), config, MID);
@@ -630,6 +630,16 @@ describe('Audit 2 fixes: heat & brake, parry, hold-to-pump, sonar, steam, ink, p
     expect(PUMP_HEAT).toBeCloseTo(0.045);
     expect(pumped.nextState.lineHeat).toBeCloseTo(0.2 + PUMP_HEAT, 5);
     expect(brakePumped.nextState.lineHeat).toBeCloseTo(0.2 + PUMP_HEAT, 5);
+  });
+
+  it('loses nothing while the hooked fish first breaks the surface', () => {
+    const config = makeConfig({ tide: 1 });
+    let s = makeState({}, config);
+    const from = s.progress;
+    for (let i = 0; i < 9; i++) s = stepV2Reel(s, 0.1, stepInput({ pull: 0 }), config, MID);
+    expect(s.progress).toBe(from);
+    for (let i = 0; i < 5; i++) s = stepV2Reel(s, 0.1, stepInput({ pull: 0 }), config, MID);
+    expect(s.progress).toBeLessThan(from);
   });
 
   it('Hot Drag (0.60..0.90) grants +15% pump gain and +20% fatigue gain', () => {

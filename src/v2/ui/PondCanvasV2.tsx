@@ -3,15 +3,19 @@ import {
 } from 'react';
 import type { PondFishEntity, RodId } from '../../types/game';
 import type { ChampionId } from '../art/fishMatrices';
-import { renderPondV2, type PondCast, type PondV2Fish, type PondV2RenderState } from '../art/pondV2Renderer';
+import { renderPondV2, type PondV2Fish, type PondV2RenderState } from '../art/pondV2Renderer';
+import { CAST_TIMES, swing, windUp, type SceneCast, type SceneSound } from '../art/scene/anglerScene';
 import { V2_BOSS_BY_ID } from '../bosses/bosses';
 import {
-  FAR_Y, HORIZON, landingY, launchCast, NEAR_Y, powerFor, previewCast, pullPower, readLanding, stepCast, TAP_MS,
+  FAR_Y, HORIZON, landingY, launchCast, NEAR_Y, powerFor, pullPower, readLanding, stepCast, TAP_MS,
+  waterUnder,
   type CastFlight,
 } from '../fishing/casting';
+import { PERFECT_HOOK_MS } from '../fishing/tempt';
 import type { ActId, DreadTier, V2FishId, V2LocationId } from '../types/ids';
 import type { BossFightState, FishingStage, TemptFish } from '../types/state';
 import type { V2ReelLiveState } from '../types/ui';
+import { getFish } from '../content/registry';
 import { getBossArchetype } from './nauticalCopy';
 
 /** Lets keys and buttons cast through the same throw as the pointer. */
@@ -26,10 +30,12 @@ export interface CastControl {
 type Throw =
   /** `tapAt` is where the pointer went down, or null when a key is held. */
   | { phase: 'pull'; x: number; startedMs: number; tapAt: { x: number; y: number } | null }
-  | { phase: 'whip'; x: number; power: number; leftMs: number; quick: boolean }
-  | { phase: 'fly'; flight: CastFlight; quick: boolean };
+  /** `clock` is how far through the throw the rod is, in seconds. */
+  | { phase: 'whip'; x: number; power: number; clock: number; quick: boolean }
+  | { phase: 'fly'; flight: CastFlight; power: number; clock: number; quick: boolean };
 
-const WHIP_MS = 130;
+/** The pointer leans the rod to its own side of the view, with nothing in between. */
+const LEAN_DEADZONE = 0.06;
 
 export interface PondCanvasV2Props {
   act: ActId;
@@ -46,7 +52,7 @@ export interface PondCanvasV2Props {
   /** A click starts the round at once, with no throw. */
   clickToStart: boolean;
   castControl: RefObject<CastControl | null>;
-  /** The rod whips forward. */
+  /** The rod whistles forward. */
   onThrow?: () => void;
   /** The cast key was tapped rather than held. */
   onQuickCast?: () => void;
@@ -64,6 +70,9 @@ export interface PondCanvasV2Props {
   onPointerDepthY?: (y: number | null) => void;
   onReelPumpDown?: () => void;
   onReelPumpUp?: () => void;
+  /** Which side of the view the pointer is on while there is a fish to fight. */
+  onLean?: (dir: -1 | 0 | 1) => void;
+  onSceneSound?: (sound: SceneSound, volume: number) => void;
   /** Pointer position in the scene during a boss duel, or null when it leaves. */
   onDuelAim?: (at: { x: number; y: number } | null) => void;
   onDuelPress?: () => void;
@@ -100,6 +109,8 @@ export function PondCanvasV2({
   onPointerDepthY,
   onReelPumpDown,
   onReelPumpUp,
+  onLean,
+  onSceneSound,
   onDuelAim,
   onDuelPress,
   children,
@@ -107,10 +118,7 @@ export function PondCanvasV2({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverRef = useRef<{ x: number; y: number } | null>(null);
-  const castSplashRef = useRef<{ prevStage: FishingStage['kind']; atSec: number | null }>({
-    prevStage: fishingStage.kind,
-    atSec: null,
-  });
+  const tagRef = useRef<HTMLDivElement | null>(null);
   const bossArrivalRef = useRef<{ key: string | null; arrivedAtSec: number | null }>({
     key: null,
     arrivedAtSec: null,
@@ -134,14 +142,14 @@ export function PondCanvasV2({
     throwRef.current = null;
     const heldMs = performance.now() - cast.startedMs;
     if (heldMs >= TAP_MS) {
-      throwRef.current = { phase: 'whip', x: cast.x, power: pullPower(heldMs), leftMs: WHIP_MS, quick: false };
-      propsRef.current.onThrow?.();
-    } else if (cast.tapAt) castControl.current?.throwAt(cast.tapAt.x, cast.tapAt.y);
+      const power = pullPower(heldMs);
+      throwRef.current = { phase: 'whip', x: cast.x, power, clock: windUp(power), quick: false };
+    } else if (cast.tapAt) castControl.current?.throwAt(cast.tapAt.x, waterUnder(cast.tapAt.y));
     else propsRef.current.onQuickCast?.();
   };
 
   /** Advances the throw and reports the landing. Runs inside the draw loop. */
-  const stepThrow = (dtMs: number): PondCast | null => {
+  const stepThrow = (dtMs: number): SceneCast | null => {
     const cast = throwRef.current;
     const cur = propsRef.current;
     if (!cast) return null;
@@ -153,21 +161,20 @@ export function PondCanvasV2({
       cast.x = clamp(cast.x + ((castControl.current?.steer ?? 0) * dtMs) / 2200, 0.06, 0.94);
       const heldMs = performance.now() - cast.startedMs;
       const power = pullPower(heldMs);
-      if (heldMs < TAP_MS) return { load: power };
+      const pulling = { phase: 'pull', clock: windUp(power), power } as const;
+      if (heldMs < TAP_MS) return pulling;
       const y = landingY(power);
       const landing = readLanding(cast.x, y, cur.pondFish);
-      return {
-        load: power,
-        preview: previewCast(cast.x, power),
-        mark: { x: cast.x, y, onFish: landing.spotBonus, onSnout: landing.headSweetSpot },
-      };
+      return { ...pulling, mark: { x: cast.x, y, onFish: landing.spotBonus, onSnout: landing.headSweetSpot } };
     }
+    const before = cast.clock;
+    cast.clock = swing(cast.clock, dtMs / 1000);
+    if (before < CAST_TIMES.whoosh && cast.clock >= CAST_TIMES.whoosh) cur.onThrow?.();
     if (cast.phase === 'whip') {
-      cast.leftMs -= dtMs;
-      if (cast.leftMs <= 0) {
-        throwRef.current = { phase: 'fly', flight: launchCast(cast.x, cast.power), quick: cast.quick };
+      if (cast.clock >= CAST_TIMES.release) {
+        throwRef.current = { ...cast, phase: 'fly', flight: launchCast(cast.x, cast.power) };
       }
-      return { load: -1 };
+      return { phase: 'whip', clock: cast.clock, power: cast.power };
     }
     cast.flight = stepCast(cast.flight, dtMs / 1000, thumbRef.current);
     const { x, y, z, landed } = cast.flight;
@@ -179,7 +186,10 @@ export function PondCanvasV2({
       cur.onClickCast(x, y, landing.spotBonus, landing.headSweetSpot && !cast.quick, landing.targetedSpeciesId);
       return null;
     }
-    return { load: -0.5, flight: { x, y, z }, mark: { x, y, onFish: landing.spotBonus, onSnout: landing.headSweetSpot } };
+    return {
+      phase: 'fly', clock: cast.clock, power: cast.power, flight: { x, y, z },
+      mark: { x, y, onFish: landing.spotBonus, onSnout: landing.headSweetSpot },
+    };
   };
   const stepThrowRef = useRef(stepThrow);
   stepThrowRef.current = stepThrow;
@@ -199,9 +209,8 @@ export function PondCanvasV2({
     throwAt: (x, y) => {
       if (throwRef.current || !canCast || fishingStage.kind !== 'idle') return;
       throwRef.current = {
-        phase: 'whip', x, power: powerFor(clamp(y, FAR_Y, NEAR_Y)), leftMs: WHIP_MS, quick: true,
+        phase: 'whip', x, power: powerFor(clamp(y, FAR_Y, NEAR_Y)), clock: 0, quick: true,
       };
-      onThrow?.();
     },
   };
 
@@ -236,6 +245,7 @@ export function PondCanvasV2({
     onClickCast,
     onThrow,
     onQuickCast,
+    onSceneSound,
   });
   propsRef.current = {
     act,
@@ -252,8 +262,10 @@ export function PondCanvasV2({
     onClickCast,
     onThrow,
     onQuickCast,
+    onSceneSound,
   };
 
+  const dueling = fishingStage.kind === 'duel';
   // Sync pixel backing resolution to container size
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -263,8 +275,8 @@ export function PondCanvasV2({
     const resize = () => {
       const rect = wrap.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
-      // Art pixels grow with the window, as they do on the title screen.
-      const dot = Math.max(2, Math.round(window.innerHeight / 400));
+      // Art pixels grow with the window, as they do on the title screen. The open water is chunkier still.
+      const dot = dueling ? Math.max(2, Math.round(window.innerHeight / 400)) : Math.max(1, Math.round(rect.height / 270));
       const targetW = Math.max(320, Math.round(rect.width / dot));
       const targetH = Math.round(targetW * (rect.height / rect.width));
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -281,7 +293,7 @@ export function PondCanvasV2({
     }
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
-  }, []);
+  }, [dueling]);
 
   // Main animation loop: step any throw in progress, then draw
   useEffect(() => {
@@ -301,11 +313,12 @@ export function PondCanvasV2({
         const swimmers = tempt?.fish ??
           (stage.kind === 'reeling' ? cur.pondFish.filter((f) => f.id !== stage.tx.pondFishId) : cur.pondFish);
         const fishList: PondV2Fish[] = swimmers.map((f) => ({
+          id: f.id,
           speciesId: f.speciesId,
           x: f.x,
           y: f.y,
           dir: f.dir,
-          size: Math.max(16, canvas.height * 0.11 * f.size),
+          size: f.size,
           mood: tempt ? (f as TemptFish) : undefined,
         }));
 
@@ -347,18 +360,13 @@ export function PondCanvasV2({
         );
         const reducedMotion = reducedMotionRef.current;
 
-        // Track cast splash timestamp on idle -> casting/waiting transitions
-        if (stage.kind !== castSplashRef.current.prevStage) {
-          if (
-            stage.kind === 'waiting' &&
-            castSplashRef.current.prevStage === 'idle'
-          ) {
-            castSplashRef.current.atSec = t;
-          } else if (stage.kind === 'idle') {
-            castSplashRef.current.atSec = null;
-          }
-          castSplashRef.current.prevStage = stage.kind;
-        }
+        // Name whatever the cast would land beside, since every fish has the same build.
+        const pulling = throwRef.current?.phase === 'pull' ? throwRef.current : null;
+        const aim = cast?.mark ?? (stage.kind === 'idle' && cur.canCast && !pulling && hoverRef.current
+          ? { x: hoverRef.current.x, y: waterUnder(hoverRef.current.y) } : null);
+        const target = aim && readLanding(aim.x, aim.y, cur.pondFish).targetedSpeciesId;
+        const label = target ? getFish(target).name : '';
+        if (tagRef.current && tagRef.current.textContent !== label) tagRef.current.textContent = label;
 
         const bossArchetype = cur.bossFight ? getBossArchetype(cur.bossFight.bossId) : undefined;
         const bossBadgeColor = cur.bossFight
@@ -374,12 +382,15 @@ export function PondCanvasV2({
           bobber,
           reel,
           hookedFishId,
+          biterId: stage.kind === 'bite' || stage.kind === 'reeling' ? stage.tx.pondFishId ?? null : null,
+          landed: stage.kind === 'reveal',
           championId,
           hookBait: cur.hookBait,
           cast,
           feedingSpot: cur.feedingSpot,
           hunter: stage.kind === 'waiting' ? stage.tempt.hunter : null,
           biteLeft: stage.kind === 'bite' ? stage.biteTimerMs / stage.biteWindowMs : undefined,
+          bitePerfect: stage.kind === 'bite' && stage.biteTimerMs >= stage.biteWindowMs - PERFECT_HOOK_MS,
           weather: reel ? { vx: reel.currentVx, vy: reel.currentVy } : undefined,
           weatherWarning,
           bossArrivedAtSec: bossArrivalRef.current.arrivedAtSec,
@@ -392,11 +403,9 @@ export function PondCanvasV2({
           duel: stage.kind === 'duel' ? stage.duel : null,
           bossPortraitId: cur.bossFight ? V2_BOSS_BY_ID[cur.bossFight.bossId].portraitId : undefined,
           bossDecreeFamily: cur.bossFight?.currentDecreeFamily ?? null,
-          aimX: throwRef.current?.phase === 'pull' ? throwRef.current.x
-            : stage.kind === 'idle' && cur.canCast ? hoverRef.current?.x : null,
-          castSplashAtSec: castSplashRef.current.atSec,
           biteActive: stage.kind === 'bite',
           reducedMotion,
+          onSound: cur.onSceneSound,
         };
 
         renderPondV2(ctx, renderState, t);
@@ -415,6 +424,8 @@ export function PondCanvasV2({
     const y = clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0.04, 0.94);
     return { x, y };
   };
+
+  const leanTo = (x: number) => onLean?.(Math.abs(x - 0.5) < LEAN_DEADZONE ? 0 : x < 0.5 ? -1 : 1);
 
   /** Unlike a cast, a duel uses the whole scene. */
   const aimDuel = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -448,6 +459,7 @@ export function PondCanvasV2({
       onBaitAim?.(at);
     }
 
+    if (fishingStage.kind === 'reeling') leanTo(pos.x);
     if (
       fishingStage.kind === 'reeling' &&
       reelLive?.unlocks.depthAndSnags &&
@@ -488,6 +500,8 @@ export function PondCanvasV2({
       } catch {
         // Ignore capture errors on synthetic events
       }
+      // A mouse leans by where it is. A finger only leans by dragging.
+      if (e.pointerType !== 'touch') leanTo(toNormalized(e).x);
       onReelPumpDown?.();
       return;
     }
@@ -505,6 +519,7 @@ export function PondCanvasV2({
     // LMB click on pond during bite sets the hook immediately
     if (fishingStage.kind === 'bite') {
       e.preventDefault();
+      if (e.pointerType !== 'touch') leanTo(toNormalized(e).x);
       onClickHookBite?.();
       return;
     }
@@ -518,7 +533,7 @@ export function PondCanvasV2({
     }
     const pos = toNormalized(e);
     if (clickToStart) {
-      onClickCast(pos.x, clamp(pos.y, FAR_Y, NEAR_Y), false, false, readLanding(pos.x, pos.y, pondFish).targetedSpeciesId);
+      onClickCast(pos.x, waterUnder(pos.y), false, false, readLanding(pos.x, waterUnder(pos.y), pondFish).targetedSpeciesId);
       return;
     }
     try {
@@ -573,6 +588,7 @@ export function PondCanvasV2({
         onPointerCancel={handlePointerCancel}
         onLostPointerCapture={handlePointerCancel}
       />
+      <div ref={tagRef} className="v2-fish-tag" data-testid="v2-fish-tag" />
       {children}
     </div>
   );

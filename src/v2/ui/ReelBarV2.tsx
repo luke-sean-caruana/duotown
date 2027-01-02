@@ -240,7 +240,7 @@ export function ReelBarV2({
 
   const laneDangerActive = live.inSnagZone || isOverheated;
   const uxGuideParts = [
-    `Counter-pull with [${pullLeftKey} / ${pullRightKey}] or Pull button`,
+    `Counter-pull with the mouse or [${pullLeftKey} / ${pullRightKey}]`,
     `Click pond or [${pumpKey}] to Pump`,
   ];
   if (unlocks.depthAndSnags) uxGuideParts.push('Move mouse vertically or [W / S] = Depth');

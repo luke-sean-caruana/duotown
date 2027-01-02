@@ -66,6 +66,10 @@ export interface FishingStageProps {
 
 const CAST_TIERS: readonly CastTier[] = [1, 2, 3];
 const MAX_INK_DURATION_SEC = 3.0;
+/** The catch hangs in front of you for this long before it is scored. */
+const SHOW_CATCH_MS = 1500;
+/** Presses this soon after landing one are left over from reeling. */
+const REEL_PRESS_MS = 450;
 
 function formatPearls(count: number): string {
   return `${count} ${count === 1 ? 'Pearl' : 'Pearls'}`;
@@ -94,6 +98,11 @@ export function FishingStage({
 }: FishingStageProps) {
   const [castTier, setCastTier] = useState<CastTier>(1);
   const [visibleSteps, setVisibleSteps] = useState(0);
+  /** The catch has been shown off and its card is up. */
+  const [scored, setScored] = useState(false);
+  const scoredRef = useRef(scored);
+  scoredRef.current = scored;
+  const landedAtRef = useRef(0);
 
   // Live input refs for 60fps reeling loop without re-binding RAF or key listeners.
   // Key holds use Sets so pressing both A+ArrowLeft or ShiftLeft+ShiftRight never cancels on one keyup.
@@ -105,6 +114,8 @@ export function FishingStage({
   const heldPumpKeysRef = useRef<Set<string>>(new Set());
 
   const pointerPullRef = useRef<-1 | 0 | 1>(0);
+  /** The side of the scene the mouse is on. Pull keys clear it until it moves again. */
+  const leanRef = useRef<-1 | 0 | 1>(0);
   const pointerDepthYRef = useRef<number | null>(null);
   const pointerBrakeRef = useRef(false);
   const pointerPumpHeldRef = useRef(false);
@@ -187,6 +198,7 @@ export function FishingStage({
     heldPumpKeysRef.current.clear();
     keyPumpHeldRef.current = false;
     pointerPullRef.current = 0;
+    leanRef.current = 0;
     pointerDepthYRef.current = null;
     pointerBrakeRef.current = false;
     pointerPumpHeldRef.current = false;
@@ -247,7 +259,16 @@ export function FishingStage({
   const totalRevealSteps = stage.kind === 'reveal' ? stage.breakdown.steps.length : 0;
 
   useEffect(() => {
-    if (!revealUid) {
+    setScored(false);
+    if (!revealUid) return;
+    landedAtRef.current = performance.now();
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(() => setScored(true), calm ? 0 : SHOW_CATCH_MS);
+    return () => window.clearTimeout(timer);
+  }, [revealUid]);
+
+  useEffect(() => {
+    if (!revealUid || !scored) {
       setVisibleSteps(0);
       return;
     }
@@ -263,7 +284,7 @@ export function FishingStage({
       });
     }, 150);
     return () => window.clearInterval(timer);
-  }, [revealUid, totalRevealSteps]);
+  }, [revealUid, scored, totalRevealSteps]);
 
   // Reset held reel keys when leaving reeling stage or when a modal opens
   useEffect(() => {
@@ -456,7 +477,9 @@ export function FishingStage({
       if (curStage.kind === 'reveal') {
         if (!e.repeat && (matchesHotkey(e.code, hk.castHook) || e.code === 'Enter')) {
           e.preventDefault();
-          if (visibleStepsRef.current < curStage.breakdown.steps.length) {
+          if (!scoredRef.current) {
+            if (performance.now() - landedAtRef.current > REEL_PRESS_MS) setScored(true);
+          } else if (visibleStepsRef.current < curStage.breakdown.steps.length) {
             setVisibleSteps(curStage.breakdown.steps.length);
           } else {
             cbs.onCollectCatch();
@@ -497,6 +520,7 @@ export function FishingStage({
 
       if (curStage.kind === 'reeling') {
         // Check rebound hotkeys FIRST so custom bindings always win over hardcoded W/S/Shift/F/Q/E/R defaults
+        if (matchesHotkey(e.code, hk.pullLeft) || matchesHotkey(e.code, hk.pullRight)) leanRef.current = 0;
         if (matchesHotkey(e.code, hk.pullLeft)) {
           e.preventDefault();
           heldPullLeftKeysRef.current.add(e.code);
@@ -607,7 +631,7 @@ export function FishingStage({
           const rightHeld = heldPullRightKeysRef.current.size > 0;
           const keyPull: -1 | 0 | 1 =
             leftHeld && !rightHeld ? -1 : rightHeld && !leftHeld ? 1 : 0;
-          const pull: -1 | 0 | 1 = pointerPullRef.current !== 0 ? pointerPullRef.current : keyPull;
+          const pull: -1 | 0 | 1 = pointerPullRef.current || keyPull || leanRef.current;
 
           const upHeld = heldDepthUpKeysRef.current.size > 0;
           const downHeld = heldDepthDownKeysRef.current.size > 0;
@@ -674,7 +698,7 @@ export function FishingStage({
     const rightHeld = heldPullRightKeysRef.current.size > 0;
     const keyPull: -1 | 0 | 1 =
       leftHeld && !rightHeld ? -1 : rightHeld && !leftHeld ? 1 : 0;
-    const pull = pointerPullRef.current !== 0 ? pointerPullRef.current : keyPull;
+    const pull = pointerPullRef.current || keyPull || leanRef.current;
     const brakeHeld = heldBrakeKeysRef.current.size > 0 || pointerBrakeRef.current;
     return toV2ReelLiveState(stage.reel, pull, stage.config, brakeHeld);
   }, [stage]);
@@ -970,6 +994,10 @@ export function FishingStage({
             holdPumpAccumRef.current = 0;
           }
         }}
+        onLean={(dir) => {
+          leanRef.current = dir;
+        }}
+        onSceneSound={(sound, volume) => soundEngine.play(sound, volume)}
         onDuelAim={(at) => {
           duelAimRef.current = at;
         }}
@@ -1140,7 +1168,7 @@ export function FishingStage({
       )}
 
       {/* Catch Reveal Cascade Overlay */}
-      {stage.kind === 'reveal' && (
+      {stage.kind === 'reveal' && scored && (
         <div
           className="v2-reveal-overlay"
           data-testid="v2-catch-reveal"

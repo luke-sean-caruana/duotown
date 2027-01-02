@@ -34,6 +34,29 @@ export const landingY = (power: number) => NEAR_Y + (FAR_Y - NEAR_Y) * clamp(pow
 /** The pull that carries exactly to `y`. */
 export const powerFor = (y: number) => clamp((NEAR_Y - y) / (NEAR_Y - FAR_Y), 0, 1);
 
+// The same water as the angler sees it, in metres from the boat.
+export const EYE_HEIGHT = 1.5;
+/** Focal length, in scene heights. */
+export const FOCAL = 290 / 270;
+/** How far the angler looks down, which is what puts the horizon at HORIZON. */
+export const TILT = Math.atan((0.5 - HORIZON) / FOCAL);
+const CLOSEST = 3.9;
+const FARTHEST = 13;
+const REACH_CURVE = 1.15;
+
+/** Distance from the boat of a spot on the water. */
+export const metresOut = (y: number) => CLOSEST + (FARTHEST - CLOSEST) * powerFor(y) ** REACH_CURVE;
+/** How far in front of the eye that is, which sets its size on screen. */
+export const depthOf = (metres: number) => metres * Math.cos(TILT) + EYE_HEIGHT * Math.sin(TILT);
+
+/** The spot on the water under a point on the screen. */
+export function waterUnder(screenY: number): number {
+  const down = (screenY - 0.5) / FOCAL;
+  const drop = Math.sin(TILT) + down * Math.cos(TILT);
+  const metres = drop > 0.02 ? EYE_HEIGHT * (Math.cos(TILT) - down * Math.sin(TILT)) / drop : FARTHEST;
+  return landingY(((clamp(metres, CLOSEST, FARTHEST) - CLOSEST) / (FARTHEST - CLOSEST)) ** (1 / REACH_CURVE));
+}
+
 export interface CastFlight {
   x: number;
   /** The spot on the water directly under the bait. */
@@ -75,16 +98,6 @@ export function stepCast(flight: CastFlight, dtSec: number, thumb: boolean): Cas
   next.y = clamp(next.y, FAR_Y, ROD_Y);
   if (next.landed) next.y = Math.min(next.y, NEAR_Y);
   return next;
-}
-
-/** The path of the throw, from the boat to the water. */
-export function previewCast(x: number, power: number, points = 14): { x: number; y: number }[] {
-  let flight = launchCast(x, power);
-  const airtime = 0.6 + 0.5 * clamp(power, 0, 1);
-  return Array.from({ length: points }, () => {
-    flight = stepCast(flight, airtime / points, false);
-    return { x: flight.x, y: flight.y - flight.z };
-  });
 }
 
 export interface Landing<Id> {

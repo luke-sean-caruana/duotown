@@ -1,33 +1,11 @@
-// Bait, hungry fish, hunters and gulls, drawn on the pond's water plane. All positions are canvas pixels.
+// Hungry fish, hunters and gulls, drawn on the pond's water plane. All positions are canvas pixels.
 import type { pixelTools } from '../../art/palette';
-import type { V2FishId } from '../types/ids';
 import { dotRing } from './atmosphere';
-import { drawV2Sprite, type SpriteFrame } from './spriteCache';
 
 type Pixels = ReturnType<typeof pixelTools>;
 interface Point { x: number; y: number }
 
 const hex = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
-
-/** What is on the hook, hanging from `at`. A bare hook carries a worm. */
-export function drawBait(
-  ctx: CanvasRenderingContext2D, px: Pixels, species: V2FishId | null, at: Point, size: number, t: number, flip = false,
-) {
-  if (species) {
-    const frame: SpriteFrame = Math.floor(t * 9) % 2 === 0 ? 0 : 1;
-    drawV2Sprite(ctx, species, at.x - size / 2, at.y - size * 0.3, size, size, frame, flip);
-    return;
-  }
-  const u = Math.max(1, size / 16);
-  px.rect('#dfe9f2', at.x, at.y, u, 7 * u);
-  px.rect('#dfe9f2', at.x - 3 * u, at.y + 6 * u, 4 * u, u);
-  px.rect('#dfe9f2', at.x - 3 * u, at.y + 4 * u, u, 3 * u);
-  for (let i = 0; i < 6; i++) {
-    const sway = Math.sin(t * 9 + i * 0.9) * 1.6 * u;
-    px.rect('#3a1420', at.x - u * 1.5 + sway, at.y + (2 + i * 1.6) * u, 3 * u, 2 * u);
-    px.rect(i % 2 ? '#f08a8a' : '#d8606c', at.x - u + sway, at.y + (2 + i * 1.6) * u, 2 * u, 1.6 * u);
-  }
-}
 
 /** A ring that fills clockwise as a fish is won over. */
 export function drawInterest(px: Pixels, x: number, y: number, size: number, want: number, ready: boolean) {
@@ -45,15 +23,6 @@ export function drawNotice(px: Pixels, x: number, y: number, age: number) {
   px.rect('#101a2e', x - 2, top - 1, 5, 12);
   px.rect('#ffd23f', x - 1, top, 3, 6);
   px.rect('#ffd23f', x - 1, top + 8, 3, 2);
-}
-
-/** Closes on the bait as the time to strike runs out. `left` runs 1 to 0. */
-export function drawBiteRing(px: Pixels, x: number, y: number, left: number) {
-  dotRing(px, '#ffd23f55', x, y, 13, 9, 36, 0, 4);
-  dotRing(px, '#ffd23f', x, y, 13, 9, 30);
-  const r = 13 + left * 34;
-  dotRing(px, '#101a2e', x, y + 1, r, r * 0.7, 44, 0, 3);
-  dotRing(px, '#ffffff', x, y, r, r * 0.7, 44, 0, 2);
 }
 
 /** A fin, a long shadow and red eyes. */

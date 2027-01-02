@@ -3,7 +3,7 @@ import type { PondFishEntity } from '../../../types/game';
 import { makeLocalRng } from '../../core/rng';
 import type { V2FishFamily } from '../../types/ids';
 import type { TemptState } from '../../types/state';
-import { landingY, launchCast, powerFor, previewCast, pullPower, readLanding, stepCast } from '../casting';
+import { FAR_Y, landingY, launchCast, NEAR_Y, powerFor, pullPower, readLanding, stepCast, waterUnder } from '../casting';
 import {
   baitAppeal, BITE_HABITS, createTempt, pondAfterTempt, stepTempt, temptFatigueBonus, yankBait,
   type TemptInput, type TemptOptions, type TemptOutcome,
@@ -35,8 +35,11 @@ describe('casting', () => {
     expect(late).toBeGreaterThan(free);
     expect(early).toBeGreaterThan(late);
   });
-  it('previews a throw that ends where it lands', () => {
-    for (const power of [0, 0.5, 1]) expect(previewCast(0.5, power).at(-1)!.y).toBeCloseTo(landingY(power), 1);
+  it('reads farther water higher up the screen, and never beyond a cast', () => {
+    const spots = [0, 0.3, 0.4, 0.5, 0.6, 1].map(waterUnder);
+    expect(spots).toEqual([...spots].sort((a, b) => a - b));
+    expect(spots[0]).toBeCloseTo(FAR_Y);
+    expect(spots.at(-1)).toBeCloseTo(NEAR_Y);
   });
   it('pulls back while held, then eases off so an overshoot can be corrected', () => {
     expect([0, 550, 1100, 1650, 2200].map(pullPower)).toEqual([0, 0.5, 1, 0.5, 0]);

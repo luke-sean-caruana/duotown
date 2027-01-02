@@ -3,6 +3,7 @@ import type { ActId, DreadTier } from '../types/ids';
 export type SoundBus = 'music' | 'ambience' | 'sfx';
 export type SoundCue = 'cast' | 'bite' | 'catch' | 'parry' | 'shock' | 'ink' | 'snag' | 'snap' | 'tension' | 'win' | 'lose' | 'creak' | 'stinger'
   | 'plop' | 'notice' | 'nibble' | 'yank' | 'hunter' | 'chomp'
+  | 'whoosh' | 'splash' | 'slap' | 'drag'
   | 'bell0' | 'bell1' | 'bell2' | 'bell3';
 type MusicBar = readonly [root: number, third: 3 | 4, melody: readonly (number | null)[]];
 
@@ -370,6 +371,15 @@ export class V2SoundEngine {
       case 'plop':
         this.noise(900, now, 0.16, amp * 0.24, 1.2);
         tone('sine', 300, 0.16, 0.16, 90); break;
+      case 'whoosh':
+        this.noise(1900, now, 0.3, amp * 0.3, 0.8); break;
+      case 'splash':
+        this.noise(900, now, 0.2 + amp * 0.25, amp * 0.34, 0.8);
+        if (amp > 0.5) tone('sine', 110, 0.28, 0.24, 38); break;
+      case 'slap':
+        this.noise(1500, now, 0.09, amp * 0.16); break;
+      case 'drag':
+        tone('square', 1950 + Math.random() * 250, 0.022, 0.02, 1700); break;
       case 'notice':
         tone('triangle', 520, 0.08, 0.1, 700); break;
       case 'nibble':

@@ -1575,6 +1575,23 @@
   touch-action: none;
 }
 
+/* What the cast would land beside */
+.v2-fish-tag {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.2rem 0.6rem;
+  background: rgba(8, 26, 46, 0.85);
+  color: #ffe9b8;
+  font-size: var(--fs-m);
+  pointer-events: none;
+}
+
+.v2-fish-tag:empty {
+  display: none;
+}
+
 /* Boss duels */
 .v2-duel-overlay {
   position: absolute;

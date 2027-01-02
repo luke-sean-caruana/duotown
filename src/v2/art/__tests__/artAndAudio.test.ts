@@ -109,32 +109,17 @@ describe('pond signals', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   function draw(state: PondV2RenderState) {
-    const sprite = vi.spyOn(sprites, 'drawV2Sprite').mockReturnValue(true);
-    const line: number[][] = [];
     const warnings: number[] = [];
     const ctx = {
       canvas: { width: 400, height: 200 },
       save() {}, restore() {}, fillStyle: '',
-      fillRect(x: number, y: number) {
-        if (this.fillStyle === '#e8f6d9') line.push([x, y]);
+      fillRect(x: number) {
         if (this.fillStyle === '#9e304342') warnings.push(x);
       },
     };
     renderPondV2(ctx as unknown as CanvasRenderingContext2D, state, 0.4);
-    return { sprite, line, warnings };
+    return { warnings };
   }
-
-  it.each([
-    [0.5, 0.5, 200, 100],
-    [0.06, 0.29, 24, 58],
-    [0.94, 0.9, 376, 180],
-  ])('runs the line to the live bait at (%s, %s)', (x, y, bx, by) => {
-    const { sprite, line } = draw({ act: 1, bobber: { x, y }, hookBait: 'bass' });
-    expect(line.at(-1)).toEqual([bx, by]);
-    const bait = sprite.mock.calls.find((call) => call[1] === 'bass')!;
-    expect(bait[2] + bait[4] / 2).toBeCloseTo(bx);
-    expect(sprite.mock.calls.some((call) => call[1] === 'ui_bobber')).toBe(false);
-  });
 
   it('draws explicit wave warnings without a hooked fish', () => {
     expect(draw({ act: 3, weatherWarning: true }).warnings).toEqual([156]);
@@ -267,7 +252,7 @@ describe('browser audio', () => {
     expect(await engine.start()).toBe(true);
     expect(await engine.start()).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
-    for (const cue of ['cast', 'bite', 'catch', 'parry', 'shock', 'ink', 'snag', 'snap', 'tension', 'win', 'lose', 'plop', 'notice', 'nibble', 'yank', 'hunter', 'chomp'] as const) {
+    for (const cue of ['cast', 'bite', 'catch', 'parry', 'shock', 'ink', 'snag', 'snap', 'tension', 'win', 'lose', 'plop', 'notice', 'nibble', 'yank', 'hunter', 'chomp', 'whoosh', 'splash', 'slap', 'drag'] as const) {
       start.mockClear();
       engine.play(cue);
       expect(start, cue).toHaveBeenCalled();
@@ -293,7 +278,6 @@ describe('atmosphere', () => {
 
   function scene(width = 400, height = 200) {
     vi.spyOn(sprites, 'drawV2Sprite').mockReturnValue(true);
-    vi.spyOn(sprites, 'getMatrixCanvas').mockReturnValue(undefined);
     let rects: { color: string; x: number; y: number; w: number; h: number }[] = [];
     const shifts: number[] = [];
     const ctx = {
