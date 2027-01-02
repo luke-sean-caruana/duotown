@@ -10,12 +10,12 @@ function portraitSize(): number {
   return Math.max(1, Math.floor(Math.min(innerHeight * 0.62, innerWidth * 0.35) * dots / CAST_GRID)) * CAST_GRID / dots;
 }
 
-/** The Ink has no face. It is only writing. */
+/** The journal and the Ink have no face. They are only writing. */
 function portraitUrl(who: Speaker | undefined, night: boolean, face?: Face): string | null {
-  return who && who !== 'the_ink' ? castPortrait(who, night, face) : null;
+  return who && who !== 'journal' && who !== 'the_ink' ? castPortrait(who, night, face) : null;
 }
 
-function Outlook({ waterId, skyline, night }: { waterId: WaterId; skyline: number; night: boolean }) {
+function Outlook({ waterId, skyline, night, party }: { waterId: WaterId; skyline: number; night: boolean; party: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -34,22 +34,24 @@ function Outlook({ waterId, skyline, night }: { waterId: WaterId; skyline: numbe
       if (w < 2 || h < 2) return;
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
-      drawOutlook(ctx, waterId, skyline, still.matches ? 2 : now / 1000, night);
+      drawOutlook(ctx, waterId, skyline, still.matches ? 2 : now / 1000, night, party);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [waterId, skyline, night]);
+  }, [waterId, skyline, night, party]);
   return <canvas ref={canvasRef} className="story-view" aria-hidden="true" />;
 }
 
 /** The full-window scene every conversation is played on. */
-export function StoryStage({ waterId, who, face, night, skyline = 0.36, children }: {
+export function StoryStage({ waterId, who, face, night, party = false, skyline = 0.36, children }: {
   waterId: WaterId;
   /** Whoever is speaking. Without one the words get the whole width. */
   who?: Speaker;
   face?: Face;
   /** Mornings are sunlit, and evenings moonlit. */
   night: boolean;
+  /** Back in town, with the lights strung up. */
+  party?: boolean;
   /** How much of the height is sky. The words go below it. */
   skyline?: number;
   children: ReactNode;
@@ -62,8 +64,8 @@ export function StoryStage({ waterId, who, face, night, skyline = 0.36, children
   }, []);
   const portrait = portraitUrl(who, night, face);
   return (
-    <div className={`story ${who === 'the_ink' ? 'story-ink' : ''} ${portrait ? '' : 'story-narrated'}`}>
-      <Outlook waterId={waterId} skyline={skyline} night={night} />
+    <div className={`story ${who === 'the_ink' ? 'story-ink' : who === 'journal' ? 'story-journal' : ''} ${portrait ? '' : 'story-narrated'}`}>
+      <Outlook waterId={party ? 'freshwater_creek' : waterId} skyline={skyline} night={night} party={party} />
       {portrait && (
         <div className="story-portrait" key={who}>
           <img className="sprite" src={portrait} alt="" width={size} height={size} draggable={false} />
@@ -107,7 +109,7 @@ export function StoryScreen({ day, beat, at, waterId, paused, onAdvance, onSkip 
   }, [paused, onAdvance, onSkip]);
 
   const { title, lines } = getBeat(day, beat);
-  const { speaker, text, face } = lines[at];
+  const { speaker, text, face } = lines[Math.min(at, lines.length - 1)]; // A run saved under an older script may be further along.
 
   return (
     <section className={`story-screen ${beat === 'open' ? 'story-opening' : ''}`} aria-label={title} data-testid="story-screen">
@@ -116,6 +118,7 @@ export function StoryScreen({ day, beat, at, waterId, paused, onAdvance, onSkip 
         who={speaker}
         face={face}
         night={beat !== 'open'}
+        party={beat === 'won'}
       >
         <h2 className="story-title">{title}</h2>
         <div className="story-line" aria-live="polite" key={`${beat}-${at}`}>

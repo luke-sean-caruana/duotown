@@ -1,7 +1,8 @@
-// A week in Duotown, told a line at a time each morning and each night.
+// The first week in Duotown, told a line at a time each morning and each night. Only ever funny: the hints are
+// explained in docs/first-run-script.md.
 import type { Face } from '../art/cast';
 
-export type Speaker = 'vane' | 'marrow' | 'oona' | 'finch' | 'mags' | 'pelican' | 'the_ink';
+export type Speaker = 'vane' | 'marrow' | 'oona' | 'finch' | 'mags' | 'pelican' | 'journal' | 'the_ink';
 
 export const SPEAKERS: Record<Speaker, string> = {
   vane: 'Harbormaster Vane',
@@ -10,6 +11,7 @@ export const SPEAKERS: Record<Speaker, string> = {
   finch: 'Finch',
   mags: 'Mags',
   pelican: 'The Pelican',
+  journal: "Grandfather's journal",
   the_ink: 'The Ink',
 };
 
@@ -26,82 +28,93 @@ const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 export const dayName = (day: number) => WEEK[day - 1];
 
 const ACTS = [
-  { title: 'The Debt', fromDay: 1 },
-  { title: 'The Back Drawer', fromDay: 3 },
-  { title: 'The Counterweight', fromDay: 4 },
-  { title: 'The Trench', fromDay: 6 },
-  { title: 'The Drowned Ledger', fromDay: 7 },
+  { title: 'The Inheritance', fromDay: 1 },
+  { title: 'Local Customs', fromDay: 3 },
+  { title: 'In Good Standing', fromDay: 4 },
+  { title: 'Deep Water', fromDay: 6 },
+  { title: 'Nearly There', fromDay: 7 },
 ];
 
 const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   1: {
     open: [
       narrate('Duotown. Fog, gulls, and a harbor that bills you for docking.'),
-      narrate("You inherited your grandfather's bamboo rod. His debt came with it, compounding."),
-      say('vane', 'Welcome. You owe the Syndicate. The amount is in the Ledger. So are you.'),
-      say('mags', "Catch fish. Pay Vane. Don't read the margins. That's the whole job, love."),
+      narrate('Your grandfather has left you a shack, a bamboo rod, a debt and a journal.'),
+      say('journal', "To my smartest and only grandson. If you're reading this, I'm dead. Very sad. Anyway, bass."),
+      say('vane', 'Your grandfather was lost at sea. His paperwork was not.'),
+      say('vane', 'Seven days. Seven payments. The envelope is extra.'),
+      say('mags', "Catch fish, pay Vane, eat something. That's the whole town, love."),
     ],
     clear: [
-      say('vane', 'First payment received. Only five hundred and seventy-four more to go.'),
-      say('the_ink', 'Hello.'),
+      say('vane', 'Paid, and on time. I had a speech ready for the other thing.'),
+      say('mags', "Sit anywhere but there. That's my brother Tam's place. He's back any day."),
     ],
   },
   2: {
     open: [
-      narrate('The water smells like wet paper.'),
-      say('finch', 'Rival boats and worse guard the cove. Vane calls them collection agents.'),
+      say('journal', "Always let the first bass go. It's good manners, and he talks to the others."),
+      say('vane', 'There was fog this morning. You were in it. I have opened a fog account.'),
+      say('mags', "Rats in the attic again. Big ones. I'd swear they're wearing boots."),
     ],
     clear: [
-      say('vane', 'Your account remains in good standing. For now. Everything is for now.'),
-      say('the_ink', 'Page one of you is finished. I tore it out for safekeeping.'),
+      say('finch', 'Finch. I sell maps. Some of them are of places.'),
+      say('finch', 'Your grandfather owes me for a barrel. No rush. It was a good barrel, though.'),
     ],
   },
   3: {
     open: [
-      narrate("Marrow's shop has a drawer that hums."),
-      say('marrow', 'Cursed tackle outsells clean. Do not ask why. I never do.'),
-      say('oona', 'The Choir sings louder this tide. Some of the notes have teeth.'),
+      say('marrow', 'Tackle. No refunds, no returns, no browsing.'),
+      say('oona', "I was so sorry about your grandfather. At least he didn't drown, dear. Terrible way to go."),
+      say('oona', "You have a tenor's chin! We rehearse on Thursdays. Bring a coat.", 'happy'),
     ],
-    clear: [say('mags', "A fish came in wearing Vane's tag. Nobody tagged it. Nobody living.")],
+    clear: [
+      say('mags', "That's Tam's dinner gone again. Plate licked clean."),
+      say('mags', "It's that pelican. Look at him. Not a flicker."),
+    ],
   },
   4: {
     open: [
-      narrate('Vane bolts a brass scale to the pier.'),
-      say('vane', 'Your debt on one pan. Your worth on the other. Let us see.'),
-      say('mags', "He weighed my brother once. Scale tipped. Brother didn't come home."),
+      say('journal', 'Caught a trout as long as my arm. Congradulations to me. Short arms run in the family.'),
+      say('marrow', "I've a coffin out the back. Barely used. No refunds."),
     ],
-    clear: [say('vane', 'Balanced. Barely. The scale and I both remember barely.')],
+    clear: [
+      say('oona', "You came to rehearsal! You were dreadful. You'll fit right in.", 'happy'),
+      say('oona', 'We do have one lovely baritone. Joined us eleven years ago. Never misses a night.'),
+    ],
   },
   5: {
     open: [
-      say('oona', 'The Choir keeps a scale too. It weighs voices, not coins.', 'happy'),
-      say('finch', 'Pick a side, friend. The neutral ones drown first.'),
+      say('journal', 'There is a gull on the pier called Gerald. He knows what he did.'),
+      say('vane', "In forty years I have had four thousand complaints. All of them in your grandfather's handwriting."),
+      say('vane', 'The post is very quiet now.'),
+      say('finch', "Once you're paid up, I've a boat going south. Sets off beautifully. Always seems to end up back here."),
     ],
     clear: [
-      narrate('The tide goes out and does not fully come back.'),
-      say('the_ink', 'Half your story is mine now. The better half.'),
+      say('mags', "That pelican's started using a fork."),
     ],
   },
   6: {
     open: [
-      narrate('The harbor tilts toward a hole in the sea.'),
-      say('oona', 'The Mouth has opened. The Choir goes down to sing. Come.'),
-      say('marrow', 'Sold a lantern to everyone who went down. Nobody returned one.'),
+      say('marrow', 'Off to the Trench? I used to rent out lanterns for that. Nobody ever brought one back. Thieves, the lot of them.'),
+      say('journal', 'Fought something in the Trench for six hours. Told everyone it was a boot. It was a very big boot.'),
+      say('vane', 'The Trench lies outside harbor limits. There is a fee for that.'),
     ],
     clear: [
-      say('finch', 'Something down there has been fishing for us. Patiently. For years.'),
-      say('the_ink', 'Almost there. Bring the book home.'),
+      say('oona', "I ask Mags to come and hear us every week. She's always just washing a glass."),
+      say('mags', "There's no party tomorrow, so stop asking. And don't look behind the bar."),
+      say('vane', 'One payment left. I have pressed my good hat.'),
     ],
   },
   7: {
     open: [
-      narrate('The book that owns Duotown floats up.'),
-      say('vane', 'Every debt in this town is written in there. Including mine.'),
-      say('oona', 'Read it and you will hear the whole song at once.'),
-      narrate('The Drowned Ledger opens. Last Light burns low. You are the bait.'),
-      say('the_ink', "Settle the account. Any way you like. I'll write it down."),
+      narrate('The last day. Somebody has swept the pier.'),
+      say('marrow', 'Somebody bought a tin of red paint. Never saw him. Money on the step, not a word of thanks.'),
+      say('journal', "If you've got this far, you're a better man than me. Better looking, too. It skips a generation."),
+      say('vane', 'The last of it, by dusk. I find I have sharpened all my pencils.'),
     ],
-    clear: [narrate('The line goes slack. The sea exhales. The Ledger turns its final page.')],
+    clear: [
+      say('vane', "Balance: zero. I have run out of boxes to tick. I don't know what to do with my hands."),
+    ],
   },
 };
 
@@ -110,23 +123,25 @@ const SPECIAL = {
   late: {
     title: 'Final Notice',
     lines: [
-      say('vane', 'Short. I have taken what you had and carried the rest to tomorrow, with a quarter on top.'),
-      say('vane', 'There is no second notice. I find it saves ink.'),
+      say('vane', 'You are short. I have taken what there is, and added a quarter for my disappointment.'),
+      say('mags', 'Eat something. Everyone misses one, love.'),
     ],
   },
   won: {
     title: 'Paid in Full',
     lines: [
-      say('vane', 'Balance: zero. I have never written that number. My pen hesitated.'),
-      say('mags', 'Drinks are on you. Kidding. Go home while you still have one.'),
-      narrate('You leave Duotown lighter. The Ledger keeps a blank page warm.'),
+      narrate('The whole town is in the pub. A banner hangs over the bar, still dripping red paint: CONGRADULATIONS.'),
+      say('mags', "Nobody'll own up to the spelling. Drinks are on Vane. He doesn't know yet."),
+      say('oona', "We've prepared a song! It has eleven verses. I'm so sorry.", 'happy'),
+      say('vane', 'Your deed. The shack is yours. So is the damp.'),
+      narrate('You walk home owing nobody anything. It is the best you have slept all week.'),
     ],
   },
   lost: {
     title: 'Boat Impounded',
     lines: [
-      narrate('Harbormaster Vane seals your ledger and seizes the vessel.'),
-      say('the_ink', 'Do not worry. I saved your page.'),
+      narrate('Vane tows your boat away. He has brought his own rope. He charges you for the rope.'),
+      say('mags', "He'll give it back. He always does. Come and sit down."),
     ],
   },
 };

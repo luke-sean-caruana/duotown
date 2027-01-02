@@ -26,6 +26,8 @@ export interface DockEvent {
   speaker: Speaker;
   prompt: string;
   minDay: number;
+  /** Kept off the dock until there is a second week to put it in. */
+  held?: boolean;
   choices: readonly Choice[];
 }
 
@@ -34,7 +36,7 @@ const leave = (label: string, summary: string): Choice => ({ label, effect: 'Not
 const EVENT_DATA = {
   old_mans_wager: {
     title: "Old Man's Haul", speaker: 'marrow', minDay: 1,
-    prompt: "Old Marrow hefts a knotted haul-bag. 'Fifteen bucks buys the catch inside. Ambergris, or rotted kelp.'",
+    prompt: "Fifteen for the bag. Could be treasure, could be kelp. I've looked. I'm not saying.",
     choices: [
       {
         label: 'Buy the haul', cost: 15, effect: 'Even odds: $40, or nothing',
@@ -47,7 +49,7 @@ const EVENT_DATA = {
   },
   sunken_crate: {
     title: 'Sunken Crate', speaker: 'mags', minDay: 1,
-    prompt: "Mags hauls a crate up on the pub winch. 'Found it under the pier. Didn't open it. Smart.'",
+    prompt: "Found this under the pier. I've not opened it. That's how you get involved.",
     choices: [
       {
         label: 'Pry it open', cost: 10, effect: 'Even odds: a piece of tackle, or 2 extra bait tomorrow',
@@ -60,7 +62,7 @@ const EVENT_DATA = {
   },
   shady_smuggler: {
     title: 'Shady Smuggler', speaker: 'finch', minDay: 2,
-    prompt: "Finch opens a coat lined with stolen tackle. 'Prices are fair. Provenance is not.'",
+    prompt: 'All of this fell off a boat. I was on the boat. I was quite near the edge.',
     choices: [
       { label: 'Buy a piece', cost: 18, effect: 'Random tackle', resolve: () => ({ summary: 'You paid $18. Finch winks. The tackle is still warm.', tackle: true }) },
       {
@@ -79,18 +81,18 @@ const EVENT_DATA = {
     ],
   },
   tagged_catch: {
-    title: 'The Tagged Catch', speaker: 'vane', minDay: 2,
-    prompt: "Your last catch wears a brass Syndicate tag. Vane holds out a gloved hand. 'Mine, I believe.'",
+    title: 'The Unlicensed Fish', speaker: 'vane', minDay: 2,
+    prompt: 'This fish has no permit. One of you will have to answer for it.',
     choices: [
       {
-        label: 'Return it to Vane', effect: 'Tomorrow costs $25 less',
+        label: 'Hand it to Vane', effect: 'Tomorrow costs $25 less',
         resolve: () => ({ summary: "Vane pockets the fish. 'Your honesty is noted. And invoiced, at a discount.'", due: -25 }),
       },
       { label: 'Keep it', effect: '+$18', resolve: () => ({ summary: "You keep it. Vane writes something down. 'We'll be in touch.'", cash: 18 }) },
     ],
   },
   ledgers_margin: {
-    title: "The Ledger's Margin", speaker: 'the_ink', minDay: 3,
+    title: "The Ledger's Margin", speaker: 'the_ink', minDay: 3, held: true,
     prompt: "Crimson words bloom in your logbook margin: 'I can make the numbers smaller.'",
     choices: [
       {
@@ -101,21 +103,21 @@ const EVENT_DATA = {
     ],
   },
   finch_vault_map: {
-    title: "Finch's Vault Map", speaker: 'finch', minDay: 4,
-    prompt: "Finch slides a map across the bar. 'Syndicate vault. Under the pier. Guards nap at low tide.'",
+    title: "Finch's Treasure Map", speaker: 'finch', minDay: 4,
+    prompt: 'Genuine treasure map. X marks the spot. Ignore that it looks like your shack.',
     choices: [
       {
-        label: 'Rob the vault tonight', effect: 'Even odds: +$50, or tomorrow costs $40 more',
+        label: 'Dig for it tonight', effect: 'Even odds: +$50, or tomorrow costs $40 more',
         resolve: (rng) => (rng() < 0.5
-          ? { summary: 'In, out, $50. Vane will notice at the next audit. Probably.', cash: 50 }
-          : { summary: 'Caught on the ladder. Vane adds the fine to your page. Neatly.', due: 40 }),
+          ? { summary: 'It was your shack. There was $50 under the floor. Finch looks more surprised than you.', cash: 50 }
+          : { summary: 'It was your shack. Vane fines you $40 for digging up a floor without a permit.', due: 40 }),
       },
       leave('Slide it back', "Finch folds the map away. 'Your loss. Possibly mine.'"),
     ],
   },
   the_counterweight: {
-    title: 'The Counterweight', speaker: 'vane', minDay: 5,
-    prompt: "Vane's brass scale gleams on the pier. 'Place your worth on the pan. Let us see.'",
+    title: 'Weights and Measures', speaker: 'vane', minDay: 5,
+    prompt: 'The scale is new. I am very pleased with it. Put something on it. Anything.',
     choices: [
       {
         label: 'Weigh your coin', cost: 30, effect: 'Tomorrow costs $50 less',
@@ -133,6 +135,6 @@ export type EventId = keyof typeof EVENT_DATA;
 export const EVENTS: Record<EventId, DockEvent> = EVENT_DATA;
 
 export function rollEvent(seen: readonly EventId[], day: number, rng: () => number): EventId | null {
-  const left = (Object.keys(EVENTS) as EventId[]).filter((id) => !seen.includes(id) && day >= EVENTS[id].minDay);
+  const left = (Object.keys(EVENTS) as EventId[]).filter((id) => !EVENTS[id].held && !seen.includes(id) && day >= EVENTS[id].minDay);
   return left[Math.floor(rng() * left.length)] ?? null;
 }

@@ -979,6 +979,10 @@ canvas,
   align-items: center;
 }
 
+.story-journal .story-line p {
+  color: #f0dcae;
+}
+
 .story-ink .story-line :is(h3, p) {
   color: #ff6d84;
 }

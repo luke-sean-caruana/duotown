@@ -342,8 +342,26 @@ function raiseSkyline(look: SeaLook, stage: Stage, waterId: WaterId, t: number, 
   look.skyline = stage.skyline;
 }
 
+/** Strings of coloured lamps across the sky. */
+function lights(ctx: CanvasRenderingContext2D, w: number, surface: number, t: number): void {
+  const { rect } = pixelTools(ctx);
+  for (const [row, from] of [0.5, 0.66].entries()) {
+    const span = w / (3 - row * 0.5);
+    for (let x = 0; x < w; x += 2) {
+      const along = ((x + row * span * 0.4) % span) / span;
+      const y = surface * (from + 0.16 * Math.sin(along * Math.PI)) + Math.sin(t * 1.2 + x * 0.02) * 0.8;
+      rect('#0c1426', x, y, 2, 1);
+      if (x % 12) continue;
+      const color = ['#ff6d6d', '#ffe08a', '#7fe0b0', '#8fc8ff'][(x / 12 + row) % 4];
+      const bright = Math.sin(t * 2.4 + x * 0.7) > -0.5;
+      rect(color + (bright ? '40' : '18'), x - 2, y, 6, 6);
+      rect(color + (bright ? 'ff' : 'a0'), x, y + 1, 2, 3);
+    }
+  }
+}
+
 /** The view with nobody fishing in it. `skyline` is the share of sky. Its water is dark enough to read over. */
-export function drawOutlook(ctx: CanvasRenderingContext2D, waterId: WaterId, skyline: number, t: number, night = false): void {
+export function drawOutlook(ctx: CanvasRenderingContext2D, waterId: WaterId, skyline: number, t: number, night = false, party = false): void {
   const { width: w, height: h } = ctx.canvas;
   const stage = stageFor(ctx, w, h, t);
   const look = seaLook((night ? NIGHT_THEMES : WATER_THEMES)[waterId]);
@@ -358,6 +376,7 @@ export function drawOutlook(ctx: CanvasRenderingContext2D, waterId: WaterId, sky
   ctx.setTransform(across, 0, 0, fit, (w - w * across) / 2, surface - h * HORIZON * fit);
   show(ctx, stage);
   ctx.restore();
+  if (party) lights(ctx, w, surface, t);
   for (const [band, shade] of ['55', '90', 'b4', 'c8', 'd4', 'dc'].entries()) {
     ctx.fillStyle = '#07182a' + shade;
     ctx.fillRect(0, surface + band * 5, w, band === 5 ? h : 5);

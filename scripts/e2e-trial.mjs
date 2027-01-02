@@ -95,6 +95,9 @@ async function trial(context, viewport, waters) {
     await page.keyboard.press('Space');
     await page.getByTestId('btn-next-line').click();
     await page.waitForTimeout(500);
+    await shot('04-story-journal');
+    await page.getByTestId('btn-next-line').click();
+    await page.waitForTimeout(500);
     await shot('04-story-vane');
   }
   await page.keyboard.press('Escape');
