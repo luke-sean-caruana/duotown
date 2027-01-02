@@ -14,7 +14,7 @@ const HORIZON = 0.4;
 const DIVE = 0.72;
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-const noise = (n: number) => {
+export const noise = (n: number) => {
   const x = Math.sin(n * 127.1) * 43758.5453;
   return x - Math.floor(x);
 };
@@ -228,7 +228,8 @@ function school(px: Pixels, w: number, h: number, sea: number, t: number) {
   }
 }
 
-function skiff(px: Pixels, x: number, sea: number, s: number, t: number): { x: number; y: number } {
+/** The boat, with the angler aboard. Returns the tip of the rod. */
+export function skiff(px: Pixels, x: number, sea: number, s: number, t: number): { x: number; y: number } {
   const y = sea + Math.sin(t * 1.3) * 1.4;
   for (let row = -7; row < 5; row++) {
     const half = (25 - Math.max(0, row + 3) * 1.8) * s;

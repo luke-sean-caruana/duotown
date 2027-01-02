@@ -105,7 +105,7 @@ export function StoryScreen({ day, beat, at, waterId, paused, onAdvance, onSkip 
   const npc = speaker && speaker !== 'you' ? speaker : null;
 
   return (
-    <section className="story-screen" aria-label={title} data-testid="story-screen">
+    <section className={`story-screen ${beat === 'open' ? 'story-opening' : ''}`} aria-label={title} data-testid="story-screen">
       <StoryStage
         waterId={waterId}
         portrait={npc ? portraitOf(npc) : speaker === 'you' ? 'angler_bamboo' : null}

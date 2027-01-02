@@ -35,7 +35,7 @@ async function trial(context, viewport, waters) {
     await page.screenshot({ path: path.join(outDir, `${size}-${name}.png`) });
     // Anything cut off at the edges of the window or of a panel.
     const cut = await page.evaluate(() => {
-      const spills = [...document.querySelectorAll('.controls, .topbar, .chart-footer, .catch-card, .bt-front, .story-body, .story-words, .journal, .journal-page')]
+      const spills = [...document.querySelectorAll('.controls, .topbar, .chart-footer, .catch-card, .bt-front, .story-body, .story-words, .day-card-words, .journal, .journal-page')]
         .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
       const outside = [...document.querySelectorAll('button, .hint, .warning, h1, h2')].filter((el) => {
         const box = el.getBoundingClientRect();
@@ -62,7 +62,17 @@ async function trial(context, viewport, waters) {
     check((await page.getByTestId('menu').count()) === 0, 'Escape leaves the menu open');
   }
   await page.getByTestId('btn-play').click();
-  await page.waitForTimeout(500);
+  if (first) {
+    await page.waitForTimeout(3000);
+    await shot('04-day-card');
+    // Left alone, the card gives way to the story.
+    await page.getByTestId('story-screen').waitFor({ timeout: 5000 }).catch(() => check(false, 'the day card never ends'));
+    await page.waitForTimeout(600);
+  } else {
+    await page.keyboard.press('Space');
+    const { phase } = await run();
+    check(phase.kind === 'story' && phase.line === 0, 'a key does not skip just the day card');
+  }
   if (first) {
     await shot('04-story');
     await page.keyboard.press('Space');
@@ -231,6 +241,8 @@ async function trial(context, viewport, waters) {
     await shot('18-shop-sold');
     await page.getByTestId('btn-sleep').click();
     check((await run()).day === 5, 'sleeping does not start the next day');
+    check((await run()).phase.kind === 'dawn', 'the day starts without its card');
+    await page.getByTestId('day-card').click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
     await shot('19-chart-day-5');

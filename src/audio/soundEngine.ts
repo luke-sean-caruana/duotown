@@ -2,7 +2,7 @@ import type { WaterId } from '../fishing/waters';
 
 export type SoundBus = 'music' | 'ambience' | 'sfx';
 export type SoundCue = 'cast' | 'bite' | 'catch' | 'snag' | 'snap' | 'creak'
-  | 'plop' | 'notice' | 'nibble' | 'yank' | 'splash' | 'slap' | 'drag' | 'sale';
+  | 'plop' | 'notice' | 'nibble' | 'yank' | 'splash' | 'slap' | 'drag' | 'sale' | 'bell';
 type MusicBar = readonly [root: number, third: 3 | 4, melody: readonly (number | null)[]];
 
 interface Score {
@@ -353,6 +353,15 @@ export class SoundEngine {
       case 'sale':
         tone('square', 1240, 0.06, 0.05);
         tone('square', 1660, 0.2, 0.05, 1660, 0.06); break;
+      case 'bell':
+        // A harbor bell, rung twice.
+        this.duck(0.35, 1.2);
+        for (const offset of [0, 0.62]) {
+          for (const [ratio, level, length] of [[1, 0.16, 2.6], [2.01, 0.08, 1.7], [2.76, 0.06, 1.1], [5.4, 0.025, 0.4]]) {
+            tone('sine', 294 * ratio, length, offset ? level * 0.6 : level, 294 * ratio, offset);
+          }
+        }
+        break;
       case 'snag':
         this.noise(620, now, 0.15, amp * 0.23, 2.8);
         tone('triangle', 190, 0.15, 0.15, 79); break;

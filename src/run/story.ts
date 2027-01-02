@@ -27,7 +27,7 @@ const ACTS = ['The Debt', 'The Back Drawer', 'The Counterweight', 'The Trench', 
 const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   1: {
     open: [
-      narrate('Act I: The Debt. Duotown. Fog, gulls, and a harbor that bills you for docking.'),
+      narrate('Duotown. Fog, gulls, and a harbor that bills you for docking.'),
       { speaker: 'you', text: "You inherited your grandfather's bamboo rod. His debt came with it, compounding." },
       say('vane', 'Welcome. You owe the Syndicate. The amount is in the Ledger. So are you.'),
       say('mags', "Catch fish. Pay Vane. Don't read the margins. That's the whole job, love."),
@@ -39,7 +39,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   2: {
     open: [
-      narrate('Day two. The water smells like wet paper.'),
+      narrate('The water smells like wet paper.'),
       say('finch', 'Rival boats and worse guard the cove. Vane calls them collection agents.'),
     ],
     clear: [
@@ -49,7 +49,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   3: {
     open: [
-      narrate("Act II: The Back Drawer. Marrow's shop has a drawer that hums."),
+      narrate("Marrow's shop has a drawer that hums."),
       say('marrow', 'Cursed tackle outsells clean. Do not ask why. I never do.'),
       say('oona', 'The Choir sings louder this tide. Some of the notes have teeth.'),
     ],
@@ -67,7 +67,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   5: {
     open: [
-      narrate('Act III: The Counterweight. Vane bolts a brass scale to the pier.'),
+      narrate('Vane bolts a brass scale to the pier.'),
       say('vane', 'Your debt on one pan. Your worth on the other. Let us see.'),
       say('mags', "He weighed my brother once. Scale tipped. Brother didn't come home."),
     ],
@@ -85,7 +85,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   7: {
     open: [
-      narrate('Act IV: The Trench. The harbor tilts toward a hole in the sea.'),
+      narrate('The harbor tilts toward a hole in the sea.'),
       say('oona', 'The Mouth has opened. The Choir goes down to sing. Come.'),
       say('marrow', 'Sold a lantern to everyone who went down. Nobody returned one.'),
     ],
@@ -103,7 +103,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   9: {
     open: [
-      narrate('Act V: The Drowned Ledger. The book that owns Duotown floats up.'),
+      narrate('The book that owns Duotown floats up.'),
       say('vane', 'Every debt in this town is written in there. Including mine.'),
       say('oona', 'Read it and you will hear the whole song at once.'),
     ],
@@ -111,7 +111,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   10: {
     open: [
-      narrate('Day ten. The Drowned Ledger opens. Last Light burns low. You are the bait.'),
+      narrate('The Drowned Ledger opens. Last Light burns low. You are the bait.'),
       say('the_ink', "Settle the account. Any way you like. I'll write it down."),
     ],
     clear: [narrate('The line goes slack. The sea exhales. The Ledger turns its final page.')],
@@ -146,8 +146,14 @@ const SPECIAL = {
 
 export type Beat = 'open' | 'clear' | keyof typeof SPECIAL;
 
+/** The act a day belongs to, and whether the day is its first. */
+export function actOf(day: number): { number: number; title: string; opens: boolean } {
+  const number = Math.ceil(day / 2);
+  return { number, title: ACTS[number - 1], opens: day % 2 === 1 };
+}
+
 export function getBeat(day: number, beat: Beat): { title: string; lines: readonly Line[] } {
-  if (beat === 'open') return { title: `Day ${day}: ${ACTS[Math.ceil(day / 2) - 1]}`, lines: DAY_BEATS[day].open };
+  if (beat === 'open') return { title: `Day ${day}: ${actOf(day).title}`, lines: DAY_BEATS[day].open };
   if (beat === 'clear') return { title: `Day ${day} paid`, lines: DAY_BEATS[day].clear };
   return SPECIAL[beat];
 }
