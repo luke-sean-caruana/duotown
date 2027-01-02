@@ -48,6 +48,9 @@ export interface SeaLook {
   light: number;
   /** Null draws the harbour town. */
   skyline: Skyline | null;
+  /** The harbour's houses and clouds. */
+  town?: number;
+  cloud?: number;
   /** Leaves out the path of light on the water. */
   sunless: boolean;
 }
@@ -121,7 +124,7 @@ export function createSeaView(W: number, H: number) {
 
   function drawWorld(t: number, look: SeaLook) {
     const { R, U, F, at, f } = cam, cx = W / 2 + cam.sx, cy = H / 2 + cam.sy;
-    const { sky, sea, deep, foam, light, skyline, sunless } = look;
+    const { sky, sea, deep, foam, light, skyline, town = TOWN, cloud = CLOUD, sunless } = look;
     const span = 1.15 * W / HAND_F;
     for (let y = 0; y < H; y++) {
       const v = (cy - y) / f;
@@ -141,10 +144,10 @@ export function createSeaView(W: number, H: number) {
           } else {
             const sun = (side - 0.52) ** 2 + (up - 0.1) ** 2;
             if (sun < 0.0026) c = light; else if (sun < 0.0045) c = blend(c, light, 0.35);
-            if (Math.sin(side * 7 + Math.floor(up * 46) * 1.9 + t * 0.02) > 0.72 && up > 0.13) c = blend(c, CLOUD, 0.55);
+            if (Math.sin(side * 7 + Math.floor(up * 46) * 1.9 + t * 0.02) > 0.72 && up > 0.13) c = blend(c, cloud, 0.55);
             const bx = (side + 4) * 15, b = Math.floor(bx), q = bx - b;
             const roof = ROOFS[b & 63] * (side > 0.3 ? 0.35 : 1) - (q < 0.12 || q > 0.88 ? 0.012 : 0);
-            if (up < roof) c = up > roof * 0.45 && up < roof * 0.62 && q > 0.42 && q < 0.56 && b % 3 ? LAMP : TOWN;
+            if (up < roof) c = up > roof * 0.45 && up < roof * 0.62 && q > 0.42 && q < 0.56 && b % 3 ? LAMP : town;
           }
           buf[i] = c;
           continue;

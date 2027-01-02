@@ -12,7 +12,7 @@ export interface Water {
   depth: boolean;
   /** Reeling heats the line, and the brake cools it. */
   heat: boolean;
-  /** The day it opens, and how its prices compare with the creek's. */
+  /** The day it opens (1 is Monday), and how its prices compare with the creek's. */
   fromDay: number;
   price: number;
   /** Where it lies on the chart, as shares of the width and height, and the fish that marks it. */
@@ -64,7 +64,7 @@ export const WATERS: readonly Water[] = [
     families: ['bog', 'phantom'],
     depth: true,
     heat: false,
-    fromDay: 5,
+    fromDay: 4,
     price: 2,
     spot: { x: 0.62, y: 0.66 },
     icon: 'frogfish',
@@ -76,7 +76,7 @@ export const WATERS: readonly Water[] = [
     families: ['deepwater'],
     depth: true,
     heat: true,
-    fromDay: 7,
+    fromDay: 6,
     price: 1.9,
     spot: { x: 0.79, y: 0.45 },
     icon: 'lantern_angler',

@@ -1006,6 +1006,10 @@ canvas,
   outline: none;
 }
 
+.story-narrated .story-talk {
+  width: 100%;
+}
+
 .story-heading {
   display: flex;
   align-items: baseline;

@@ -1,7 +1,7 @@
 // The run is kept between visits. A fish on the line is not.
 import { DAYS, type RunState } from './run';
 
-export const SAVE_KEY = 'baitroo_run_v2';
+export const SAVE_KEY = 'baitroo_run_v3';
 
 export function loadRun(): RunState | null {
   try {

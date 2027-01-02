@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { FISH_LIST } from '../../fishing/fish';
-import { portraits } from '../portraits';
-import { getSpriteMatrix, paletteFor, type SpriteId } from '../spriteCache';
+import { palette } from '../palette';
+import { getSpriteMatrix, type SpriteId } from '../spriteCache';
 import { tackleSprites } from '../tackleSprites';
 
-const IDS = [...FISH_LIST.map(({ id }) => id), ...Object.keys({ ...portraits, ...tackleSprites })] as SpriteId[];
+const IDS = [...FISH_LIST.map(({ id }) => id), ...Object.keys(tackleSprites)] as SpriteId[];
 
 describe('sprites', () => {
   it('draws everything as its own two square frames in palette colors', () => {
@@ -15,7 +15,7 @@ describe('sprites', () => {
         expect(matrix.length, id).toBeGreaterThan(0);
         for (const row of matrix) {
           expect(row, id).toHaveLength(matrix.length);
-          for (const color of row) expect(paletteFor(id), id).toHaveProperty([color]);
+          for (const color of row) expect(palette, id).toHaveProperty([color]);
         }
       }
       designs.add(getSpriteMatrix(id).join());

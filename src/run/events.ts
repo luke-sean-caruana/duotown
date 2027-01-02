@@ -71,8 +71,8 @@ const EVENT_DATA = {
     ],
   },
   golden_pelican: {
-    title: 'Golden Pelican', speaker: 'mags', minDay: 1,
-    prompt: "A golden pelican lands on Mags' bar with a beak full of coins. It stares.",
+    title: 'The Regular', speaker: 'pelican', minDay: 1,
+    prompt: "The pelican lands on Mags' bar, sets down a lantern and opens its beak. It is full of coins. It stares.",
     choices: [
       { label: 'Grab the coins', effect: '+$15', resolve: () => ({ summary: 'You grab $15. The pelican memorizes your face.', cash: 15 }) },
       { label: 'Feed the pelican', effect: '+2 bait tomorrow', resolve: () => ({ summary: 'It swallows your sardine and coughs up something livelier.', bait: 2 }) },

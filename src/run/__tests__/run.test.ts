@@ -65,7 +65,7 @@ describe('a run', () => {
     }
     expect(run.phase.won).toBe(true);
     expect(run.day).toBe(DAYS);
-    expect(new Set(run.seenEvents).size).toBe(4);
+    expect(new Set(run.seenEvents).size).toBe(3);
   });
 
   it('carries one missed payment over with a fee, and takes the boat after the second', () => {
@@ -86,8 +86,8 @@ describe('a run', () => {
 
   it('keeps waters shut until their day, and the chart shut while fishing', () => {
     const visit: RunCommand = { type: 'visit', waterId: 'midnight_trench' };
-    expect(playRun(at(6, { kind: 'chart' }), visit)).toBeNull();
-    const run = go(at(7, { kind: 'chart' }), visit);
+    expect(playRun(at(5, { kind: 'chart' }), visit)).toBeNull();
+    const run = go(at(6, { kind: 'chart' }), visit);
     expect(playRun(run, { type: 'leave' })).toBeNull();
     expect(playRun(run, visit)).toBeNull();
   });

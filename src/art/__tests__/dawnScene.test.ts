@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { DAYS } from '../../run/run';
+import { actOf } from '../../run/story';
 import { DAWN_SECONDS, drawDawnScene } from '../dawnScene';
 
 /** Everything painted for one frame, in order. */
@@ -16,7 +17,7 @@ function frame(day: number, t: number): string {
       painted.push(`${color} ${box}`);
     },
   };
-  drawDawnScene(ctx as unknown as CanvasRenderingContext2D, 320, 200, day, t);
+  drawDawnScene(ctx as unknown as CanvasRenderingContext2D, 320, 200, actOf(day), t);
   return painted.join('\n');
 }
 

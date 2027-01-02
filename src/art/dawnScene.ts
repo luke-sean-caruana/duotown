@@ -30,7 +30,7 @@ function mix(a: string, b: string, k: number): string {
   return `#${part(1)}${part(3)}${part(5)}`;
 }
 
-/** What a prop needs to know. `s` is the size of one drawn pixel's worth of detail, and `late` the act's second day. */
+/** What a prop needs to know. `s` is the size of one drawn pixel's worth of detail, and `late` is past the act's first day. */
 interface Stand { px: Pixels; w: number; h: number; sea: number; s: number; t: number; dawn: number; late: boolean; land: string }
 
 /** A house on legs, with a window that is lit until morning. */
@@ -69,12 +69,12 @@ function harbor(at: Stand) {
 
 /** Act II: Marrow's shop at the end of its pier, and a light inside that hums. */
 function shop(at: Stand) {
-  const { px, w, sea, s, t, land, late } = at;
+  const { px, w, sea, s, t, land } = at;
   const x = w * 0.14;
   px.rect(land, 0, sea - 8 * s, x + 62 * s, 3 * s);
   for (let post = 4 * s; post < x + 60 * s; post += 14 * s) px.rect(land, post, sea - 8 * s, 2 * s, 9 * s);
   house(at, x, 44, 24, '#b8e08a');
-  const hum = 0.6 + 0.4 * Math.sin(t * (late ? 9 : 6));
+  const hum = 0.6 + 0.4 * Math.sin(t * 6);
   for (const [grow, glow] of [[7, 0.12], [4, 0.2], [0, 0.95]] as const) {
     px.rect('#c8f08a' + alpha(glow * hum), x + (25 - grow) * s, sea - (17 + grow) * s, (12 + grow * 2) * s, (4 + grow * 2) * s);
   }
@@ -109,10 +109,10 @@ function scale({ px, w, sea, s, t, dawn, late, land }: Stand) {
 }
 
 /** Act IV: a hole in the sea, turning. */
-function trench({ px, w, h, sea, s, t, late }: Stand) {
+function trench({ px, w, h, sea, s, t }: Stand) {
   const x = w * 0.3;
   const y = sea + (h - sea) * 0.5;
-  const size = (late ? 1.25 : 1) * Math.min(w * 0.22, h * 0.42);
+  const size = Math.min(w * 0.22, h * 0.42);
   const flat = 0.24;
   for (let ring = 0; ring < 6; ring++) {
     const r = size * (1 - ring * 0.15);
@@ -131,10 +131,10 @@ function trench({ px, w, h, sea, s, t, late }: Stand) {
 }
 
 /** Act V: the Ledger, afloat and still being written in. */
-function ledger({ px, w, sea, s, t, dawn, late, land }: Stand) {
+function ledger({ px, w, sea, s, t, dawn, land }: Stand) {
   const x = w * 0.2;
   const rise = clamp(t / 2.6);
-  const tall = Math.round((late ? 72 : 52) * s * (1 - (1 - rise) ** 3)) + Math.sin(t * 1.3) * 1.5;
+  const tall = Math.round(52 * s * (1 - (1 - rise) ** 3)) + Math.sin(t * 1.3) * 1.5;
   const wide = Math.round(44 * s);
   const paper = mix('#3a2c3c', '#d8b9a4', dawn);
   for (const side of [-1, 1]) {
@@ -166,10 +166,9 @@ function ledger({ px, w, sea, s, t, dawn, late, land }: Stand) {
 const PROPS = [harbor, shop, scale, trench, ledger];
 
 /** @param t Seconds since the card came up. The sun is up by `DAWN_SECONDS`. */
-export function drawDawnScene(ctx: CanvasRenderingContext2D, w: number, h: number, day: number, t: number): void {
+export function drawDawnScene(ctx: CanvasRenderingContext2D, w: number, h: number, act: { number: number; opens: boolean }, t: number): void {
   const px = pixelTools(ctx);
-  const act = Math.min(DAWNS.length, Math.ceil(day / 2)) - 1;
-  const light = DAWNS[act];
+  const light = DAWNS[act.number - 1];
   const k = clamp(t / DAWN_SECONDS);
   const dawn = k * k * (3 - 2 * k);
   const now = (part: keyof Light) => mix(NIGHT[part], light[part], dawn);
@@ -220,15 +219,15 @@ export function drawDawnScene(ctx: CanvasRenderingContext2D, w: number, h: numbe
     px.rect(mix(surface, glow, 0.25 + near * 0.15), x, sea + 2 + near * (h - sea), 5 + near * 12, 1);
   }
 
-  const stand: Stand = { px, w, h, sea, s, t, dawn, late: day % 2 === 0, land: now('land') };
-  PROPS[act](stand);
+  const stand: Stand = { px, w, h, sea, s, t, dawn, late: !act.opens, land: now('land') };
+  PROPS[act.number - 1](stand);
   // The sun's road on the water.
   for (let i = 0; i < 14; i++) {
     const half = (r * (1 - i / 18)) * (0.55 + 0.45 * Math.sin(t * 2 + i * 1.7));
     px.rect(light.sun + alpha(dawn * (0.75 - i * 0.045)), sunX - half + Math.sin(t + i) * 2, sea + 2 + i * 4, half * 2, 1);
   }
   skiff(px, w * 0.74 - t * w * 0.012, sea + 3 * s, s * 0.8, t);
-  if (act < 3) {
+  if (act.number <= 3) {
     for (let i = 0; i < 5; i++) {
       const x = w * (0.62 + i * 0.07) - t * (5 + i) * s;
       const y = sea * (0.5 + 0.2 * noise(i + 3));

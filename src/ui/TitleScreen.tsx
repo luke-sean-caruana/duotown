@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { drawTitleScene } from '../art/titleScene';
 import { formatBindingPair, formatKeyCode, type HotkeyMap } from '../systems/hotkeys';
-import { DAYS, type RunState } from '../run/run';
+import type { RunState } from '../run/run';
+import { dayName } from '../run/story';
 import { formatMoney } from './format';
 
 function TitleArt({ dive }: { dive: number }) {
@@ -127,7 +128,7 @@ export function TitleScreen({ saved, hotkeys, onPlay, onNewRun, onOpenJournal, o
               <h3>Pay up</h3>
               <p>
                 Each bite uses a bait, and every dusk a payment is due. Miss one and it grows. Miss two and you lose the
-                boat. Clear all {DAYS} days to go free.
+                boat. Pay every night until Sunday to go free.
               </p>
             </li>
           </ol>
@@ -140,11 +141,11 @@ export function TitleScreen({ saved, hotkeys, onPlay, onNewRun, onOpenJournal, o
       ) : (
         <div className="bt-front">
           <h1 className="bt-sr">Baitroo</h1>
-          <p className="bt-lede">Ten days. One boat. Your grandfather's debt.</p>
+          <p className="bt-lede">One week. One boat. Your grandfather's debt.</p>
           <nav className="bt-menu" aria-label="Main menu">
             <button type="button" data-first onClick={onPlay} data-testid="btn-play">
               {saved ? 'Continue' : 'Play'}
-              {saved && <small>Day {saved.day}, {formatMoney(saved.game.cash)}</small>}
+              {saved && <small>{dayName(saved.day)}, {formatMoney(saved.game.cash)}</small>}
             </button>
             {saved && (
               <button type="button" onClick={onNewRun} data-testid="btn-new-run">

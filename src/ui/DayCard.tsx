@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { DAWN_SECONDS, drawDawnScene } from '../art/dawnScene';
-import { actOf } from '../run/story';
+import { actOf, dayName } from '../run/story';
 
 const NUMERALS = ['I', 'II', 'III', 'IV', 'V'];
 /** How long a card stays up. The first day of an act gets longer, since it has more to read. */
@@ -42,11 +42,11 @@ export function DayCard({ day, paused, onDone }: { day: number; paused: boolean;
       if (w < 2 || h < 2) return;
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
-      drawDawnScene(ctx, w, h, day, still.matches ? DAWN_SECONDS : clock);
+      drawDawnScene(ctx, w, h, { number, opens }, still.matches ? DAWN_SECONDS : clock);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [day, seconds, paused, onDone]);
+  }, [number, opens, seconds, paused, onDone]);
 
   useEffect(() => {
     if (paused) return;
@@ -70,10 +70,10 @@ export function DayCard({ day, paused, onDone }: { day: number; paused: boolean;
             <>
               <p>Act {NUMERALS[number - 1]}</p>
               <h1>{title}</h1>
-              <p className="day-card-day">Day {day}</p>
+              <p className="day-card-day">{dayName(day)}</p>
             </>
           ) : (
-            <h1>Day {day}</h1>
+            <h1>{dayName(day)}</h1>
           )}
         </div>
       </section>
