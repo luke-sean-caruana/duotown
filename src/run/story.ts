@@ -1,4 +1,4 @@
-// Ten days in Duotown, told a line at a time each morning and each night.
+// A week in Duotown, told a line at a time each morning and each night.
 import type { Face } from '../art/cast';
 
 export type Speaker = 'vane' | 'marrow' | 'oona' | 'finch' | 'mags' | 'pelican' | 'the_ink';
@@ -22,8 +22,16 @@ export interface Line {
 const say = (speaker: Speaker, text: string, face?: Face): Line => ({ speaker, text, face });
 const narrate = (text: string): Line => ({ text });
 
-/** Each act runs for two days. */
-const ACTS = ['The Debt', 'The Back Drawer', 'The Counterweight', 'The Trench', 'The Drowned Ledger'];
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const dayName = (day: number) => WEEK[day - 1];
+
+const ACTS = [
+  { title: 'The Debt', fromDay: 1 },
+  { title: 'The Back Drawer', fromDay: 3 },
+  { title: 'The Counterweight', fromDay: 4 },
+  { title: 'The Trench', fromDay: 6 },
+  { title: 'The Drowned Ledger', fromDay: 7 },
+];
 
 const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   1: {
@@ -34,7 +42,7 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
       say('mags', "Catch fish. Pay Vane. Don't read the margins. That's the whole job, love."),
     ],
     clear: [
-      say('vane', 'First payment received. Only eleven hundred more to go.'),
+      say('vane', 'First payment received. Only five hundred and seventy-four more to go.'),
       say('the_ink', 'Hello.'),
     ],
   },
@@ -58,23 +66,13 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
   },
   4: {
     open: [
-      say('finch', 'Rumor says the Ledger is missing pages. Missing pages are worth money.'),
-      say('vane', 'Pages are not missing. They are overdue.'),
-    ],
-    clear: [
-      narrate('The fog peels back. Past the breakwater, the water goes very dark.'),
-      say('the_ink', 'You keep finding my pages. Keep going. I want to be whole.'),
-    ],
-  },
-  5: {
-    open: [
       narrate('Vane bolts a brass scale to the pier.'),
       say('vane', 'Your debt on one pan. Your worth on the other. Let us see.'),
       say('mags', "He weighed my brother once. Scale tipped. Brother didn't come home."),
     ],
     clear: [say('vane', 'Balanced. Barely. The scale and I both remember barely.')],
   },
-  6: {
+  5: {
     open: [
       say('oona', 'The Choir keeps a scale too. It weighs voices, not coins.', 'happy'),
       say('finch', 'Pick a side, friend. The neutral ones drown first.'),
@@ -84,34 +82,22 @@ const DAY_BEATS: Record<number, { open: Line[]; clear: Line[] }> = {
       say('the_ink', 'Half your story is mine now. The better half.'),
     ],
   },
-  7: {
+  6: {
     open: [
       narrate('The harbor tilts toward a hole in the sea.'),
       say('oona', 'The Mouth has opened. The Choir goes down to sing. Come.'),
       say('marrow', 'Sold a lantern to everyone who went down. Nobody returned one.'),
     ],
-    clear: [say('finch', 'Something down there has been fishing for us. Patiently. For years.')],
-  },
-  8: {
-    open: [
-      say('mags', 'Half the town stopped sleeping. The other half stopped waking.'),
-      say('vane', 'The Syndicate will continue operations, pending an audit of the abyss.'),
-    ],
     clear: [
-      narrate('Your line comes up wet with ink instead of water.'),
+      say('finch', 'Something down there has been fishing for us. Patiently. For years.'),
       say('the_ink', 'Almost there. Bring the book home.'),
     ],
   },
-  9: {
+  7: {
     open: [
       narrate('The book that owns Duotown floats up.'),
       say('vane', 'Every debt in this town is written in there. Including mine.'),
       say('oona', 'Read it and you will hear the whole song at once.'),
-    ],
-    clear: [say('finch', 'Last chance to run. I have a boat. It leaks less than most.')],
-  },
-  10: {
-    open: [
       narrate('The Drowned Ledger opens. Last Light burns low. You are the bait.'),
       say('the_ink', "Settle the account. Any way you like. I'll write it down."),
     ],
@@ -149,12 +135,13 @@ export type Beat = 'open' | 'clear' | keyof typeof SPECIAL;
 
 /** The act a day belongs to, and whether the day is its first. */
 export function actOf(day: number): { number: number; title: string; opens: boolean } {
-  const number = Math.ceil(day / 2);
-  return { number, title: ACTS[number - 1], opens: day % 2 === 1 };
+  const number = ACTS.filter((act) => day >= act.fromDay).length;
+  const { title, fromDay } = ACTS[number - 1];
+  return { number, title, opens: day === fromDay };
 }
 
 export function getBeat(day: number, beat: Beat): { title: string; lines: readonly Line[] } {
-  if (beat === 'open') return { title: `Day ${day}: ${actOf(day).title}`, lines: DAY_BEATS[day].open };
-  if (beat === 'clear') return { title: `Day ${day} paid`, lines: DAY_BEATS[day].clear };
+  if (beat === 'open') return { title: `${dayName(day)}: ${actOf(day).title}`, lines: DAY_BEATS[day].open };
+  if (beat === 'clear') return { title: `${dayName(day)} paid`, lines: DAY_BEATS[day].clear };
   return SPECIAL[beat];
 }

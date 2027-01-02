@@ -5,7 +5,7 @@ import { EVENTS } from '../run/events';
 import {
   baitTomorrow, DAYS, debtLeft, dueTomorrow, dueTonight, interestTonight, lateDue, type Phase, type RunCommand, type RunState,
 } from '../run/run';
-import { SPEAKERS, type Speaker } from '../run/story';
+import { dayName, SPEAKERS, type Speaker } from '../run/story';
 import { TACKLE, type TackleId } from '../run/tackle';
 import { formatMoney } from './format';
 import { Sprite } from './Sprite';
@@ -100,7 +100,7 @@ export function DuskScreen({ run, waterId, send }: HarborProps<'dusk'>) {
   const final = run.missed || run.day === DAYS;
   return (
     <Talk
-      title={`Dusk, day ${run.day}`}
+      title={`${dayName(run.day)}, dusk`}
       who="vane"
       waterId={waterId}
       purse={<Cash run={run} />}
@@ -235,7 +235,7 @@ export function RunOverScreen({ run, phase, waterId, newPages, onNewRun, onTitle
       <p className="story-outcome">
         {phase.won
           ? 'You left Duotown owing nothing. The Ledger kept your page anyway.'
-          : `You lasted ${run.day} of ${DAYS} days. The debt outlasted you.`}
+          : `You made it to ${dayName(run.day)}. The debt outlasted you.`}
       </p>
       {newPages.length > 0 && (
         <div className="new-pages">

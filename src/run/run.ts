@@ -1,4 +1,4 @@
-// A run: ten days to pay off an inherited debt. Fish by day, pay at dusk, spend what is left.
+// A run: one week to pay off an inherited debt. Fish by day, pay at dusk, spend what is left.
 import type { FishId } from '../fishing/fish';
 import { createGame, play, type Command, type Cue, type GameState } from '../fishing/game';
 import { Rng } from '../fishing/rng';
@@ -7,8 +7,8 @@ import { EVENTS, rollEvent, type EventId, type Outcome } from './events';
 import { getBeat, type Beat } from './story';
 import { perksOf, rollTackle, TACKLE, type TackleId } from './tackle';
 
-/** What Vane wants at each dusk. */
-export const PAYMENTS = [12, 20, 32, 46, 66, 92, 140, 190, 250, 330] as const;
+/** What Vane wants at each dusk, Monday to Sunday. */
+export const PAYMENTS = [12, 24, 42, 68, 100, 140, 200] as const;
 export const DAYS = PAYMENTS.length;
 export const DAILY_BAIT = 5;
 /** What a shortfall grows by overnight. */
@@ -30,6 +30,7 @@ export type Phase =
   | { kind: 'over'; won: boolean };
 
 export interface RunState {
+  /** 1 is Monday. */
   day: number;
   /** Owed tonight on top of the day's payment. Negative takes some off. */
   extraDue: number;

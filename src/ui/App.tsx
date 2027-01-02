@@ -3,7 +3,8 @@ import { soundEngine, type SoundBus } from '../audio/soundEngine';
 import { WATER_BY_ID, WATERS, type WaterId } from '../fishing/waters';
 import { FISH_LIST, type FishId } from '../fishing/fish';
 import { isWritten, loadJournal, newPages, saveJournal } from '../run/journal';
-import { createRun, DAYS, dueTomorrow, dueTonight, playRun, type RunCommand, type RunState } from '../run/run';
+import { createRun, dueTomorrow, dueTonight, playRun, type RunCommand, type RunState } from '../run/run';
+import { dayName } from '../run/story';
 import { loadRun, saveRun } from '../run/save';
 import { applyDisplaySettings, loadDisplaySettings, saveDisplaySettings, type DisplaySettings } from '../systems/displaySettings';
 import {
@@ -192,7 +193,7 @@ export function App() {
   const night = phase.kind === 'shack' && phase.night;
   const status = (
     <dl className="status">
-      <div><dt>Day</dt><dd>{day} of {DAYS}</dd></div>
+      <div><dt>Day</dt><dd>{dayName(day)}</dd></div>
       {!night && <div><dt>Bait</dt><dd className={game.baits ? '' : 'out'} data-testid="baits">{game.baits}</dd></div>}
       <div>
         <dt>{night ? 'Due tomorrow' : 'Due tonight'}</dt>

@@ -111,7 +111,7 @@ async function trial(context, viewport, waters) {
 
   let cash = 0;
   for (const [i, water] of waters.entries()) {
-    await jump({ day: 7, phase: { kind: 'chart' } }, { cash, baits: 5 });
+    await jump({ day: 6, phase: { kind: 'chart' } }, { cash, baits: 5 });
     await page.waitForTimeout(600);
     await page.getByTestId(`water-${water}`).click();
     await page.getByTestId('btn-fish-here').click();
@@ -238,7 +238,7 @@ async function trial(context, viewport, waters) {
     await shot('14-dusk');
     await page.getByTestId('btn-pay').click();
     await page.keyboard.press('Escape');
-    check((await run()).phase.kind === 'event', 'nobody is on the dock on day 4');
+    check((await run()).phase.kind === 'event', 'nobody is on the dock on Thursday');
     for (const id of ['old_mans_wager', 'ledgers_margin', 'shady_smuggler', 'the_counterweight']) {
       await jump({ phase: { kind: 'event', id, outcome: null } });
       await page.waitForTimeout(500);
@@ -275,7 +275,7 @@ async function trial(context, viewport, waters) {
     await page.getByTestId('btn-sail').click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
-    await shot('19-chart-day-5');
+    await shot('19-chart-friday');
     await page.getByTestId('btn-journal').click();
     await page.waitForTimeout(400);
     await shot('19-journal');
@@ -292,7 +292,7 @@ async function trial(context, viewport, waters) {
     check((await page.getByTestId('journal').count()) === 0, 'J does not close the journal');
     for (const won of [true, false]) {
       await jump({
-        day: won ? 10 : 6, phase: { kind: 'over', won },
+        day: won ? 7 : 6, phase: { kind: 'over', won },
         caught: won ? ['bass', 'crimson_koi', 'reed_pike', 'ghost_shark'] : ['lionfish', 'reed_pike'],
       });
       await page.waitForTimeout(500);
@@ -323,7 +323,7 @@ async function trial(context, viewport, waters) {
 
   await page.reload({ waitUntil: 'networkidle' });
   const again = await page.getByTestId('btn-play').textContent();
-  check(again === `ContinueDay 7, $${cash.toLocaleString('en-US')}`, `the run is not kept after a reload: ${again}`);
+  check(again === `ContinueSaturday, $${cash.toLocaleString('en-US')}`, `the run is not kept after a reload: ${again}`);
 }
 
 await fs.mkdir(outDir, { recursive: true });

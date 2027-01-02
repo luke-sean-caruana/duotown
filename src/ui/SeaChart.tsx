@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WATER_BY_ID, WATERS, type WaterId } from '../fishing/waters';
+import { dayName } from '../run/story';
 import { ChartParchment, type Unroll } from './ChartParchment';
 import { Sprite } from './Sprite';
 
@@ -79,7 +80,7 @@ export function SeaChart({ day, startAt, paused, onPick }: {
                 <Sprite id={water.icon} size={48} />
               </span>
               <span className="chart-name">{water.name}</span>
-              {day < water.fromDay && <span className="chart-opens">Day {water.fromDay}</span>}
+              {day < water.fromDay && <span className="chart-opens">{dayName(water.fromDay)}</span>}
             </button>
           ))}
         </div>
@@ -100,7 +101,7 @@ export function SeaChart({ day, startAt, paused, onPick }: {
           onClick={() => pick(selectedId)}
           data-testid="btn-fish-here"
         >
-          {open ? 'Fish here today' : `Opens on day ${selected.fromDay}`}
+          {open ? 'Fish here today' : `Opens on ${dayName(selected.fromDay)}`}
         </button>
       </footer>
     </section>
